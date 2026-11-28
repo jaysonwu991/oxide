@@ -22,6 +22,7 @@ const manifest = read(`${here}Cargo.toml`);
 const config = JSON.parse(read(`${here}tauri.conf.json`));
 const main = read(`${here}src/main.rs`);
 const menu = read(`${here}src/menu.rs`);
+const firstClick = read(`${here}src/first_click.rs`);
 const page = read(`${root}crates/desktop/ui/app.js`);
 const html = read(`${root}crates/desktop/ui/index.html`);
 const sheet = read(`${root}crates/desktop/ui/style.css`);
@@ -61,6 +62,14 @@ check(
     /fn native_ready\(app: &AppHandle/.test(main) &&
     /window\.show\(\)/.test(main) &&
     !/window\.maximize\(\)/.test(main),
+);
+check(
+  "delivered a background window's first press to the control under it",
+  config.app.windows[0].acceptFirstMouse === true &&
+    /first_click::install\(\)/.test(main) &&
+    /addLocalMonitorForEventsMatchingMask_handler/.test(firstClick) &&
+    /activateIgnoringOtherApps\(true\)/.test(firstClick) &&
+    /makeKeyAndOrderFront/.test(firstClick),
 );
 check(
   "kept the app's topbar draggable",

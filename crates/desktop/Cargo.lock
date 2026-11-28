@@ -2743,8 +2743,11 @@ name = "oxide-desktop"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "block2",
  "dirs 5.0.1",
  "keepawake",
+ "objc2",
+ "objc2-app-kit",
  "oxide-core",
  "portable-pty",
  "reqwest 0.12.28",
