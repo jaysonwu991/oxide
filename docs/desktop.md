@@ -101,6 +101,11 @@ the replaced process to exit before opening the bundle in front through
 LaunchServices. Tauri's default `open -n` relaunch briefly creates a second
 application instance, which leaves two Oxide Dock icons during an update.
 
+The macOS window accepts the first mouse press, and a local `NSEvent` monitor
+activates Oxide and keys the window under the pointer before AppKit dispatches
+that press. Without that ordering, the first click into a background window is
+spent on activation and a button needs a second click.
+
 ## Packaging
 
 `package.sh` builds the release binary and produces:

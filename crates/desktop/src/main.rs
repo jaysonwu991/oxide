@@ -6,6 +6,8 @@
 //! sessions, approvals, preferences and configuration as the other front-ends.
 
 mod engine;
+#[cfg(target_os = "macos")]
+mod first_click;
 mod menu;
 
 use engine::Engine;
@@ -61,6 +63,8 @@ fn run() -> anyhow::Result<()> {
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![oxide_message])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            first_click::install();
             let (engine, packets) = Engine::start()?;
             let delivery = Arc::new(Delivery::default());
             let host = HostState {

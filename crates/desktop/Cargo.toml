@@ -25,6 +25,19 @@ tauri-plugin-opener = "=2.7.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "time", "io-util", "io-std", "sync", "net"] }
 portable-pty = "0.9"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSApplication",
+    "NSResponder",
+    "NSEvent",
+    "NSView",
+    "NSWindow",
+    "block2",
+] }
+
 [build-dependencies]
 tauri-build = "=2.7.6"
 
