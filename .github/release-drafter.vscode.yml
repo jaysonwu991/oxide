@@ -145,6 +145,5 @@ template: |
   itself current: **Oxide: Check for Updates...** downloads this train's newest
   `.vsix` and hands it to VS Code.
 
-  The extension drives the `oxide` CLI, which is released separately: install it
-  from the [releases page](https://github.com/$OWNER/$REPOSITORY/releases) (see
-  `install.sh` / `install.ps1`).
+  The extension drives the `oxide` CLI, which is released separately.
+  Install it from the [releases page](https://github.com/$OWNER/$REPOSITORY/releases) (`install.sh` / `install.ps1`).

@@ -196,6 +196,5 @@ template: |
   irm https://raw.githubusercontent.com/$OWNER/$REPOSITORY/main/install.ps1 | iex
   ```
 
-  The desktop app is versioned separately: its release artifacts are drafted from
-  `desktop-v*` tags and live on the
-  [releases page](https://github.com/$OWNER/$REPOSITORY/releases).
+  The desktop app is versioned separately.
+  Its release artifacts are drafted from `desktop-v*` tags and live on the [releases page](https://github.com/$OWNER/$REPOSITORY/releases).

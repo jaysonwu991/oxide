@@ -163,6 +163,5 @@ template: |
   downloads and verifies the newest `desktop-v` disk image, replaces the
   installed **Oxide** app, and offers to restart into it. Windows downloads the
   verified installer to your Downloads folder; Linux downloads its verified
-  AppImage or archive there. The CLI is released separately:
-  its binaries, install scripts, and notes live on the
-  [releases page](https://github.com/$OWNER/$REPOSITORY/releases).
+  AppImage or archive there. The CLI is released separately.
+  Its binaries, install scripts, and notes live on the [releases page](https://github.com/$OWNER/$REPOSITORY/releases).
