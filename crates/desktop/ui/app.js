@@ -246,8 +246,8 @@ const STROKE_16 =
 /// left half rust (`Ox`, the language the harness is written in) and the right
 /// half cyan (`IDE`, the tool it is used as) — held by the ink rim and the
 /// caret-width seam between them. The colours are the mark's own rather than
-/// `currentColor`, so it reads the same on the home tile, in the sidebar's
-/// speaker line and on the dock: it is the drawing `scripts/build-icons.py`
+/// `currentColor`, so it reads the same in the transcript's speaker line and
+/// on the dock: it is the drawing `scripts/build-icons.py`
 /// rasterises for the app's icons, described here once for the window.
 function brandMark() {
   const half = (points, fill) => `<polygon points="${points}" fill="${fill}"/>`;
@@ -2374,9 +2374,6 @@ function renderWelcome() {
   welcome.className = project ? "welcome welcome-project" : "welcome welcome-home";
   const stage = document.createElement("div");
   stage.className = "welcome-stage";
-  const mark = document.createElement("div");
-  mark.className = "welcome-mark";
-  mark.innerHTML = ICONS.mark;
   const copy = document.createElement("div");
   copy.className = "welcome-copy";
   const kicker = document.createElement("div");
@@ -2403,7 +2400,7 @@ function renderWelcome() {
           "Add a folder to give Oxide context about your code. Then describe a task, review changes, and run checks together.",
         );
   copy.append(kicker, title, hint);
-  stage.append(mark, copy);
+  stage.append(copy);
   welcome.appendChild(stage);
   if (project) {
     const path = document.createElement("div");
@@ -3663,9 +3660,8 @@ function bubble(kind, text, attachments = [], phase = "final_answer") {
 }
 
 /// The speaker line a message carries. The assistant's is the app's own mark
-/// beside its name, drawn rather than typed, so the transcript names the
-/// speaker the way the home state's mark does — and a `user` label is left to
-/// the sheet, which hides it.
+/// beside its name, drawn rather than typed — and a `user` label is left to the
+/// sheet, which hides it.
 function speakerLabel(kind) {
   const label = document.createElement("div");
   label.className = "label";

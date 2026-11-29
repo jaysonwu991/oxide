@@ -1462,11 +1462,11 @@ check(
     String(firstProjectRow.querySelector(".row-add").innerHTML) === app.ICONS.compose,
   firstProjectRow.outline(),
 );
-// The home state's mark is the app's own drawing as well, and the transcript
-// signs each answer with the same one.
+// The home state leads with its copy; the app mark belongs to the transcript's
+// speaker line rather than repeating over the invitation.
 check(
-  "drew the home state's mark as the app's own glyph",
-  elementFor("transcript").querySelector(".welcome-mark")?.innerHTML === app.ICONS.mark,
+  "left the app mark off the home state",
+  elementFor("transcript").querySelector(".welcome-mark") === null,
   elementFor("transcript").outline(),
 );
 const welcomeAction = elementFor("transcript").querySelector(".welcome-primary");
@@ -2800,14 +2800,20 @@ check(
     !/fill="currentColor"/.test(String(app.ICONS.mark)),
   String(app.ICONS.mark),
 );
-// The home state wears the app's icon rather than an approximation of it: the
-// icon's near-black tile, its corner, and the mark at the share of the tile the
-// rasterised icon gives it.
+// The selected-project invitation follows the composer's reading column, and
+// its four prompts are two rows of two rather than filling three then one.
 check(
-  "put the mark on the icon's own tile",
-  /\.welcome-mark \{[^}]*background: #14141a;[^}]*border-radius: 19%;[^}]*\}/.test(sheet) &&
-    /\.welcome-mark svg \{[^}]*width: 40px;[^}]*height: 40px;[^}]*\}/.test(sheet),
-  String(sheet.indexOf(".welcome-mark")),
+  "matched the selected-project welcome to the composer's width",
+  /\.welcome-project \{ max-width: 820px; \}/.test(sheet) &&
+    /\.composer \{[^}]*max-width: 820px;/.test(sheet),
+  sheet.slice(sheet.indexOf(".welcome-project {"), sheet.indexOf(".welcome-project {") + 160),
+);
+check(
+  "laid the selected-project suggestions out two to a line",
+  /\.welcome-project \.suggestions \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/.test(
+    sheet,
+  ),
+  sheet.slice(sheet.indexOf(".welcome-project .suggestions {"), sheet.indexOf(".welcome-project .suggestions {") + 220),
 );
 check(
   "kept the selected-project welcome separate from its shortcut rows",
