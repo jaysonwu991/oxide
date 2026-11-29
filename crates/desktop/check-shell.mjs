@@ -76,6 +76,15 @@ check(
   /<header class="topbar" data-tauri-drag-region>/.test(html) &&
     /\.topbar \{[^}]*-webkit-app-region:\s*drag/.test(sheet),
 );
+const editorBoot = read(`${root}crates/desktop/ui/editor-boot.js`);
+check(
+  "deferred Monaco's loader and stylesheet until the editor opens",
+  !/vendor\/monaco\/vs\/loader\.js/.test(html) &&
+    !/vendor\/monaco\/vs\/editor\/editor\.main\.css/.test(html) &&
+    /createElement\("script"\)/.test(editorBoot) &&
+    /vendor\/monaco\/vs\/loader\.js/.test(editorBoot) &&
+    /editor\.main\.css/.test(editorBoot),
+);
 
 console.log("the packet bridge");
 check(

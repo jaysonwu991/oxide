@@ -5940,7 +5940,7 @@ mod tests {
         );
         assert_eq!(
             lines[3].spans[1].style.fg,
-            Some(crate::theme::Theme::dark().dim)
+            Some(crate::theme::Theme::dark().info)
         );
         assert_eq!(
             lines[4].spans[1].style.fg,

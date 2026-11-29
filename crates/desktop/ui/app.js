@@ -2371,26 +2371,46 @@ const MAX_RECENT_THREADS = 5;
 function renderWelcome() {
   const project = state.project;
   const welcome = document.createElement("div");
-  welcome.className = "welcome";
+  welcome.className = project ? "welcome welcome-project" : "welcome welcome-home";
+  const stage = document.createElement("div");
+  stage.className = "welcome-stage";
   const mark = document.createElement("div");
   mark.className = "welcome-mark";
   mark.innerHTML = ICONS.mark;
+  const copy = document.createElement("div");
+  copy.className = "welcome-copy";
+  const kicker = document.createElement("div");
+  kicker.className = "welcome-kicker";
+  kicker.textContent = t("home.workspaceLabel", "Workspace");
   const title = document.createElement("h1");
-  title.textContent = t("home.title", "What should we build?");
+  title.textContent = project
+    ? t("home.title", "What should we build?")
+    : t("home.startTitle", "Start with your codebase");
   const hint = document.createElement("p");
+  hint.className = "welcome-description";
   hint.textContent = project
-    ? project
+    ? t(
+        "home.projectBody",
+        "Describe a task below. Oxide can inspect the code, make focused edits, run checks, and explain what changed.",
+      )
     : (state.projects || []).length
       ? t(
-          "home.pickFolder",
-          "Pick a folder with the project chip below, or open a recent thread.",
+          "home.chooseProjectBody",
+          "Choose a project to give Oxide context about your code. Then describe a task, review changes, and run checks together.",
         )
       : t(
-          "home.addFolder",
-          "Add a folder to run in — the project chip below, or the + beside Projects.",
+          "home.startBody",
+          "Add a folder to give Oxide context about your code. Then describe a task, review changes, and run checks together.",
         );
-  welcome.append(mark, title, hint);
+  copy.append(kicker, title, hint);
+  stage.append(mark, copy);
+  welcome.appendChild(stage);
   if (project) {
+    const path = document.createElement("div");
+    path.className = "welcome-path";
+    path.textContent = project;
+    path.title = project;
+    welcome.appendChild(path);
     const suggestions = document.createElement("div");
     suggestions.className = "suggestions";
     for (const [index, english] of SUGGESTIONS.entries()) {
@@ -2407,6 +2427,32 @@ function renderWelcome() {
     }
     welcome.appendChild(suggestions);
   } else {
+    const actions = document.createElement("div");
+    actions.className = "welcome-actions";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "welcome-primary";
+    const hasProjects = (state.projects || []).length > 0;
+    const icon = document.createElement("span");
+    icon.className = "welcome-action-icon";
+    icon.innerHTML = ICONS.folder;
+    const label = document.createElement("span");
+    label.className = "welcome-action-copy";
+    const name = document.createElement("strong");
+    name.textContent = hasProjects
+      ? t("home.openProject", "Open a project")
+      : t("home.addProject", "Add a project");
+    const detail = document.createElement("small");
+    detail.textContent = t(
+      "home.projectPickerHint",
+      "Choose an existing folder or add a new one",
+    );
+    label.append(name, detail);
+    open.append(icon, label);
+    open.setAttribute("aria-label", name.textContent);
+    open.onclick = () => askForProject();
+    actions.appendChild(open);
+    welcome.appendChild(actions);
     const recent = recentThreads();
     if (recent.length) welcome.appendChild(recentList(recent));
   }
@@ -6460,12 +6506,19 @@ function paintDockToggles() {
   // The selected chat owns the dock throughout its lifetime. The welcome
   // page has no chat, even when another conversation is running.
   const panel = el("details-panel");
-  document.body.classList.toggle("chat-open", hasChat());
+  const chat = hasChat();
+  document.body.classList.toggle("chat-open", chat);
+  const project = runFolder();
+  el("topbar-home").hidden = chat;
+  el("topbar-home").textContent = t("topbar.home", "Home");
+  el("topbar-folder").hidden = !chat;
+  el("topbar-project").hidden = !chat || !project;
+  el("topbar-project").textContent = chat && project ? projectNameOf(project) : "";
   const wasHidden = panel.hidden;
-  panel.hidden = !state.detailsOpen || !hasChat() || !el("bottom-panel").hidden || !dockHasRoom();
-  el("details-toggle").hidden = !hasChat();
-  el("changes-toggle").hidden = !hasChat();
-  el("editor-toggle").hidden = !hasChat() && !state.project;
+  panel.hidden = !state.detailsOpen || !chat || !el("bottom-panel").hidden || !dockHasRoom();
+  el("details-toggle").hidden = !chat;
+  el("changes-toggle").hidden = !chat;
+  el("editor-toggle").hidden = !chat && !state.project;
   paintLiveChanges();
   el("changes-toggle").setAttribute("aria-expanded", String(!el("bottom-panel").hidden && state.panelTab === "review"));
   el("editor-toggle").setAttribute("aria-expanded", String(!el("bottom-panel").hidden && state.panelTab === "editor"));
@@ -7748,6 +7801,15 @@ function closeLanguage() {
 
 const THEME_SWATCH_SLOTS = ["background", "panel", "accent", "text", "success", "tool"];
 
+function themeDisplayName(name) {
+  return {
+    dark: "Atom One Dark",
+    light: "Atom One Light",
+    "atom-one-dark": "Atom One Dark",
+    "atom-one-light": "Atom One Light",
+  }[name] || name;
+}
+
 function renderThemes(entries, current, box = el("theme-list")) {
   box.innerHTML = "";
   if (!entries.length) {
@@ -7773,7 +7835,7 @@ function renderThemes(entries, current, box = el("theme-list")) {
 
     const label = document.createElement("span");
     label.className = "theme-option-name";
-    label.textContent = name;
+    label.textContent = themeDisplayName(name);
     row.appendChild(label);
 
     const check = document.createElement("span");
@@ -15043,6 +15105,103 @@ function showProjectActions(project, sessions, row, trigger, focusMenu = true) {
   if (focusMenu) pin.focus();
 }
 
+function showThreadActions(session, row, trigger, focusMenu = true) {
+  closeSidebarCards();
+  sidebarCardTrigger = trigger;
+  sidebarCardReturnFocus = focusMenu;
+  sidebarCardOrigin = focusMenu ? "click" : "hover";
+  trigger.setAttribute("aria-expanded", "true");
+  const card = document.createElement("div");
+  card.id = "thread-actions-menu";
+  card.className = "sidebar-floating-card thread-actions-card";
+  card.setAttribute("role", "menu");
+  card.setAttribute(
+    "aria-label",
+    t("ui.threadActions", "{value0} thread actions", { value0: sessionLabel(session) }),
+  );
+  const head = document.createElement("div");
+  head.className = "sidebar-card-head";
+  head.setAttribute("role", "presentation");
+  const heading = document.createElement("strong");
+  heading.textContent = sessionLabel(session);
+  const titleIcon = document.createElement("span");
+  titleIcon.className = "sidebar-card-icon";
+  titleIcon.innerHTML = ICONS.chat;
+  head.append(titleIcon, heading);
+  const meta = document.createElement("div");
+  meta.className = "sidebar-card-meta";
+  meta.setAttribute("role", "presentation");
+  const metaIcon = document.createElement("span");
+  metaIcon.innerHTML = ICONS.folder;
+  const metaText = document.createElement("span");
+  metaText.textContent = `${projectNameOf(sessionProject(session))} · ${sessionAge(session.modified_at || session.created_at)}`;
+  meta.append(metaIcon, metaText);
+
+  const action = (className, drawing, label) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `sidebar-card-row sidebar-card-action ${className}`;
+    button.setAttribute("role", "menuitem");
+    const icon = document.createElement("span");
+    icon.innerHTML = drawing;
+    const text = document.createElement("span");
+    text.textContent = label;
+    button.append(icon, text);
+    return button;
+  };
+  const pin = action(
+    "thread-action-pin",
+    ICONS.pin,
+    session.pinned ? t("ui.unpinThread", "Unpin thread") : t("ui.pinThread", "Pin thread"),
+  );
+  const archive = session.unstored
+    ? null
+    : action("thread-action-archive", ICONS.archive, t("ui.archiveThread", "Archive thread"));
+  if (archive && turnInThread(session.id)) {
+    archive.disabled = true;
+    archive.title = t(
+      "ui.stopTheTurnBeforeArchiving",
+      "Stop this thread's turn before archiving it",
+    );
+  }
+  card.append(head, meta, pin);
+  if (archive) card.appendChild(archive);
+  const menuItems = [pin, ...(archive && !archive.disabled ? [archive] : [])];
+  pin.onclick = async () => {
+    closeSidebarCards();
+    await pinSession(session);
+  };
+  if (archive) {
+    archive.onclick = async () => {
+      closeSidebarCards();
+      await archiveSession(session);
+    };
+  }
+  card.addEventListener("keydown", (event) => {
+    const index = menuItems.indexOf(document.activeElement);
+    let next = null;
+    if (event.key === "ArrowDown") next = menuItems[(index + 1 + menuItems.length) % menuItems.length];
+    else if (event.key === "ArrowUp") next = menuItems[(index - 1 + menuItems.length) % menuItems.length];
+    else if (event.key === "Home") next = menuItems[0];
+    else if (event.key === "End") next = menuItems[menuItems.length - 1];
+    else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSidebarCards();
+      return;
+    } else if (event.key === "Tab") {
+      closeSidebarCards();
+      return;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    next?.focus();
+  });
+  placeSidebarCard(card, row);
+  if (focusMenu) pin.focus();
+}
+
 /// Slides a clipped thread title so its end rests just before the row's hover
 /// actions, the way Codex reveals a long title in place.
 function startTitleMarquee(row, name) {
@@ -15051,7 +15210,7 @@ function startTitleMarquee(row, name) {
   if (!visible || full <= visible) return;
   let reserve = 0;
   const nameRight = name.getBoundingClientRect?.().right;
-  for (const action of row.querySelectorAll(".row-pin, .row-archive, .session-run")) {
+  for (const action of row.querySelectorAll(".row-thread-more, .session-run, .session-pull")) {
     const left = action.getBoundingClientRect?.().left;
     if (Number.isFinite(left) && Number.isFinite(nameRight) && left < nameRight) {
       reserve = Math.max(reserve, nameRight - left + 4);
@@ -15708,9 +15867,9 @@ async function renderProjectsTree() {
       }${running ? " — a turn is running" : ""}`);
       sessionItem.appendChild(sessionName);
 
-      // The request is a status at rest; the row's pin and archive actions take
-      // its place while the row is pointed at. All of them share one strip at
-      // the row's end, the request stacked over the archive button's cell.
+      // The request is a status at rest; one menu button takes its place while
+      // the row is pointed at, matching Codex Desktop instead of showing pin
+      // and archive as separate controls.
       const actions = document.createElement("span");
       actions.className = "session-actions";
       const pull = pullOf(session);
@@ -15728,31 +15887,28 @@ async function renderProjectsTree() {
       }
 
       // A thread the store has not written has no file to remove, so its row
-      // carries no ✕: leaving it is what starting a new thread does.
+      // carries no menu: leaving it is what starting a new thread does.
       if (!session.unstored) {
-        const pinBtn = document.createElement("button");
-        pinBtn.type = "button";
-        pinBtn.className = "row-pin" + (session.pinned ? " active" : "");
-        pinBtn.title = session.pinned ? t("ui.unpinThread", "Unpin thread") : t("ui.pinThread", "Pin thread");
-        pinBtn.setAttribute("aria-label", pinBtn.title);
-        pinBtn.innerHTML = ICONS.pin;
-        pinBtn.onclick = (event) => {
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "row-thread-more";
+        moreBtn.title = t("ui.threadActions", "Thread actions for {value0}", {
+          value0: label,
+        });
+        moreBtn.setAttribute("aria-label", moreBtn.title);
+        moreBtn.setAttribute("aria-haspopup", "menu");
+        moreBtn.setAttribute("aria-controls", "thread-actions-menu");
+        moreBtn.setAttribute("aria-expanded", "false");
+        moreBtn.innerHTML = ICONS.more;
+        moreBtn.onclick = (event) => {
           event.stopPropagation();
-          pinSession(session);
+          if (moreBtn.getAttribute("aria-expanded") === "true") {
+            closeSidebarCards();
+            return;
+          }
+          showThreadActions(session, sessionItem, moreBtn);
         };
-        actions.appendChild(pinBtn);
-
-        const archiveBtn = document.createElement("button");
-        archiveBtn.type = "button";
-        archiveBtn.className = "row-archive";
-        archiveBtn.title = t("ui.archiveThread", "Archive thread");
-        archiveBtn.setAttribute("aria-label", archiveBtn.title);
-        archiveBtn.innerHTML = ICONS.archive;
-        archiveBtn.onclick = (event) => {
-          event.stopPropagation();
-          archiveSession(session);
-        };
-        actions.appendChild(archiveBtn);
+        actions.appendChild(moreBtn);
       }
       if (pull && !running) actions.appendChild(pullButton(pull));
       if (actions.children.length) sessionItem.appendChild(actions);
@@ -15770,14 +15926,17 @@ async function renderProjectsTree() {
       });
       sessionItem.addEventListener("mouseleave", () => {
         stopTitleMarquee(sessionName);
+        if (sidebarCardOrigin === "click") return;
         closeSidebarCards();
       });
       sessionItem.addEventListener("focusin", () => {
         startTitleMarquee(sessionItem, sessionName);
         showThreadDetails(session, sessionItem);
       });
-      sessionItem.addEventListener("focusout", () => {
+      sessionItem.addEventListener("focusout", (event) => {
         stopTitleMarquee(sessionName);
+        const menu = document.body.querySelector(".thread-actions-card");
+        if (menu && event.relatedTarget && isInside(event.relatedTarget, menu)) return;
         closeSidebarCards();
       });
 

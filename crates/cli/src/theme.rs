@@ -79,8 +79,8 @@ impl Theme {
 
     pub fn by_name(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
-            "" | "dark" => Some(Self::dark()),
-            "light" => Some(Self::light()),
+            "" | "dark" | "atom-one-dark" => Some(Self::dark()),
+            "light" | "atom-one-light" => Some(Self::light()),
             _ => None,
         }
     }
@@ -267,17 +267,17 @@ mod tests {
         // The CLI built-ins are built from the shared `theme_view` palettes, so
         // the CLI and desktop use identical dark/light colors.
         let dark = Theme::dark();
-        assert_eq!(dark.accent, Color::Rgb(0xa9, 0xc7, 0xff));
+        assert_eq!(dark.accent, Color::Rgb(0x61, 0xaf, 0xef));
         assert_eq!(dark.user, dark.accent);
-        assert_eq!(dark.assistant, Color::Rgb(0xed, 0xed, 0xed));
-        assert_eq!(dark.tool_pending_bg, Color::Rgb(0x23, 0x23, 0x23));
+        assert_eq!(dark.assistant, Color::Rgb(0xab, 0xb2, 0xbf));
+        assert_eq!(dark.tool_pending_bg, Color::Rgb(0x2c, 0x31, 0x3a));
         let light = Theme::light();
-        assert_eq!(light.accent, Color::Rgb(0x1a, 0x6f, 0xd4));
-        assert_eq!(light.assistant, Color::Rgb(0x1b, 0x1b, 0x1f));
+        assert_eq!(light.accent, Color::Rgb(0x40, 0x78, 0xf2));
+        assert_eq!(light.assistant, Color::Rgb(0x38, 0x3a, 0x42));
         assert_ne!(dark.accent, light.accent);
         // And they agree with the shared source of truth.
         let slots = oxide_core::theme_view::builtin("dark").colors;
-        assert_eq!(slots.get("accent").map(String::as_str), Some("#a9c7ff"));
+        assert_eq!(slots.get("accent").map(String::as_str), Some("#61afef"));
     }
 
     #[test]

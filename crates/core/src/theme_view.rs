@@ -19,63 +19,63 @@ pub struct ThemeColors {
 }
 
 const DARK: &[(&str, &str)] = &[
-    ("background", "#1c1c1c"),
-    ("sidebar", "#131313"),
-    ("panel", "#202020"),
-    ("panel_2", "#2a2a2a"),
-    ("panel_3", "#303030"),
-    ("border", "#303030"),
-    ("text", "#ededed"),
-    ("dim", "#9a9a9a"),
-    ("faint", "#6f6f6f"),
-    ("accent", "#a9c7ff"),
-    ("user", "#a9c7ff"),
-    ("assistant", "#ededed"),
-    ("success", "#78d38a"),
-    ("tool", "#e0b072"),
-    ("error", "#f08a82"),
-    ("info", "#9a9a9a"),
-    ("tool_pending_bg", "#232323"),
-    ("tool_success_bg", "#1e2a1e"),
-    ("tool_error_bg", "#2a1e1e"),
-    ("usage_bar_bg", "#1d3b78"),
+    ("background", "#282c34"),
+    ("sidebar", "#21252b"),
+    ("panel", "#21252b"),
+    ("panel_2", "#2c313a"),
+    ("panel_3", "#353b45"),
+    ("border", "#3e4451"),
+    ("text", "#abb2bf"),
+    ("dim", "#828997"),
+    ("faint", "#5c6370"),
+    ("accent", "#61afef"),
+    ("user", "#61afef"),
+    ("assistant", "#abb2bf"),
+    ("success", "#98c379"),
+    ("tool", "#e5c07b"),
+    ("error", "#e06c75"),
+    ("info", "#56b6c2"),
+    ("tool_pending_bg", "#2c313a"),
+    ("tool_success_bg", "#253627"),
+    ("tool_error_bg", "#3a2a2d"),
+    ("usage_bar_bg", "#3e5e87"),
     ("usage_bar_fg", "#ffffff"),
-    ("usage_bar_label", "#a9c7ff"),
-    ("thinking_off", "#9a9a9a"),
-    ("thinking_low", "#a9c7ff"),
-    ("thinking_medium", "#8ab4ff"),
-    ("thinking_high", "#c79bff"),
-    ("thinking_text", "#9a9a9a"),
+    ("usage_bar_label", "#61afef"),
+    ("thinking_off", "#828997"),
+    ("thinking_low", "#56b6c2"),
+    ("thinking_medium", "#61afef"),
+    ("thinking_high", "#c678dd"),
+    ("thinking_text", "#828997"),
 ];
 
 const LIGHT: &[(&str, &str)] = &[
-    ("background", "#ffffff"),
-    ("sidebar", "#f6f6f8"),
+    ("background", "#fafafa"),
+    ("sidebar", "#eaeaeb"),
     ("panel", "#ffffff"),
-    ("panel_2", "#f0f0f3"),
-    ("panel_3", "#e6e6ea"),
-    ("border", "#dcdce1"),
-    ("text", "#1b1b1f"),
-    ("dim", "#5f5f68"),
-    ("faint", "#9a9aa4"),
-    ("accent", "#1a6fd4"),
-    ("user", "#1a6fd4"),
-    ("assistant", "#1b1b1f"),
-    ("success", "#1a7f37"),
-    ("tool", "#8a5a00"),
-    ("error", "#c0392b"),
-    ("info", "#5f5f68"),
+    ("panel_2", "#f0f0f1"),
+    ("panel_3", "#e5e5e6"),
+    ("border", "#d3d3d5"),
+    ("text", "#383a42"),
+    ("dim", "#696c77"),
+    ("faint", "#a0a1a7"),
+    ("accent", "#4078f2"),
+    ("user", "#4078f2"),
+    ("assistant", "#383a42"),
+    ("success", "#50a14f"),
+    ("tool", "#c18401"),
+    ("error", "#e45649"),
+    ("info", "#0184bc"),
     ("tool_pending_bg", "#f0f0f3"),
-    ("tool_success_bg", "#eaf6ec"),
-    ("tool_error_bg", "#fdecec"),
-    ("usage_bar_bg", "#dbe8ff"),
-    ("usage_bar_fg", "#1b1b1f"),
-    ("usage_bar_label", "#1a6fd4"),
-    ("thinking_off", "#5f5f68"),
-    ("thinking_low", "#1a6fd4"),
-    ("thinking_medium", "#0b57b8"),
-    ("thinking_high", "#7a3fb5"),
-    ("thinking_text", "#5f5f68"),
+    ("tool_success_bg", "#e7f4e7"),
+    ("tool_error_bg", "#fde9e7"),
+    ("usage_bar_bg", "#dbe7ff"),
+    ("usage_bar_fg", "#383a42"),
+    ("usage_bar_label", "#4078f2"),
+    ("thinking_off", "#696c77"),
+    ("thinking_low", "#0184bc"),
+    ("thinking_medium", "#4078f2"),
+    ("thinking_high", "#a626a4"),
+    ("thinking_text", "#696c77"),
 ];
 
 /// The serialized form of a custom theme. Values are color names (`"cyan"`) or
@@ -155,7 +155,7 @@ impl ThemeFile {
 
 fn base(name: &str) -> Vec<(&'static str, &'static str)> {
     match name.trim().to_ascii_lowercase().as_str() {
-        "light" => LIGHT.to_vec(),
+        "light" | "atom-one-light" => LIGHT.to_vec(),
         _ => DARK.to_vec(),
     }
 }
@@ -287,12 +287,12 @@ mod tests {
         assert_eq!(dark.name, "dark");
         assert_eq!(
             dark.colors.get("accent").map(String::as_str),
-            Some("#a9c7ff")
+            Some("#61afef")
         );
         let light = load(Path::new("."), "light");
         assert_eq!(
             light.colors.get("accent").map(String::as_str),
-            Some("#1a6fd4")
+            Some("#4078f2")
         );
         // Every slot present in both palettes.
         assert_eq!(dark.colors.len(), light.colors.len());
@@ -311,8 +311,12 @@ mod tests {
             assert_ne!(dark.colors[slot], light.colors[slot], "{slot} identical");
         }
         assert_eq!(
+            dark.colors.get("background").map(String::as_str),
+            Some("#282c34")
+        );
+        assert_eq!(
             light.colors.get("background").map(String::as_str),
-            Some("#ffffff")
+            Some("#fafafa")
         );
         assert!(names(Path::new(".")).contains(&"dark".to_string()));
     }

@@ -641,6 +641,12 @@ pub const CATALOG: &[(&str, &str, &str)] = &[
     ("ui.pinThread", "Pin thread", "置顶对话"),
     ("ui.unpinThread", "Unpin thread", "取消置顶对话"),
     ("ui.archiveThread", "Archive thread", "归档对话"),
+    ("ui.threadActions", "{value0} thread actions", "{value0} 对话操作"),
+    (
+        "ui.stopTheTurnBeforeArchiving",
+        "Stop this thread's turn before archiving it",
+        "归档前请先停止此对话中的回合",
+    ),
     ("ui.default", "Default", "默认"),
     ("ui.auto", "Auto", "自动"),
     ("ui.letTheProviderDecide", "Let the provider decide", "由服务商决定"),
@@ -998,7 +1004,36 @@ pub const CATALOG: &[(&str, &str, &str)] = &[
         "“{title}”中有回合正在运行；打开它即可排队或引导，或将其停止。",
     ),
     // The page a window opens on when no thread is in it.
+    ("topbar.home", "Home", "主页"),
+    ("home.workspaceLabel", "Workspace", "工作区"),
     ("home.title", "What should we build?", "我们要构建什么？"),
+    (
+        "home.startTitle",
+        "Start with your codebase",
+        "从你的代码库开始",
+    ),
+    (
+        "home.startBody",
+        "Add a folder to give Oxide context about your code. Then describe a task, review changes, and run checks together.",
+        "添加文件夹，让 Oxide 了解你的代码。然后描述任务，一起审查更改并运行检查。",
+    ),
+    (
+        "home.chooseProjectBody",
+        "Choose a project to give Oxide context about your code. Then describe a task, review changes, and run checks together.",
+        "选择项目，让 Oxide 了解你的代码。然后描述任务，一起审查更改并运行检查。",
+    ),
+    (
+        "home.projectBody",
+        "Describe a task below. Oxide can inspect the code, make focused edits, run checks, and explain what changed.",
+        "在下方描述任务。Oxide 可以检查代码、进行有针对性的修改、运行检查，并说明改动内容。",
+    ),
+    ("home.openProject", "Open a project", "打开项目"),
+    ("home.addProject", "Add a project", "添加项目"),
+    (
+        "home.projectPickerHint",
+        "Choose an existing folder or add a new one",
+        "选择现有文件夹或添加新文件夹",
+    ),
     (
         "home.pickFolder",
         "Pick a folder with the project chip below, or open a recent thread.",

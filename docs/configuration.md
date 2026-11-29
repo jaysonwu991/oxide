@@ -204,7 +204,7 @@ oxide clipboard --json
 | `-x, --exclude-tools <LIST>` | Disable tools (comma-separated). |
 | `-a, --approve` | Trust project-local resources for this run. |
 | `--no-approve` | Ignore project-local resources for this run. |
-| `--use-theme <NAME>` | TUI theme (`dark`, `light`, or a custom `.oxide/themes` file). |
+| `--use-theme <NAME>` | TUI theme (`dark`/`atom-one-dark`, `light`/`atom-one-light`, or a custom `.oxide/themes` file). |
 | `--language <TAG>` | Interface language for this run: `en-GB` (the default) or `zh-CN`, without writing the shared `language` setting. |
 | `--session <PATH\|ID>` | Use a specific session file or id. |
 | `-n, --name <NAME>` | Set the session display name at startup. |
@@ -613,7 +613,8 @@ files and other projects. The project access lock is accented while the project 
 
 ## Themes
 
-Oxide ships `dark` and `light` themes. Add a custom theme as JSON under
+Oxide ships Atom One Dark and Atom One Light as the built-in `dark` and `light`
+themes; `atom-one-dark` and `atom-one-light` are accepted aliases. Add a custom theme as JSON under
 `.oxide/themes/<name>.json` (project) or `<config>/Oxide/themes/<name>.json`
 (global), then select it with `--use-theme <name>` or `/theme <name>`. The
 built-in palettes come from `oxide_core::theme_view`, shared with the desktop

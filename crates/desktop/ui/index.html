@@ -15,14 +15,15 @@
     <title>Oxide</title>
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="diagrams.css" />
-    <link rel="stylesheet" href="vendor/monaco/vs/editor/editor.main.css" />
   </head>
   <body>
       <header class="topbar" data-tauri-drag-region>
         <div class="topbar-leading"><button id="nav-back" class="icon" type="button" title="Back to the previous chat" aria-label="Back to the previous chat" data-i18n-title="menu.back" data-i18n-aria="menu.back"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6M9 12h12"/></svg></button><button id="nav-forward" class="icon" type="button" title="Forward to the next chat" aria-label="Forward to the next chat" data-i18n-title="menu.forward" data-i18n-aria="menu.forward"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6M3 12h12"/></svg></button><button id="sidebar-toggle" class="icon" type="button" title="Show or hide the sidebar" aria-label="Show or hide the sidebar" data-i18n-title="menu.toggleSidebar" data-i18n-aria="menu.toggleSidebar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4ZM9 4v16"/></svg></button></div>
         <div class="topbar-content">
         <div id="chat-tabs" class="chat-tabs" role="tablist" aria-label="Chat tabs" data-i18n-aria="ui.chatTabs" hidden></div>
-        <svg class="topbar-folder" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3ZM3 9h18"/></svg>
+        <span id="topbar-home" class="topbar-home"></span>
+        <svg id="topbar-folder" class="topbar-folder" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3ZM3 9h18"/></svg>
+        <span id="topbar-project" class="topbar-project" hidden></span>
         <div class="thread-title" id="thread-title"></div>
         <!-- The checkout the thread on screen runs in, when it is not the
              project's own folder: a worktree is a copy of the project on its own
@@ -1334,7 +1335,6 @@
     <input id="attach-input" type="file" accept="image/*,application/pdf" multiple hidden />
     <input id="folder-picker-input" type="file" webkitdirectory directory multiple hidden />
 
-    <script src="vendor/monaco/vs/loader.js"></script>
     <script src="editor-boot.js"></script>
     <script src="diagrams.js"></script>
     <script src="app.js"></script>
