@@ -2427,6 +2427,10 @@ function renderWelcome() {
     }
     welcome.appendChild(suggestions);
   } else {
+    const dashboard = document.createElement("div");
+    dashboard.className = "welcome-dashboard";
+    const start = document.createElement("section");
+    start.className = "welcome-panel welcome-start";
     const actions = document.createElement("div");
     actions.className = "welcome-actions";
     const open = document.createElement("button");
@@ -2452,9 +2456,45 @@ function renderWelcome() {
     open.setAttribute("aria-label", name.textContent);
     open.onclick = () => askForProject();
     actions.appendChild(open);
-    welcome.appendChild(actions);
+    start.appendChild(actions);
+
+    const projects = state.projects || [];
+    if (projects.length) {
+      const shortcuts = document.createElement("div");
+      shortcuts.className = "welcome-project-list";
+      const shortcutsLabel = document.createElement("div");
+      shortcutsLabel.className = "welcome-panel-label";
+      shortcutsLabel.textContent = t("sidebar.projects", "Projects");
+      shortcuts.appendChild(shortcutsLabel);
+      for (const project of projects.slice(0, 3)) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "welcome-project";
+        const folder = document.createElement("span");
+        folder.className = "welcome-project-icon";
+        folder.innerHTML = ICONS.folder;
+        const projectCopy = document.createElement("span");
+        projectCopy.className = "welcome-project-copy";
+        const projectName = document.createElement("strong");
+        projectName.textContent = project.name;
+        const projectPath = document.createElement("small");
+        projectPath.textContent = project.path;
+        projectCopy.append(projectName, projectPath);
+        const arrow = document.createElement("span");
+        arrow.className = "welcome-project-arrow";
+        arrow.setAttribute("aria-hidden", "true");
+        row.append(folder, projectCopy, arrow);
+        row.title = project.path;
+        row.onclick = () => selectProject(project);
+        shortcuts.appendChild(row);
+      }
+      start.appendChild(shortcuts);
+    }
+    dashboard.appendChild(start);
     const recent = recentThreads();
-    if (recent.length) welcome.appendChild(recentList(recent));
+    if (recent.length) dashboard.appendChild(recentList(recent));
+    else dashboard.classList.add("welcome-dashboard-single");
+    welcome.appendChild(dashboard);
   }
   el("transcript").innerHTML = "";
   el("transcript").appendChild(welcome);
