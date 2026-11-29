@@ -2566,7 +2566,7 @@ function openProjectDirectory() {
   el("rail-projects").setAttribute("aria-current", "page");
   el("projects-filter").value = "";
   renderProjectDirectory();
-  el("projects-filter").focus();
+  el("projects-page-title").focus();
 }
 
 function renderProjectDirectory() {
@@ -10375,7 +10375,8 @@ function openSettings(section = "general") {
   showSettingsSection(section);
   paintSettingsControls();
   paintNavigation();
-  el(SETTINGS_SECTIONS[section]?.tab || "settings-tab-general").focus();
+  const chosen = SETTINGS_SECTIONS[section] ? section : "general";
+  el(SETTINGS_SECTIONS[chosen].title).focus();
 }
 
 function closeSettings() {
@@ -10394,11 +10395,11 @@ function closeSettings() {
 /// them here rather than walking the markup is what lets a control be checked
 /// as wired: every id in this table has a listener by name.
 const SETTINGS_SECTIONS = {
-  general: { tab: "settings-tab-general", page: "settings-page-general" },
-  appearance: { tab: "settings-tab-appearance", page: "settings-page-appearance" },
-  notifications: { tab: "settings-tab-notifications", page: "settings-page-notifications" },
-  memories: { tab: "settings-tab-memories", page: "settings-page-memories" },
-  keyboard: { tab: "settings-tab-keyboard", page: "settings-page-keyboard" },
+  general: { tab: "settings-tab-general", page: "settings-page-general", title: "settings-page-general-title" },
+  appearance: { tab: "settings-tab-appearance", page: "settings-page-appearance", title: "settings-page-appearance-title" },
+  notifications: { tab: "settings-tab-notifications", page: "settings-page-notifications", title: "settings-page-notifications-title" },
+  memories: { tab: "settings-tab-memories", page: "settings-page-memories", title: "settings-page-memories-title" },
+  keyboard: { tab: "settings-tab-keyboard", page: "settings-page-keyboard", title: "settings-page-keyboard-title" },
 };
 
 const SETTINGS_NAV = [
@@ -13600,18 +13601,22 @@ async function saveCreateProject() {
 /// Drag the divider to resize the sidebar; double-click restores the default.
 /// The width is remembered so the layout survives a relaunch.
 function initSidebarResize() {
-  const sidebar = document.querySelector(".sidebar");
+  const chatSidebar = document.querySelector(".sidebar:not(.customize-sidebar)");
+  const customizeSidebar = el("customize-sidebar");
   const handle = el("sidebar-resizer");
-  if (!sidebar || !handle) return;
+  if (!chatSidebar || !customizeSidebar || !handle) return;
   const MIN = 160;
   const STEP = 16;
   const STORAGE_KEY = "oxide.sidebarWidth";
+  const activeSidebar = () =>
+    document.body.classList.contains("customizing") ? customizeSidebar : chatSidebar;
   // Keep a comfortable reading column for the transcript.
   const maxWidth = () => Math.max(MIN, window.innerWidth - 475);
   const clamp = (width) => Math.max(MIN, Math.min(maxWidth(), Math.round(width)));
   const apply = (width, persist) => {
     const next = clamp(width);
-    sidebar.style.width = `${next}px`;
+    chatSidebar.style.width = `${next}px`;
+    customizeSidebar.style.width = `${next}px`;
     document.body.style.setProperty("--sidebar-width", `${next}px`);
     // The separator advertises a resize affordance, so keep its value in sync
     // for screen readers.
@@ -13622,21 +13627,21 @@ function initSidebarResize() {
   };
 
   const saved = Number(localStorage.getItem(STORAGE_KEY) || 0);
-  apply(saved > 0 ? saved : sidebar.getBoundingClientRect().width, false);
+  apply(saved > 0 ? saved : activeSidebar().getBoundingClientRect().width, false);
 
   handle.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     handle.setPointerCapture(event.pointerId);
     document.body.classList.add("resizing");
     const startX = event.clientX;
-    const startWidth = sidebar.getBoundingClientRect().width;
+    const startWidth = activeSidebar().getBoundingClientRect().width;
     const onMove = (move) => apply(startWidth + (move.clientX - startX), false);
     const onUp = (up) => {
       handle.removeEventListener("pointermove", onMove);
       handle.removeEventListener("pointerup", onUp);
       handle.releasePointerCapture?.(up.pointerId);
       document.body.classList.remove("resizing");
-      apply(sidebar.getBoundingClientRect().width, true);
+      apply(activeSidebar().getBoundingClientRect().width, true);
     };
     handle.addEventListener("pointermove", onMove);
     handle.addEventListener("pointerup", onUp);
@@ -13645,7 +13650,7 @@ function initSidebarResize() {
   // Keyboard path for the same resize, since the separator is focusable.
   handle.addEventListener("keydown", (event) => {
     const step = event.shiftKey ? STEP * 4 : STEP;
-    const width = sidebar.getBoundingClientRect().width;
+    const width = activeSidebar().getBoundingClientRect().width;
     let next;
     if (event.key === "ArrowLeft") next = width - step;
     else if (event.key === "ArrowRight") next = width + step;
@@ -13658,16 +13663,17 @@ function initSidebarResize() {
 
   handle.addEventListener("dblclick", () => {
     localStorage.removeItem(STORAGE_KEY);
-    sidebar.style.width = "";
+    chatSidebar.style.width = "";
+    customizeSidebar.style.width = "";
     document.body.style.removeProperty("--sidebar-width");
-    const current = sidebar.getBoundingClientRect().width;
+    const current = activeSidebar().getBoundingClientRect().width;
     paintDockToggles();
     handle.setAttribute("aria-valuenow", String(Math.round(current)));
     handle.setAttribute("aria-valuemax", String(maxWidth()));
   });
 
   window.addEventListener("resize", () => {
-    apply(sidebar.getBoundingClientRect().width, false);
+    apply(activeSidebar().getBoundingClientRect().width, false);
   });
 }
 
@@ -13992,7 +13998,22 @@ function init() {
   el("projects-page-create").onclick = openCreateProject;
   el("rail-update").onclick = openUpdateNotice;
   el("rail-customize").onclick = () => openCustomize();
-  for (const view of ["plugins", "skills", "mcps"]) el(`customize-${view}`).onclick = () => openCustomize(view);
+  for (const view of ["plugins", "skills", "mcps"]) {
+    const control = el(`customize-${view}`);
+    let activatedByPointer = false;
+    control.onclick = () => {
+      if (activatedByPointer) {
+        activatedByPointer = false;
+        return;
+      }
+      void openCustomize(view);
+    };
+    control.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      activatedByPointer = true;
+      void openCustomize(view);
+    });
+  }
   el("plugin-search").oninput = renderPlugins;
   el("plugins-refresh").onclick = loadPluginCatalog;
   el("skills-refresh").onclick = () => openCustomize("skills");
