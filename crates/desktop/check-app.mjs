@@ -1375,6 +1375,7 @@ vm.runInThisContext(
     " terminalFeed, paintTerminal, terminalKey, terminalColor, newTerminalScreen, fitTerminal," +
     " pasteTerminalText, pasteTerminalClipboard, terminalSelection," +
     " terminalStartingView, clearTerminalStarting, initTerminalResize," +
+    " initSidebarResize," +
     " PANEL_BODIES, changeActions, shapeChange, readRepositoryIndex, renderMemories," +
     " maybePredict, showPrediction, clearPrediction, acceptPrediction, runSlashCommand," +
     " notifyFinished, notifyWaiting, notificationsAllowed, paintBadge, paintAwake," +
@@ -3886,6 +3887,12 @@ calls.length = 0;
 await app.openCustomize();
 check("opened Customize without a project", !elementFor("customize-page").hidden && !elementFor("customize-sidebar").hidden);
 check("marked the Customize rail active", elementFor("rail-customize").getAttribute("aria-current") === "page");
+check("focused the Plugins title for the new page", document.activeElement === elementFor("plugins-title"));
+check(
+  "gave Customize the same page frame as Settings",
+  /\.customize-page\s*\{\s*padding:\s*62px clamp\(38px, 6vw, 110px\) 80px;\s*\}/.test(sheet) &&
+    /\.customize-content\s*\{\s*max-width:\s*820px;\s*\}/.test(sheet),
+);
 check("listed installed plugins in the sidebar", elementFor("customize-installed").outline().includes("helper"));
 check("marked the app-managed plugin as built in", elementFor("plugin-list").outline().includes("Built in"));
 check(
@@ -3919,6 +3926,11 @@ document.fire("mousedown", press({ target: elementFor("customize-mcps") }));
 check("kept the MCP page open when navigating in the sidebar", !elementFor("mcps-modal").hidden);
 await app.openCustomize("skills");
 check("gave skills a full page and project prompt", !elementFor("skills-page").hidden && elementFor("skills-list").outline().includes("Choose a project"));
+elementFor("customize-plugins").fire("pointerdown", { button: 0 });
+check(
+  "switched from Skills to Plugins on the first press",
+  !elementFor("plugins-page").hidden && elementFor("skills-page").hidden,
+);
 app.navBack();
 check("returned to the chat with Back", elementFor("customize-page").hidden && !document.body.classList.contains("customizing"));
 elementFor("mcp-list").innerHTML = "";
@@ -6730,6 +6742,19 @@ check(
   "kept input focus inert except for the composer's own highlight",
   focusPaints.length === 0,
   focusPaints.join(" | "),
+);
+check(
+  "left programmatic page headings without a native focus ring",
+  /\[tabindex="-1"\]:focus,\s*\[tabindex="-1"\]:focus-visible\s*\{\s*outline:\s*none;\s*\}/.test(sheet),
+);
+check(
+  "left search fields without a focus ring",
+  !/button:focus-visible,\s*input:focus-visible/.test(sheet) &&
+    !/\.projects-filter:has\(input:focus-visible\)/.test(sheet),
+);
+check(
+  "kept generic button focus inside its control rather than drawing a browser ring",
+  /button:focus-visible,\s*select:focus-visible\s*\{\s*outline:\s*none;\s*box-shadow:\s*inset/.test(sheet),
 );
 check(
   "kept a keyboard-only outline on the question choice",
@@ -10719,6 +10744,10 @@ check(
     elementFor("settings").getAttribute("aria-expanded") === "true",
   `${elementFor("settings-modal").hidden} / ${elementFor("settings-page-general").hidden}`,
 );
+check(
+  "focused the selected settings page rather than drawing a ring around its tab",
+  document.activeElement === elementFor("settings-page-general-title"),
+);
 elementFor("settings-search").value = "mcp";
 elementFor("settings-search").oninput();
 check(
@@ -11017,6 +11046,7 @@ app.state.projects = [
 ];
 elementFor("rail-projects").onclick();
 check("opened a full-page project directory", !elementFor("projects-page").hidden && document.body.classList.contains("projects-open") && elementFor("projects-modal").hidden);
+check("focused the directory title instead of painting its search field", document.activeElement === elementFor("projects-page-title"));
 check("sorted the directory by newest activity", elementFor("projects-directory").children[0]?.dataset.project === "newer");
 elementFor("projects-sort").onclick();
 check("reversed the activity sort", elementFor("projects-directory").children[0]?.dataset.project === "older");
@@ -12235,6 +12265,27 @@ check(
   asked && shaped.length === 0,
   `${asked} / ${JSON.stringify(shaped)}`,
 );
+
+console.log("sidebar resizing");
+await app.openCustomize();
+const chatSidebar = document.createElement("aside");
+const originalQuerySelector = document.querySelector;
+document.querySelector = (selector) =>
+  selector === ".sidebar:not(.customize-sidebar)" ? chatSidebar : originalQuerySelector(selector);
+app.initSidebarResize();
+elementFor("sidebar-resizer").fire("pointerdown", {
+  preventDefault() {},
+  pointerId: 1,
+  clientX: 40,
+});
+elementFor("sidebar-resizer").fire("pointermove", { clientX: 64 });
+check(
+  "resized the visible Customize sidebar rather than the hidden chat sidebar",
+  elementFor("sidebar-resizer").getAttribute("aria-valuenow") === "324",
+  String(elementFor("sidebar-resizer").getAttribute("aria-valuenow")),
+);
+elementFor("sidebar-resizer").fire("pointerup", { pointerId: 1 });
+document.querySelector = originalQuerySelector;
 
 console.log(failures.length ? `\n${failures.length} failed` : "\nall checks passed");
 process.exit(failures.length ? 1 : 0);
