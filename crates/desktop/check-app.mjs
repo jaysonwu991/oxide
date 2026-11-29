@@ -1488,9 +1488,13 @@ check(
 );
 check(
   "made every folder in the home panel a direct way into it",
-  homeDashboard?.querySelectorAll(".welcome-project").length === Math.min(app.state.projects.length, 3) &&
-    [...homeDashboard.querySelectorAll(".welcome-project")].every(
-      (row) => row.tagName === "BUTTON" && row.type === "button",
+  homeDashboard?.querySelectorAll(".welcome-project-link").length === Math.min(app.state.projects.length, 3) &&
+    [...homeDashboard.querySelectorAll(".welcome-project-link")].every(
+      (row) =>
+        row.tagName === "BUTTON" &&
+        row.type === "button" &&
+        row.classList.contains("welcome-project-link") &&
+        !row.classList.contains("welcome-project"),
     ),
   homeDashboard?.querySelector(".welcome-project-list")?.outline() || "",
 );
@@ -2804,6 +2808,12 @@ check(
   /\.welcome-mark \{[^}]*background: #14141a;[^}]*border-radius: 19%;[^}]*\}/.test(sheet) &&
     /\.welcome-mark svg \{[^}]*width: 40px;[^}]*height: 40px;[^}]*\}/.test(sheet),
   String(sheet.indexOf(".welcome-mark")),
+);
+check(
+  "kept the selected-project welcome separate from its shortcut rows",
+  /\.welcome-project-link \{[^}]*display: grid;/.test(sheet) &&
+    !/\.welcome-project\s*\{[^}]*display:\s*grid/.test(sheet),
+  sheet.slice(sheet.indexOf(".welcome-project-link {"), sheet.indexOf(".welcome-project-link {") + 180),
 );
 // A control wears a drawing, never a character. These are the characters the
 // window's controls used to be typed as — a `✕` for a row's delete, a `📁` for a

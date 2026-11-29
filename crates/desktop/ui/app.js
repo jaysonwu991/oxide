@@ -2469,7 +2469,7 @@ function renderWelcome() {
       for (const project of projects.slice(0, 3)) {
         const row = document.createElement("button");
         row.type = "button";
-        row.className = "welcome-project";
+        row.className = "welcome-project-link";
         const folder = document.createElement("span");
         folder.className = "welcome-project-icon";
         folder.innerHTML = ICONS.folder;
