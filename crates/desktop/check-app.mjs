@@ -1026,10 +1026,10 @@ const invoke = async (command, args = {}) => {
     case "list_themes":
       return { current: selectedTheme, names: ["dark", "light", "ocean"] };
     case "theme_colors":
-      return { colors: { background: args.name === "light" ? "#ffffff" : "#1c1c1c", panel: "#222222", accent: "#a9c7ff", text: "#eeeeee", success: "#78d38a", tool: "#e0b072" } };
+      return { colors: { background: args.name === "light" ? "#fafafa" : "#282c34", panel: "#21252b", accent: "#61afef", text: "#abb2bf", success: "#98c379", tool: "#e5c07b" } };
     case "set_theme":
       selectedTheme = args.name;
-      return { colors: { background: args.name === "light" ? "#ffffff" : "#1c1c1c" } };
+      return { colors: { background: args.name === "light" ? "#fafafa" : "#282c34" } };
     case "list_sessions":
     case "list_approvals":
       return [];
@@ -1402,6 +1402,14 @@ console.log("launch");
 // folder when they pick one.
 await nextTick();
 check("opened on no project", app.state.project === null, String(app.state.project));
+check(
+  "left the welcome header without an orphaned folder marker",
+  elementFor("topbar-folder").hidden === true &&
+    elementFor("topbar-home").hidden === false &&
+    elementFor("topbar-home").textContent === "Home" &&
+    elementFor("topbar-project").hidden === true,
+  `${elementFor("topbar-folder").hidden} / ${elementFor("topbar-home").textContent}`,
+);
 check("left the project summary off for a window with no run", elementFor("details-panel").hidden);
 check(
   "marked no project as the active one",
@@ -1459,6 +1467,15 @@ check(
   "drew the home state's mark as the app's own glyph",
   elementFor("transcript").querySelector(".welcome-mark")?.innerHTML === app.ICONS.mark,
   elementFor("transcript").outline(),
+);
+const welcomeAction = elementFor("transcript").querySelector(".welcome-primary");
+check(
+  "made the home state name its next action",
+  welcomeAction?.tagName === "BUTTON" &&
+    welcomeAction.type === "button" &&
+    welcomeAction.outline().includes("Open a project") &&
+    welcomeAction.outline().includes("Choose an existing folder"),
+  welcomeAction?.outline() || "",
 );
 check(
   "named the composer's chip as the way to pick a folder",
@@ -2830,7 +2847,7 @@ const sheetRules = [...sheet.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selectors
   body,
 ]);
 const sidebarActionRule = (selectors) =>
-  /\.row-(?:add|more|pin|archive)|\.session-pull|\.recent-pull|\.projects-actions/.test(selectors);
+  /\.row-(?:add|more|thread-more)|\.session-pull|\.recent-pull|\.projects-actions/.test(selectors);
 const inertSidebarActionSurface = (selectors, body) =>
   selectors.includes(".project-item::after") &&
   selectors.includes(".session-item::after") &&
@@ -2936,14 +2953,12 @@ const revealRule = sheetRules.find(([selectors, body]) =>
     ".project-item:hover .row-more",
     ".project-item:focus-within .row-add",
     ".project-item:focus-within .row-more",
-    ".session-item:hover .row-pin",
-    ".session-item:hover .row-archive",
-    ".session-item:focus-within .row-pin",
-    ".session-item:focus-within .row-archive",
+    ".session-item:hover .row-thread-more",
+    ".session-item:focus-within .row-thread-more",
   ].every((selector) => selectors.split(",").some((each) => each.trim() === selector)));
 const restRule = sheetRules.find(([selectors, body]) =>
   /(^|[;\s])opacity:\s*0(?:[;\s]|$)/.test(body) &&
-  [".row-add", ".row-more", ".row-pin", ".row-archive"]
+  [".row-add", ".row-more", ".row-thread-more"]
     .every((selector) => selectors.split(",").some((each) => each.trim() === selector)));
 check(
   "revealed project and thread actions on their row's hover or focus, never removing them from Tab order",
@@ -2966,7 +2981,7 @@ const rowRule = (selector) => {
   const start = sheet.indexOf(`${selector} {`);
   return start < 0 ? "" : sheet.slice(start, sheet.indexOf("}", start));
 };
-const drawnOnTheRow = [".row-add", ".row-more", ".row-pin", ".row-archive"];
+const drawnOnTheRow = [".row-add", ".row-more", ".row-thread-more"];
 check(
   drawnOnTheRow.every((selector) => {
     const rule = rowRule(selector);
@@ -2986,19 +3001,18 @@ check(
     /\.project-item\.drop-after \{ box-shadow: inset 0 -2px 0 var\(--accent\); \}/.test(sheet),
   sheet.slice(sheet.indexOf(".project-item {"), sheet.indexOf(".project-item {") + 240),
 );
-// A thread's row carries its title and Codex's pin/archive controls: the `⌘1`…`⌘9`
+// A thread's row carries its title and Codex's single actions menu: the `⌘1`…`⌘9`
 // badge it used to wear named a key the row does not have to list — the
 // shortcuts dialog is where that list is written down — and a badge beside the
 // ✕ was a second thing the title had to make room for. The title is the
 // flexible cell either way, so the ✕ keeps the row's own right-hand room.
 check(
-  "kept a thread's row down to its title and pin/archive controls",
+  "kept a thread's row down to its title and one actions menu",
   !/"shortcut"/.test(source) &&
     !/\.session-item \.shortcut/.test(sheet) &&
     /\.session-item \.name \{ flex: 1/.test(sheet) &&
     /position: absolute/.test(rowRule(".session-item .session-actions")) &&
-    !/position: absolute/.test(rowRule(".row-pin")) &&
-    !/position: absolute/.test(rowRule(".row-archive")),
+    !/position: absolute/.test(rowRule(".session-item .row-thread-more")),
   `badge ${/"shortcut"/.test(source)} / rule ${
     /\.session-item \.shortcut/.test(sheet)
   } / ${rowRule(".session-item .name").replace(/\s+/g, " ")}`,
@@ -3053,11 +3067,10 @@ check(
   rowRule(".project-item"),
 );
 check(
-  "stacked the pull request in the archive button's cell of one strip at the row's end",
+  "put the pull request and thread menu in one cell at the row's end",
   /min-width: 0/.test(rowRule(".session-item .name")) &&
     lastPixels(rowBodies(".session-item .session-actions"), "right") === 6 &&
-    /grid-column: 1/.test(rowBodies(".session-actions .row-pin")) &&
-    /grid-column: 2/.test(rowBodies(".session-actions .row-archive")) &&
+    /grid-column: 2/.test(rowBodies(".session-actions .row-thread-more")) &&
     /grid-column: 2/.test(rowBodies(".session-actions .session-pull")) &&
     !/position:|right:/.test(rowRule(".session-pull")) &&
     !/\.session-item\.has-pull \.row-(?:pin|archive)/.test(sheet) &&
@@ -3071,12 +3084,12 @@ check(
 );
 check(
   "kept the running mark clear of the row actions",
-  /grid-column: 3/.test(rowBodies(".session-actions .session-run")) &&
+  /grid-column: 1/.test(rowBodies(".session-actions .session-run")) &&
     !/position:/.test(rowRule(".session-item .session-run")),
 );
 check(
   "covered sidebar titles with opaque request and row-action backgrounds",
-  [".session-item .session-pull", ".session-item .row-pin", ".session-item .row-archive"]
+  [".session-item .session-pull", ".session-item .row-thread-more"]
     .every((selector) => /background: var\(--session-control-bg\)/.test(rowBodies(selector))) &&
     /--session-control-bg: var\(--sidebar\)/.test(rowBodies(".session-item")) &&
     /--session-control-bg: var\(--panel-2\)/.test(rowBodies(".session-item:hover")) &&
@@ -6515,6 +6528,14 @@ check(
   elementFor("thread-title").textContent,
 );
 check(
+  "brought the folder marker back with the thread it belongs to",
+  elementFor("topbar-folder").hidden === false &&
+    elementFor("topbar-home").hidden === true &&
+    elementFor("topbar-project").hidden === false &&
+    elementFor("topbar-project").textContent === app.state.projectName,
+  `${elementFor("topbar-project").textContent} / ${app.state.projectName}`,
+);
+check(
   "took the session the turn is writing to",
   app.state.session === running.id,
   String(app.state.session),
@@ -6700,10 +6721,13 @@ for (const [, selector, body] of sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     .filter((decl) =>
       keyboardOnly ? !/^outline(-offset)?:/.test(decl) : !/^outline:\s*none\b/.test(decl),
     );
-  if (paints.length) focusPaints.push(`${within} => ${paints.join("; ")}`);
+  const composerHighlight =
+    within === ".composer:focus-within" &&
+    paints.every((decl) => /^(?:border-color|box-shadow):/.test(decl));
+  if (paints.length && !composerHighlight) focusPaints.push(`${within} => ${paints.join("; ")}`);
 }
 check(
-  "left every input box looking the same whether the caret is in it or not",
+  "kept input focus inert except for the composer's own highlight",
   focusPaints.length === 0,
   focusPaints.join(" | "),
 );
@@ -7659,7 +7683,7 @@ check(
 check(
   "styled the running-thread mark in both listings",
   /\.session-item \.session-run \{[^}]*display:\s*flex/.test(sheet) &&
-    /\.session-actions \.session-run \{[^}]*grid-column:\s*3/.test(sheet) &&
+    /\.session-actions \.session-run \{[^}]*grid-column:\s*1/.test(sheet) &&
     /\.session-row \.session-run \{[^}]*align-self:\s*flex-start/.test(sheet) &&
     (sheet.match(/\.session-run \.spinner \{\s*border-color:\s*var\(--accent\)/g) || [])
       .length === 2,
@@ -8283,9 +8307,11 @@ await app.renderProjectsTree();
 actionGroup = elementFor("projects-tree").children[0];
 const threadRow = actionGroup.children[1].children[0];
 check(
-  "named the thread's icon-only row actions",
-  threadRow.querySelector(".row-pin").getAttribute("aria-label") === "Pin thread" &&
-    threadRow.querySelector(".row-archive").getAttribute("aria-label") === "Archive thread",
+  "gave the thread one Codex-style actions control",
+  threadRow.querySelector(".row-thread-more").getAttribute("aria-label") ===
+    "Thread actions for Pinned work" &&
+    threadRow.querySelector(".row-pin") === null &&
+    threadRow.querySelector(".row-archive") === null,
   threadRow.outline(),
 );
 gitAnswer = { repo: true, root: removeTarget.path, branch: "main", detached: "" };
@@ -8319,7 +8345,15 @@ check(
 threadRow.fire("mouseleave", { relatedTarget: null });
 check("snapped the thread title back after the pointer left", !threadName.classList.contains("marquee"), threadName.className);
 calls.length = 0;
-threadRow.querySelector(".row-pin").click();
+threadRow.querySelector(".row-thread-more").click();
+const threadActions = document.body.querySelector(".thread-actions-card");
+check(
+  "opened the thread's Pin and Archive operations from one menu",
+  threadActions?.querySelector(".thread-action-pin")?.outline().includes("Pin thread") &&
+    threadActions?.querySelector(".thread-action-archive")?.outline().includes("Archive thread"),
+  threadActions?.outline() || "no thread menu",
+);
+threadActions.querySelector(".thread-action-pin").click();
 await nextTick();
 check(
   "persisted a thread pin",
@@ -8329,7 +8363,10 @@ check(
 );
 const pinnedThread = elementFor("projects-tree").children[0].children[1].children[0];
 calls.length = 0;
-const archiveButton = pinnedThread.querySelector(".row-archive");
+pinnedThread.querySelector(".row-thread-more").click();
+const archiveButton = document.body
+  .querySelector(".thread-actions-card")
+  .querySelector(".thread-action-archive");
 elementFor("prompt").focus();
 const archivePress = press({ target: archiveButton });
 document.fire("mousedown", archivePress);
@@ -9588,7 +9625,7 @@ await app.renderProjectsTree();
 // ---------- a thread's pull request ----------
 
 // A thread that opened a pull request carries its status at the row's end. The
-// glyph yields that slot to the row actions on hover, as Codex Desktop does.
+// glyph yields that slot to the thread menu on hover, as Codex Desktop does.
 console.log("a thread's pull request");
 const pullThread = {
   id: "pull-thread",
@@ -9632,10 +9669,10 @@ check(
 );
 const pullStrip = pullRow?.querySelector(".session-actions");
 check(
-  "put the request and the pin/archive actions in one strip, the request last so it rests over the archive cell",
+  "put the request and the thread menu in one strip, sharing its cell",
   Boolean(pullStrip) &&
     pullStrip.children.map((child) => String(child.className).split(" ")[0]).join(",") ===
-      "row-pin,row-archive,session-pull",
+      "row-thread-more,session-pull",
   pullStrip?.outline() || pullRow?.outline(),
 );
 calls.length = 0;
@@ -10736,6 +10773,12 @@ elementFor("settings-tab-appearance").onclick();
 await nextTick();
 const themeCards = elementFor("settings-theme-list").children;
 check("showed theme previews inline", themeCards.length === 3 && themeCards[0].getAttribute("aria-pressed") === "true");
+check(
+  "named the built-in themes after Atom One",
+  themeCards[0].querySelector(".theme-option-name").textContent === "Atom One Dark" &&
+    themeCards[1].querySelector(".theme-option-name").textContent === "Atom One Light",
+  `${themeCards[0].querySelector(".theme-option-name").textContent} / ${themeCards[1].querySelector(".theme-option-name").textContent}`,
+);
 await themeCards[1].onclick();
 check("applied the selected theme without closing Settings",
   selectedTheme === "light" && !elementFor("settings-modal").hidden &&

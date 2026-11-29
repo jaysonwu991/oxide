@@ -209,8 +209,38 @@ fn estimate_media_tokens(message: &Message) -> usize {
         .sum()
 }
 
+fn content_len(message: &Message) -> usize {
+    let Some(content) = &message.content else {
+        return 0;
+    };
+    match content {
+        crate::llm::MessageContent::Text(text) => text.len(),
+        crate::llm::MessageContent::Parts(parts) => {
+            let mut length = 0;
+            let mut has_piece = false;
+            for part in parts {
+                let piece = match part {
+                    crate::llm::ContentPart::Text { text } => text.len(),
+                    crate::llm::ContentPart::ImageUrl { .. } => "[image]".len(),
+                    crate::llm::ContentPart::File { file } => {
+                        "[file: ]".len() + file.filename.as_deref().unwrap_or("attachment").len()
+                    }
+                };
+                if piece == 0 {
+                    continue;
+                }
+                if has_piece {
+                    length += 1;
+                }
+                length += piece;
+                has_piece = true;
+            }
+            length
+        }
+    }
+}
+
 fn estimate_message_tokens_usize(message: &Message) -> usize {
-    let content = message.display().map(|text| text.len()).unwrap_or(0);
     let calls = message
         .tool_calls
         .as_ref()
@@ -223,7 +253,7 @@ fn estimate_message_tokens_usize(message: &Message) -> usize {
                 .sum::<usize>()
         })
         .unwrap_or(0);
-    (content + calls) / 4 + 4 + estimate_media_tokens(message)
+    (content_len(message) + calls) / 4 + 4 + estimate_media_tokens(message)
 }
 
 /// Whether the context has crossed the auto-compaction threshold.
@@ -976,6 +1006,44 @@ mod tests {
         let text = estimate_tokens(&[Message::tool("call_1", "shot")]);
         let shot = estimate_tokens(&[Message::tool_parts("call_1", "shot", vec![image])]);
         assert!(shot >= text + IMAGE_TOKENS, "{shot} vs {text}");
+    }
+
+    #[test]
+    fn token_estimate_matches_the_display_length_it_counts() {
+        let message = Message::user_parts(
+            "",
+            vec![
+                crate::llm::ContentPart::Text {
+                    text: "hello".into(),
+                },
+                crate::llm::ContentPart::Text {
+                    text: String::new(),
+                },
+                crate::llm::ContentPart::ImageUrl {
+                    image_url: crate::llm::ImageUrl {
+                        url: "data:image/png;base64,AAAA".into(),
+                        detail: None,
+                    },
+                },
+                crate::llm::ContentPart::File {
+                    file: crate::llm::FileData {
+                        filename: None,
+                        file_data: "AAAA".into(),
+                    },
+                },
+                crate::llm::ContentPart::File {
+                    file: crate::llm::FileData {
+                        filename: Some("notes.pdf".into()),
+                        file_data: "BBBB".into(),
+                    },
+                },
+            ],
+        );
+        let display = message.display().unwrap();
+        assert_eq!(
+            estimate_tokens(std::slice::from_ref(&message)),
+            display.len() / 4 + 4 + estimate_media_tokens(&message)
+        );
     }
 
     #[test]
