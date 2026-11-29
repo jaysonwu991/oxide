@@ -3825,6 +3825,10 @@ body.customizing > .main { display: none; }
 .customize-section .popover-head { padding: 0; }
 .customize-section .popover-head h2 { font-size: 26px; }
 .customize-section .mcp-list { max-height: none; overflow: visible; }
+.skill-list { display: grid; gap: 10px; }
+.skill-card { min-width: 0; padding: 16px 18px; border: 1px solid var(--border); border-radius: 13px; background: var(--panel); }
+.skill-card h3 { margin: 0; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+.skill-card p { margin: 5px 0 0; color: var(--dim); line-height: 1.55; overflow-wrap: anywhere; }
 @media (max-width: 1100px) { .plugin-grid { grid-template-columns: minmax(0, 1fr); } }
 
 .settings-page-heading { margin-bottom: 30px; }
