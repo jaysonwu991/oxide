@@ -1478,6 +1478,22 @@ check(
     welcomeAction.outline().includes("Choose an existing folder"),
   welcomeAction?.outline() || "",
 );
+const homeDashboard = elementFor("transcript").querySelector(".welcome-dashboard");
+check(
+  "laid the home state out as a project panel beside recent work",
+  homeDashboard?.querySelector(".welcome-start") &&
+    homeDashboard.querySelector(".recent")?.querySelector(".recent-label")?.textContent ===
+      "Recent threads",
+  homeDashboard?.outline() || "",
+);
+check(
+  "made every folder in the home panel a direct way into it",
+  homeDashboard?.querySelectorAll(".welcome-project").length === Math.min(app.state.projects.length, 3) &&
+    [...homeDashboard.querySelectorAll(".welcome-project")].every(
+      (row) => row.tagName === "BUTTON" && row.type === "button",
+    ),
+  homeDashboard?.querySelector(".welcome-project-list")?.outline() || "",
+);
 check(
   "named the composer's chip as the way to pick a folder",
   elementFor("project-name").textContent === "Choose a project" &&
