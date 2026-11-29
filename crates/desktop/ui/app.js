@@ -8668,7 +8668,7 @@ async function openCustomize(view = "plugins") {
         box.innerHTML = "";
         for (const skill of entries.filter((entry) => entry.kind === "skill")) {
           const row = document.createElement("article");
-          row.className = "plugin-card";
+          row.className = "skill-card";
           const text = document.createElement("div");
           const title = document.createElement("h3");
           title.textContent = skill.name;
@@ -12653,33 +12653,11 @@ let terminalDividerNode = null;
 
 function terminalControl(label, className, icon, run) {
   const control = document.createElement("button");
-  let pointerPress = null;
   control.type = "button";
   control.className = `icon ${className}`;
   control.title = label;
   control.setAttribute("aria-label", label);
   control.innerHTML = icon;
-  // A focused terminal can consume the first native click on its toolbar.
-  // Keep that press off the focus default and supply the click only if WebKit
-  // omits it.
-  control.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !isTextEditor(document.activeElement)) return;
-    event.preventDefault();
-    pointerPress = { clicked: false };
-  });
-  control.addEventListener("pointerup", (event) => {
-    if (event.button !== 0 || !pointerPress) return;
-    const press = pointerPress;
-    setTimeout(() => {
-      if (pointerPress === press) pointerPress = null;
-      if (press.clicked || control.disabled) return;
-      suppliedClick = control;
-      control.click();
-    }, 0);
-  });
-  control.addEventListener("click", () => {
-    if (pointerPress) pointerPress.clicked = true;
-  });
   control.onclick = (event) => {
     event.stopPropagation();
     run();
@@ -13931,6 +13909,52 @@ function rememberBlurredEditor(event) {
 let editorControlPress = null;
 /// The control a withheld click was supplied to, until the next press.
 let suppliedClick = null;
+/// Buttons on the terminal toolbar and the Customize and Settings pages act on
+/// the press itself. Their surfaces often hold focus, or move it to a heading as
+/// a page opens, which lets WebKit consume the press's native click; the paired
+/// click is swallowed here when it does arrive, so one physical press still runs
+/// the action exactly once.
+const firstPressClicks = new Map();
+function firstPressControl(event) {
+  if (event.button !== 0) return null;
+  const control = event.target?.closest?.("button");
+  if (!control || control.disabled) return null;
+  for (let node = control; node; node = node.parentNode) {
+    const id = node.id || "";
+    if (
+      id === "settings" ||
+      id === "settings-modal" ||
+      id === "rail-customize" ||
+      id.startsWith("settings-") ||
+      id.startsWith("customize-") ||
+      node.classList?.contains("terminal-pane-controls")
+    ) {
+      return control;
+    }
+  }
+  return null;
+}
+
+function activateFirstPress(event) {
+  const control = firstPressControl(event);
+  if (!control) return;
+  event.preventDefault();
+  const token = Symbol();
+  firstPressClicks.set(control, token);
+  setTimeout(() => {
+    if (firstPressClicks.get(control) === token) firstPressClicks.delete(control);
+  }, 1000);
+  control.click();
+}
+
+function swallowFirstPressClick(event) {
+  const control = event.target?.closest?.("button");
+  if (!control || event.detail === 0 || event.isTrusted === false || !firstPressClicks.has(control)) return;
+  firstPressClicks.delete(control);
+  event.preventDefault();
+  event.stopImmediatePropagation?.();
+}
+
 function finishEditorControlPress(event) {
   // Only the primary button arms the press, so only its release finishes it: a
   // secondary release while the primary is still held must not run the
@@ -13999,20 +14023,7 @@ function init() {
   el("rail-update").onclick = openUpdateNotice;
   el("rail-customize").onclick = () => openCustomize();
   for (const view of ["plugins", "skills", "mcps"]) {
-    const control = el(`customize-${view}`);
-    let activatedByPointer = false;
-    control.onclick = () => {
-      if (activatedByPointer) {
-        activatedByPointer = false;
-        return;
-      }
-      void openCustomize(view);
-    };
-    control.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) return;
-      activatedByPointer = true;
-      void openCustomize(view);
-    });
+    el(`customize-${view}`).onclick = () => void openCustomize(view);
   }
   el("plugin-search").oninput = renderPlugins;
   el("plugins-refresh").onclick = loadPluginCatalog;
@@ -14434,6 +14445,8 @@ function init() {
   // Question choices use labels around their native controls and need the same
   // treatment. Keyboard focus and activation remain untouched.
   document.addEventListener("focusout", rememberBlurredEditor, true);
+  document.addEventListener("pointerdown", activateFirstPress, true);
+  document.addEventListener("click", swallowFirstPressClick, true);
   document.addEventListener(
     "mousedown",
     (event) => {
@@ -14445,6 +14458,10 @@ function init() {
       justBlurredEditor = null;
       const control = pressedControl(event.target);
       if (!control) return;
+      if (firstPressClicks.has(control)) {
+        editor?.blur();
+        return;
+      }
       // Controls never need the focus a press would give them: keeping it off
       // the press is what lets WebKit's first click land. This covers every
       // button and link in the window, not only the composer's.

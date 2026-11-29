@@ -309,7 +309,7 @@ check("every page control has a unique id", new Set(pageIds).size === pageIds.le
   pageIds.filter((id, index) => pageIds.indexOf(id) !== index).join(", "));
 const pageTags = new Map();
 for (const [, tag, id] of readFileSync(`${here}index.html`, "utf8").matchAll(
-  /<(input|textarea|select)\b[^>]*\bid="([^"]+)"/g,
+  /<(input|textarea|select|button)\b[^>]*\bid="([^"]+)"/g,
 )) {
   pageTags.set(id, tag);
 }
@@ -3893,6 +3893,13 @@ check(
   /\.customize-page\s*\{\s*padding:\s*62px clamp\(38px, 6vw, 110px\) 80px;\s*\}/.test(sheet) &&
     /\.customize-content\s*\{\s*max-width:\s*820px;\s*\}/.test(sheet),
 );
+check(
+  "drew skills as separate rows rather than one unbroken panel",
+  shell.includes('id="skills-list" class="skill-list"') &&
+    source.includes('row.className = "skill-card"') &&
+    /\.skill-list\s*\{\s*display:\s*grid;\s*gap:\s*10px;\s*\}/.test(sheet) &&
+    /\.skill-card\s*\{[^}]*border:\s*1px solid var\(--border\);[^}]*border-radius:\s*13px;/.test(sheet),
+);
 check("listed installed plugins in the sidebar", elementFor("customize-installed").outline().includes("helper"));
 check("marked the app-managed plugin as built in", elementFor("plugin-list").outline().includes("Built in"));
 check(
@@ -3902,6 +3909,15 @@ check(
   ),
 );
 check("showed available marketplace plugins", elementFor("plugin-list").outline().includes("search-tools"));
+elementFor("customize-page").appendChild(elementFor("plugins-refresh"));
+calls.length = 0;
+document.fire("pointerdown", press({ target: elementFor("plugins-refresh") }));
+await nextTick();
+check(
+  "refreshed Customize content on its first press",
+  calls.some(([name]) => name === "plugin_catalog"),
+  JSON.stringify(calls.map(([name]) => name)),
+);
 app.openSettings("appearance");
 check("gave Settings its own page and selected rail icon", document.body.classList.contains("settings-open") && elementFor("customize-page").hidden && elementFor("settings").getAttribute("aria-current") === "page");
 await app.openCustomize();
@@ -3926,10 +3942,17 @@ document.fire("mousedown", press({ target: elementFor("customize-mcps") }));
 check("kept the MCP page open when navigating in the sidebar", !elementFor("mcps-modal").hidden);
 await app.openCustomize("skills");
 check("gave skills a full page and project prompt", !elementFor("skills-page").hidden && elementFor("skills-list").outline().includes("Choose a project"));
-elementFor("customize-plugins").fire("pointerdown", { button: 0 });
+document.fire("pointerdown", press({ target: elementFor("customize-plugins") }));
 check(
   "switched from Skills to Plugins on the first press",
   !elementFor("plugins-page").hidden && elementFor("skills-page").hidden,
+);
+const lateCustomizeClick = press({ target: elementFor("customize-plugins"), isTrusted: true });
+document.fire("click", lateCustomizeClick);
+if (!lateCustomizeClick.stopped) elementFor("customize-plugins").onclick(lateCustomizeClick);
+check(
+  "consumed the native click paired with a Customize press",
+  lateCustomizeClick.stopped === true && !elementFor("plugins-page").hidden,
 );
 app.navBack();
 check("returned to the chat with Back", elementFor("customize-page").hidden && !document.body.classList.contains("customizing"));
@@ -10748,6 +10771,16 @@ check(
   "focused the selected settings page rather than drawing a ring around its tab",
   document.activeElement === elementFor("settings-page-general-title"),
 );
+document.fire("pointerdown", press({ target: elementFor("settings") }));
+check("closed the settings sheet on the first press", elementFor("settings-modal").hidden === true);
+const lateSettingsClick = press({ target: elementFor("settings"), isTrusted: true });
+document.fire("click", lateSettingsClick);
+if (!lateSettingsClick.stopped) elementFor("settings").onclick(lateSettingsClick);
+check(
+  "kept one press from reopening the settings sheet through its paired click",
+  lateSettingsClick.stopped === true && elementFor("settings-modal").hidden === true,
+);
+elementFor("settings").onclick();
 elementFor("settings-search").value = "mcp";
 elementFor("settings-search").oninput();
 check(
@@ -11507,23 +11540,26 @@ const terminalToolbarPointerEvent = {
   type: "pointerdown",
   ...terminalToolbarPointerPress,
 };
-app.focusedTerminalPane().maximize.dispatchEvent(terminalToolbarPointerEvent);
+document.fire("pointerdown", terminalToolbarPointerEvent);
 check(
   "kept a terminal toolbar pointer press from spending its first click on focus",
   terminalToolbarPointerEvent.defaultPrevented === true,
   String(terminalToolbarPointerEvent.defaultPrevented),
 );
-app.focusedTerminalPane().maximize.dispatchEvent({
-  type: "pointerup",
-  button: 0,
-  target: app.focusedTerminalPane().maximize,
-});
-await nextTick();
 check(
   "answered that pointer press without waiting for a second click",
   document.body.classList.contains("panel-fullscreen") &&
     document.body.classList.contains("terminal-maximized") &&
     app.focusedTerminalPane().maximize.getAttribute("aria-pressed") === "true",
+);
+const lateTerminalClick = press({ target: app.focusedTerminalPane().maximize, isTrusted: true });
+document.fire("click", lateTerminalClick);
+if (!lateTerminalClick.stopped) app.focusedTerminalPane().maximize.onclick(lateTerminalClick);
+check(
+  "consumed the native click paired with a terminal toolbar press",
+  lateTerminalClick.stopped === true &&
+    document.body.classList.contains("panel-fullscreen") &&
+    document.body.classList.contains("terminal-maximized"),
 );
 app.toggleTerminalMaximized();
 check(
