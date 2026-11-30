@@ -37,7 +37,10 @@ pub fn request_body(config: &Config, messages: &[Message], tools: &[ToolSpec]) -
             "system" => {
                 if let Some(content) = &message.content {
                     let text = content.display();
-                    if !text.is_empty() {
+                    if !text.is_empty() && !contents.is_empty() {
+                        let reminder = crate::llm::types::system_reminder(&text);
+                        push_content(&mut contents, "user", vec![json!({ "text": reminder })]);
+                    } else if !text.is_empty() {
                         if !system.is_empty() {
                             system.push_str("\n\n");
                         }

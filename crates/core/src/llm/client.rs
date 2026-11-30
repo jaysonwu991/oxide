@@ -1366,6 +1366,20 @@ fn openai_messages(messages: Vec<Value>, cache: bool) -> Vec<Value> {
     if !cache {
         return messages;
     }
+    if let Some(start) = messages
+        .iter()
+        .position(|message| message["role"] != "system")
+    {
+        for message in messages.iter_mut().skip(start) {
+            if message["role"] != "system" {
+                continue;
+            }
+            if let Some(text) = message["content"].as_str() {
+                let reminder = crate::llm::types::system_reminder(text);
+                *message = serde_json::json!({ "role": "user", "content": reminder });
+            }
+        }
+    }
     if let Some(system) = messages
         .iter_mut()
         .find(|message| message["role"] == "system")
@@ -1889,6 +1903,25 @@ fn is_retryable(err: &anyhow::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gateway_claude_request_keeps_a_late_system_message_in_place() {
+        let messages = vec![
+            serde_json::json!({ "role": "system", "content": "be helpful" }),
+            serde_json::json!({ "role": "user", "content": "hi" }),
+            serde_json::json!({ "role": "tool", "tool_call_id": "a", "content": "files" }),
+            serde_json::json!({ "role": "system", "content": "write an update" }),
+        ];
+        let cached = openai_messages(messages.clone(), true);
+        assert_eq!(cached[0]["role"], "system");
+        assert_eq!(cached[3]["role"], "user");
+        assert_eq!(
+            cached[3]["content"][0]["text"],
+            "<system-reminder>\nwrite an update\n</system-reminder>"
+        );
+        let plain = openai_messages(messages, false);
+        assert_eq!(plain[3]["role"], "system");
+    }
 
     #[test]
     fn empty_turns_are_detected_for_retry() {

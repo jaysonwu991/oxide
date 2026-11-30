@@ -4632,6 +4632,29 @@ calls.length = 0;
   sendButton.disabled = wasDisabled;
   sendButton.onclick = wasClick;
 }
+{
+  const dialogField = document.createElement("input");
+  const dialogActions = document.createElement("div");
+  dialogActions.className = "dialog-actions";
+  const dialogSubmit = document.createElement("button");
+  let submitted = 0;
+  dialogSubmit.onclick = () => { submitted += 1; };
+  dialogActions.appendChild(dialogSubmit);
+  document.body.append(dialogField, dialogActions);
+  document.activeElement = dialogField;
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  document.fire("mousedown", press({ target: dialogSubmit }));
+  document.fire("mouseup", press({ target: dialogSubmit }));
+  document.fire("click", press({ target: dialogSubmit }));
+  check(
+    "acted once on a dialog button's mouse press while its answer field had the caret",
+    submitted === 1,
+    String(submitted),
+  );
+  dialogField.remove();
+  dialogActions.remove();
+  document.activeElement = null;
+}
 
 console.log("questions");
 app.state.project = "/home/dev/Projects/oxide";
@@ -5093,13 +5116,17 @@ check(
     activity.label.hidden === false &&
     activity.mark.hidden === true &&
     activity.kinds.hidden === false &&
-    activity.kinds.querySelectorAll(".ta-kind").map((node) => node.children[1]?.textContent).join(",") === "Read,Searched" &&
-    activity.kinds.querySelectorAll(".ta-kind-icon").length === 2 &&
+    activity.kinds.querySelectorAll(".ta-kind").map((node) => node.children[1]?.textContent).join(",") === "Searched" &&
+    activity.kinds.querySelectorAll(".ta-kind-icon").length === 1 &&
     activity.status.innerHTML.includes("Running") &&
     activity.head.getAttribute("aria-label").startsWith("2 tool calls") &&
     activity.head.getAttribute("role") === "button" &&
     activity.head.getAttribute("aria-expanded") === "false",
   `${activity.label.textContent} / ${activity.kinds.textContent} / ${activity.status.textContent}`,
+);
+check(
+  "kept a running call's output box hidden until it has output",
+  activitySearch.pre.hidden === true,
 );
 app.finishTool(activityRead, "one", { elapsed: 4 });
 app.finishTool(activitySearch, "two", { elapsed: 7 });

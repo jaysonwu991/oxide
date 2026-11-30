@@ -778,17 +778,21 @@ body:has(.rail-panel:not([hidden])) #rail-home { background: transparent; color:
 .tool-activity .ta-label { flex: none; color: var(--text); font-size: 12px; font-weight: 600; letter-spacing: 0.01em; }
 .tool-activity.failed .ta-label,
 .tool-activity.failed .ta-icon { color: var(--error); }
-.tool-activity .ta-kinds { flex: none; display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--dim); font-size: 11px; }
+.tool-activity .ta-kinds { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; color: var(--dim); font-size: 11px; }
 .tool-activity .ta-kind {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
+  max-width: 100%;
   padding: 3px 7px;
   border: 1px solid color-mix(in srgb, var(--border) 76%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--panel-2) 74%, transparent);
   white-space: nowrap;
 }
+.tool-activity .ta-kind > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tool-activity .ta-kind-icon, .tool-activity .ta-kind-count { flex: none; }
 .tool-activity .ta-kind + .ta-kind { padding-left: 7px; border-left: 1px solid color-mix(in srgb, var(--border) 76%, transparent); }
 .tool-activity .ta-kind-icon { display: inline-flex; align-items: center; color: var(--faint); }
 .tool-activity .ta-kind-icon svg { display: block; width: 12px; height: 12px; }
