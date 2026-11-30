@@ -218,6 +218,26 @@ function readMarkdown(surface, point = null) {
 
 // One rendered, editable surface. The value/selection facade keeps completion,
 // recall and sending on Markdown while the browser edits the rendered nodes.
+// A list item's marker and content. These live outside the renderer's closure
+// because the composer's editor, installed from out here, indents list items
+// with Tab and takes a marker back with Backspace: inside the closure they
+// were out of those handlers' reach, and every plain Tab in the composer threw.
+const LIST_ITEM = /^([ \t]*(?:[-*+]|\d+[.)])[ \t]+)(.*)$/;
+
+function listItem(line) {
+  const match = LIST_ITEM.exec(line);
+  if (!match) return null;
+  const prefix = match[1];
+  const number = /(\d+)[.)][ \t]+$/.exec(prefix)?.[1];
+  return {
+    prefix,
+    indent: /^[ \t]*/.exec(prefix)[0].length,
+    number: number == null ? null : Number(number),
+    content: match[2],
+    task: /^\[([ xX])\][ \t]+(.*)$/.exec(match[2]),
+  };
+}
+
 function installMarkdownInput(editor, render, handlesTab = () => true) {
   let source = "";
   let painted = "";
@@ -859,6 +879,15 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   let runThread = null;
   let currentSession = null;
   let currentFolder = null;
+  /// Whether a `state` has been painted yet: the first one restores the draft
+  /// the webview saved before it was rebuilt.
+  let paintedOnce = false;
+  /// The catalog the transcript's nodes were last labelled with.
+  let paintedLanguage = null;
+  /// The kinds a repaint keeps when their item is unchanged: their nodes are
+  /// drawn from the item alone. The others hold state painted from elsewhere
+  /// (a tool's place in its activity group, a change card's live totals).
+  const REUSED_KINDS = new Set(["user", "assistant", "thinking"]);
   let clockSession = null;
   let clockFolder = null;
   let startedAt = 0;
@@ -1350,23 +1379,9 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   // `1.`, would be editing the text under the reader's caret.
   // A list item's prefix — the indentation, the bullet or number, and the space
   // after it — is what a rendered list has to give back, so it is carried on the
-  // item itself: a composer that normalized `*` to `-`, or renumbered `3.` to
-  // `1.`, would be editing the text under the reader's caret.
-  const LIST_ITEM = /^([ \t]*(?:[-*+]|\d+[.)])[ \t]+)(.*)$/;
-
-  function listItem(line) {
-    const match = LIST_ITEM.exec(line);
-    if (!match) return null;
-    const prefix = match[1];
-    const number = /(\d+)[.)][ \t]+$/.exec(prefix)?.[1];
-    return {
-      prefix,
-      indent: /^[ \t]*/.exec(prefix)[0].length,
-      number: number == null ? null : Number(number),
-      content: match[2],
-      task: /^\[([ xX])\][ \t]+(.*)$/.exec(match[2]),
-    };
-  }
+  // item itself (`listItem`, above the closure): a composer that normalized `*`
+  // to `-`, or renumbered `3.` to `1.`, would be editing the text under the
+  // reader's caret.
 
   function stripIndent(line, width) {
     let consumed = 0;
@@ -2931,7 +2946,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     currentToolActivity.body.append(entry.el);
   }
 
-  function appendItem(item, keepScroll, retained = null) {
+  function appendItem(item, keepScroll, retained = null, unchanged = false) {
     const entry = retained || itemNode(item);
     entry.item = item;
     entry.el.dataset.id = String(item.id);
@@ -2943,7 +2958,9 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
       transcript.appendChild(entry.el);
     }
     if (isConversation(item)) empty.hidden = true;
-    if (item.kind === "assistant") renderAssistant(entry);
+    if (unchanged) {
+      // The node already shows this item; it only had to be put back in place.
+    } else if (item.kind === "assistant") renderAssistant(entry);
     else if (item.kind === "thinking") entry.el.textContent = item.text;
     else if (item.kind === "tool") {
       paintTool(entry);
@@ -3019,7 +3036,19 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         applyLanguage(message.language);
         const sameConversation = currentSession === (message.sessionId ?? null) &&
           currentFolder === (message.folder ?? null);
+        const firstState = !paintedOnce;
+        paintedOnce = true;
+        // A node that already shows exactly this item is kept as it is: a long
+        // thread is otherwise re-parsed from its Markdown on every repaint. A
+        // catalog that moved relabels everything, so then nothing is kept.
+        const languageKey = `${message.language?.language ?? ""}:${Object.keys(message.language?.strings || {}).length}`;
+        const relabel = languageKey !== paintedLanguage;
+        paintedLanguage = languageKey;
         if (!sameConversation) composerTools.open = false;
+        if (!sameConversation && !firstState) captureDraft(inputHistoryKey());
+        const keptScroll = sameConversation && !firstState
+          ? { top: transcript.scrollTop, follow: transcript.followLatest !== false }
+          : null;
         const previous = sameConversation ? new Map(entries) : new Map();
         const focused = document.activeElement;
         const selection = focused ? [focused.selectionStart, focused.selectionEnd, focused.selectionDirection] : null;
@@ -3036,6 +3065,12 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
           clockSession = currentSession;
         }
         paintHome(message.folder);
+        let scroll = keptScroll;
+        if (!sameConversation || firstState) {
+          scroll = restoreDraft(inputHistoryKey());
+          clearPrediction();
+          schedulePersist();
+        }
         let restoreFocus = false;
         for (const item of message.items) {
           const old = previous.get(item.id);
@@ -3043,7 +3078,9 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
             old?.item.kind === "question" && old.item.state === "pending" &&
             old.questionIdentity === JSON.stringify([item.requestId, item.title, item.questions]);
           if (retain && focused && old.el.contains(focused)) restoreFocus = true;
-          appendItem(item, false, retain ? old : null);
+          const unchanged = !retain && !relabel && Boolean(old) && REUSED_KINDS.has(item.kind) &&
+            old.item.kind === item.kind && JSON.stringify(old.item) === JSON.stringify(item);
+          appendItem(item, false, retain || unchanged ? old : null, unchanged);
         }
         setStatus(
           message.status,
@@ -3056,7 +3093,16 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         setRun(message.run);
         setFooter(message.footer);
         setChips(message.context, message.attachments);
-        scrollDown(true);
+        // The same conversation stays where the reader was reading it, and one
+        // that is returned to is put back where it was left.
+        if (scroll && !scroll.follow) {
+          transcript.followLatest = false;
+          transcript.scrollTop = scroll.top;
+          transcript.followScrollTop = transcript.scrollTop;
+          paintJumpLatest();
+        } else {
+          scrollDown(true);
+        }
         if (restoreFocus) {
           focused.focus({ preventScroll: true });
           if (selection[0] != null && focused.setSelectionRange) focused.setSelectionRange(...selection);
@@ -3176,6 +3222,22 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         return;
       case "focusComposer":
         focusComposer();
+        return;
+      case "session": {
+        // The same conversation, now named: the clock and the cards it holds stay
+        // this thread's through the next `state`.
+        const id = message.sessionId ?? null;
+        if (clockSession === currentSession && clockFolder === currentFolder) clockSession = id;
+        currentSession = id;
+        schedulePersist();
+        return;
+      }
+      case "prediction":
+        // Only for the thread on screen, and only into an empty box: a reader
+        // who has started typing has already said what comes next.
+        if ((message.sessionId ?? null) === currentSession && !input.value.trim() && !busy) {
+          showPrediction(String(message.text || ""));
+        }
         return;
       default:
         return;
@@ -3566,6 +3628,103 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   /// corner refuses to send into it instead.
   const lastInputs = new Map();
   const inputHistoryKey = () => JSON.stringify([currentFolder, currentSession]);
+
+  /// Each conversation's composer, as the desktop app keeps one per tab: what
+  /// was typed, where the caret was, its undo history and how far the
+  /// transcript was read. The conversation on screen is the live box; the
+  /// others wait here, and `setState` keeps their text through a webview that
+  /// is rebuilt (moved to the other side bar, or reloaded).
+  const DRAFT_LIMIT = 20;
+  const drafts = new Map(
+    (Array.isArray(vscode.getState?.()?.drafts) ? vscode.getState().drafts : []).filter(
+      (entry) => Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1]?.text === "string",
+    ),
+  );
+
+  function captureDraft(key) {
+    const text = input.value;
+    const scroll = { top: transcript.scrollTop, follow: transcript.followLatest !== false };
+    drafts.delete(key);
+    if (!text && scroll.follow) return;
+    drafts.set(key, {
+      text,
+      start: input.selectionStart ?? text.length,
+      end: input.selectionEnd ?? text.length,
+      undo: input.captureHistory?.(),
+      scroll,
+    });
+    while (drafts.size > DRAFT_LIMIT) drafts.delete(drafts.keys().next().value);
+  }
+
+  /// Puts the conversation's own draft in the box and answers where its
+  /// transcript was left, or `null` to follow the latest message. The caret is
+  /// recorded rather than placed, so a repaint never takes the selection away
+  /// from wherever the reader is.
+  function restoreDraft(key) {
+    const saved = drafts.get(key);
+    drafts.delete(key);
+    input.value = saved?.text || "";
+    input.restoreHistory?.(saved?.undo);
+    if (saved?.text) {
+      input.selectionStart = saved.start;
+      input.selectionEnd = saved.end;
+    }
+    resizeInput();
+    updateSendState();
+    return saved?.scroll || null;
+  }
+
+  let persistTimer = 0;
+  function persistDrafts() {
+    clearTimeout(persistTimer);
+    persistTimer = 0;
+    const all = new Map(drafts);
+    const live = inputHistoryKey();
+    if (input.value) all.set(live, { text: input.value, start: input.selectionStart, end: input.selectionEnd });
+    else all.delete(live);
+    vscode.setState?.({
+      ...(vscode.getState?.() || {}),
+      drafts: [...all]
+        .filter(([, draft]) => draft.text)
+        .map(([key, draft]) => [key, { text: draft.text, start: draft.start, end: draft.end }]),
+    });
+  }
+  function schedulePersist() {
+    if (!persistTimer) persistTimer = setTimeout(persistDrafts, 300);
+  }
+
+  /// The message the reader is likely to send next, which the host asks the CLI
+  /// for after a turn when `oxide.predictions` is on: a line above the box that
+  /// Tab or a click inserts as a draft, never sent on its own.
+  const predictionLine = $("prediction");
+  const predictionText = $("prediction-text");
+  let prediction = "";
+
+  function showPrediction(text) {
+    if (!predictionLine || !text) return clearPrediction();
+    prediction = text;
+    predictionText.textContent = text;
+    predictionLine.hidden = false;
+  }
+
+  function clearPrediction() {
+    prediction = "";
+    if (predictionLine) predictionLine.hidden = true;
+    if (predictionText) predictionText.textContent = "";
+  }
+
+  function acceptPrediction() {
+    const text = prediction;
+    if (!text) return;
+    input.value = input.value.trim() ? `${input.value} ${text}` : text;
+    clearPrediction();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    resizeInput();
+    updateSendState();
+    schedulePersist();
+  }
+  predictionLine?.addEventListener("click", acceptPrediction);
 
   function updateSendState() {
     const hasText = Boolean(input.value.trim()) || pendingCount() > 0;
@@ -4024,9 +4183,11 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     const mode = busy && !queue ? "steer" : "queue";
     lastInputs.set(inputHistoryKey(), text);
     input.value = "";
+    clearPrediction();
     closeCompletion();
     resizeInput();
     updateSendState();
+    schedulePersist();
     vscode.postMessage(busy ? { k: "send", text, mode } : { k: "send", text });
   }
 
@@ -4254,9 +4415,11 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
 
   input.addEventListener("input", (event) => {
     if (event.isComposing) return;
+    clearPrediction();
     resizeInput();
     updateSendState();
     requestCompletion();
+    schedulePersist();
   });
 
   // The caret moves without the value changing, which a token the caret has
@@ -4290,6 +4453,11 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         closeCompletion();
         return;
       }
+    }
+    if (event.key === "Tab" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && prediction) {
+      event.preventDefault();
+      acceptPrediction();
+      return;
     }
     if (event.key === "ArrowUp" && !event.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && input.value === "") {
       const users = [...entries.values()].filter((entry) => entry.item.kind === "user");

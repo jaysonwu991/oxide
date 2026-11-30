@@ -398,6 +398,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     <div id="queue-menu" class="queued-message-menu" role="menu"
       aria-label="Queued message actions" hidden data-i18n-aria="surface.queuedMessageActions"></div>
     <div id="at" class="at-list" role="listbox" aria-label="Files and folders" hidden data-i18n-aria="surface.filesAndFolders"></div>
+    <button id="prediction" class="prediction" type="button" hidden title="Insert this suggestion" aria-label="Insert this suggestion" data-i18n-title="composer.predictionHint" data-i18n-aria="composer.predictionHint"><span id="prediction-text" class="prediction-text"></span><span class="prediction-hint" data-i18n="composer.predictionKey">Tab</span></button>
     <div id="chips" class="chips" hidden></div>
     <div id="input" class="markdown-input body" contenteditable="true" spellcheck="false"
       role="textbox" aria-multiline="true" aria-label="Message" data-i18n-aria="composer.message"

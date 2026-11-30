@@ -110,9 +110,14 @@ describe("parseEvent", () => {
 });
 
 describe("Transcript", () => {
-  it("records the session id from the header", () => {
+  it("records the session id from the header and tells the view once", () => {
     const transcript = new Transcript();
-    assert.deepEqual(transcript.apply({ type: "session", id: "s1", cwd: "/tmp" }), []);
+    assert.deepEqual(transcript.apply({ type: "session", id: "s1", cwd: "/tmp" }), [
+      { k: "session", sessionId: "s1" },
+    ]);
+    assert.equal(transcript.sessionId, "s1");
+    assert.deepEqual(transcript.apply({ type: "session", id: "s1" }), []);
+    assert.deepEqual(transcript.apply({ type: "session" }), []);
     assert.equal(transcript.sessionId, "s1");
   });
 

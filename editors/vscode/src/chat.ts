@@ -9,7 +9,9 @@ import * as vscode from "vscode";
 
 import {
   buildTurnArgs,
+  parsePrediction,
   sessionActionArgs,
+  sessionPredictArgs,
   sessionShowArgs,
   sessionsListArgs,
   splitList,
@@ -153,7 +155,8 @@ import {
   translate,
   type LanguageInfo,
 } from "./core/i18n";
-import { projectInfo, sharedSettingsFor, type ProjectDeps, type ProjectInfo } from "./core/project";
+import { projectInfo, projectRoot, sharedSettingsFor, type ProjectDeps, type ProjectInfo } from "./core/project";
+import { filesStamp, sharedFiles, type FileStamp } from "./core/stamp";
 import {
   buildPrompt,
   contextLabel,
@@ -356,6 +359,12 @@ export class ChatController {
   private readonly store = new AttachmentStore();
   private context: Chip[] = [];
   private attachments: Attachment[] = [];
+  /// The chips of the conversations the panel has left, keyed by folder and
+  /// thread (one slot per folder for a chat not yet sent), so coming back finds
+  /// what was attached there, as a desktop tab keeps its own composer.
+  private parkedChips = new Map<string, { context: Chip[]; attachments: Attachment[] }>();
+  /// Which ask for a suggestion is the newest, so an older answer is dropped.
+  private predictionProbe = 0;
   /// Messages whose active-turn delivery lost a race with process completion.
   /// They start normally once that process exits, preserving the composed copy.
   private queue: PreparedSend[] = [];
@@ -380,6 +389,9 @@ export class ChatController {
   /// panel is on and one window can hold more than one.
   private commandCache: { root: string; entries: CommandEntry[] } | null = null;
   private commandLoad: Promise<CommandEntry[]> | null = null;
+  /// The shared files as the last full configuration read saw them, so a
+  /// window that regains focus re-reads only when a terminal changed one.
+  private sharedStamp = "";
   private nextChipId = 1;
   private turn: Turn | null = null;
   /// The rpc process a thread's next turn reuses. Keyed by the folder and the
@@ -756,17 +768,48 @@ export class ChatController {
   /// before the state is painted. The completion's own paths follow the
   /// exclude settings, so the walk is dropped and taken again.
   configurationChanged(): void {
-    this.pathCache = null;
-    // The catalog follows the project too: a setting change is the one signal
-    // there is that the trust decision or the CLI's configuration may have
-    // moved, and a skill the menu lists is loaded by the CLI at the far end.
-    this.commandCache = null;
+    this.sharedStamp = this.sharedFilesStamp();
+    this.dropProjectCaches();
     // A `modelContextWindows` override is one of those settings, and only the
     // CLI can see it, so the window is read again here rather than only when
     // the model moves.
     this.refreshProject(true);
     this.syncActiveEditor();
     this.broadcast(this.stateMessage());
+  }
+
+  /// The completion's paths follow the exclude settings, and the catalog
+  /// follows the project: a setting change or a window coming back is the one
+  /// signal there is that the trust decision, the CLI's configuration or a
+  /// skill the menu lists may have moved. Both are read again lazily, on the
+  /// next `@` or `/`, so dropping them costs nothing until then.
+  private dropProjectCaches(): void {
+    this.pathCache = null;
+    this.commandCache = null;
+  }
+
+  /// The window came back from another app. A terminal may have switched the
+  /// branch, added a skill or changed the shared configuration there. The
+  /// branch and the lazy caches are refreshed every time (both are cheap until
+  /// used); the CLI probes and the full transcript repaint run only when a
+  /// shared file actually changed, as the desktop app's focus handler does.
+  /// Returns whether the full re-read ran, so the caller knows the status bar
+  /// needs it too.
+  windowFocused(): boolean {
+    if (this.sharedFilesStamp() !== this.sharedStamp) {
+      this.configurationChanged();
+      return true;
+    }
+    this.dropProjectCaches();
+    this.refreshProject();
+    this.broadcastStatus();
+    return false;
+  }
+
+  private sharedFilesStamp(): string {
+    const folder = this.folder()?.uri.fsPath ?? null;
+    const root = folder ? (projectRoot(folder, this.deps) ?? folder) : null;
+    return filesStamp(sharedFiles(this.deps.configDir, root), statStamp);
   }
 
   private footer(): FooterState {
@@ -1659,6 +1702,34 @@ export class ChatController {
     this.broadcastChips();
   }
 
+  private chipKey(): string {
+    return `${this.folder()?.uri.fsPath ?? ""}\n${this.transcript.sessionId ?? ""}`;
+  }
+
+  /// Puts the chips of the conversation being left aside, under its own key.
+  /// Called before the panel's transcript is replaced.
+  private parkChips(): void {
+    const key = this.chipKey();
+    this.parkedChips.delete(key);
+    if (this.context.length || this.attachments.length) {
+      this.parkedChips.set(key, { context: this.context, attachments: this.attachments });
+      // A panel that visits many threads keeps the newest few, not all of them.
+      while (this.parkedChips.size > 20) this.parkedChips.delete(this.parkedChips.keys().next().value!);
+    }
+    this.context = [];
+    this.attachments = [];
+  }
+
+  /// Hands the conversation now on screen the chips it was left with. The
+  /// caller paints the state that follows, which carries them.
+  private restoreChips(): void {
+    const key = this.chipKey();
+    const saved = this.parkedChips.get(key);
+    this.parkedChips.delete(key);
+    this.context = saved?.context ?? [];
+    this.attachments = saved?.attachments ?? [];
+  }
+
   /// What the composer is holding of its own. The file the editor has open is
   /// not counted: a run that carries only that has nothing asked of it, so an
   /// empty message stays empty.
@@ -2223,6 +2294,9 @@ export class ChatController {
       this.showNotice(this.t("surface.oxideProducedNoEventsSeeTheOxideOutputChannel", "oxide produced no events; see the Oxide output channel."), "warn");
     } else {
       this.notify(run);
+      // The reader asked for suggestions: the thread on screen just finished, so
+      // its next message is asked for, as the desktop app does after a turn.
+      if (!away && turnEnded) void this.predictNext(target);
       // A turn that finished in a thread the reader moved away from is waiting
       // to be read: the strip names it, and this says where its reply and its
       // change card are — the door the desktop app's own strip offers.
@@ -2283,6 +2357,7 @@ export class ChatController {
       return;
     }
     this.closeDialog();
+    this.parkChips();
     this.transcript = this.newTranscript();
     // The thread a finished run left parked goes with it: a new chat is the way
     // out of the strip, and the store still holds that thread for the listing.
@@ -2292,7 +2367,7 @@ export class ChatController {
     this.queue = [];
     this.sessionTitle = null;
     this.continueLast = false;
-    this.dropChips();
+    this.restoreChips();
     this.broadcast(this.stateMessage());
     this.showNotice(this.t("surface.newChatTheNextMessageStartsAThreadOfItsOwn", "New chat: the next message starts a thread of its own."));
   }
@@ -2484,6 +2559,7 @@ export class ChatController {
       return;
     }
     this.closeDialog();
+    this.parkChips();
     // The thread being left keeps its own transcript when the running turn is in
     // it: the run goes on painting there rather than under the thread being
     // opened, and the strip names it.
@@ -2492,7 +2568,7 @@ export class ChatController {
     this.transcript = this.newTranscript();
     this.transcript.sessionId = value;
     this.sessionTitle = session.label || null;
-    this.dropChips();
+    this.restoreChips();
     this.broadcast(this.stateMessage());
     await this.loadHistory(value, label);
   }
@@ -2505,6 +2581,7 @@ export class ChatController {
   openRun(): void {
     const run = this.parkedRun();
     if (!run) return;
+    this.parkChips();
     this.transcript = run;
     this.runTranscript = null;
     this.sessionTitle = this.runTitle || null;
@@ -2513,8 +2590,25 @@ export class ChatController {
     // the panel may have moved to another thread's checkout while it ran.
     this.worktree = this.runWorktree;
     this.runWorktree = null;
-    this.dropChips();
+    this.restoreChips();
     this.broadcast(this.stateMessage());
+  }
+
+  /// Asks the CLI for the message the reader is likely to send next in the
+  /// thread that just finished, when `oxide.predictions` is on. A suggestion is
+  /// an offer: a failed read, a thread the panel has left or a turn that has
+  /// already started again is simply no suggestion.
+  private async predictNext(target: Transcript): Promise<void> {
+    if (!this.setting<boolean>("predictions", false)) return;
+    const id = target.sessionId;
+    const cwd = this.cwd();
+    if (!id || !cwd) return;
+    const probe = ++this.predictionProbe;
+    const result = await runCapture(this.binary(), sessionPredictArgs(id), cwd, 30_000);
+    if (probe !== this.predictionProbe || result.error || result.code !== 0) return;
+    if (this.turn || this.transcript !== target || target.sessionId !== id) return;
+    const text = parsePrediction(result.stdout);
+    if (text) this.broadcast({ k: "prediction", text, sessionId: id });
   }
 
   /// The stored conversation of the thread being resumed, read by the CLI from
@@ -3998,4 +4092,13 @@ function mergeModels(primary: readonly ModelChoice[], fallback: readonly ModelCh
     seen.add(key);
     return true;
   });
+}
+
+function statStamp(file: string): FileStamp | null {
+  try {
+    const info = fs.statSync(file);
+    return { mtimeMs: info.mtimeMs, size: info.size };
+  } catch {
+    return null;
+  }
 }

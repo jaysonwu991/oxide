@@ -9,9 +9,9 @@
 //! the window hands over, so the call is the same one the terminal could make and
 //! the window holds no copy of the thread to keep in step.
 
+use crate::config::Config;
+use crate::llm::{LlmClient, Message};
 use anyhow::{Context, Result};
-use oxide_core::config::Config;
-use oxide_core::llm::{LlmClient, Message};
 
 /// How much of the conversation the suggestion is read from, and how long the
 /// suggestion itself may be: enough to be useful, short enough that the call is
@@ -113,7 +113,7 @@ pub async fn suggest(config: &Config, messages: &[Message]) -> Result<String> {
     // on whatever thread the provider runs it.
     let answer = std::sync::Mutex::new(String::new());
     let mut ignore = |_: String| {};
-    let mut reset = |_: oxide_core::llm::Retry| {
+    let mut reset = |_: crate::llm::Retry| {
         answer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -125,7 +125,7 @@ pub async fn suggest(config: &Config, messages: &[Message]) -> Result<String> {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push_str(&delta)
     };
-    let mut hooks = oxide_core::llm::StreamHooks {
+    let mut hooks = crate::llm::StreamHooks {
         text: &mut keep,
         thinking: &mut ignore,
         retry: &mut reset,
@@ -143,7 +143,7 @@ pub async fn suggest(config: &Config, messages: &[Message]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oxide_core::llm::MessageContent;
+    use crate::llm::MessageContent;
 
     fn said(role: &str, text: &str) -> Message {
         Message {

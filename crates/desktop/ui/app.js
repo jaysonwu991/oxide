@@ -15300,7 +15300,10 @@ function startTitleMarquee(row, name) {
   for (const action of row.querySelectorAll(".row-thread-more, .session-run, .session-pull")) {
     const left = action.getBoundingClientRect?.().left;
     if (Number.isFinite(left) && Number.isFinite(nameRight) && left < nameRight) {
-      reserve = Math.max(reserve, nameRight - left + 4);
+      // A running row's strip fades in ahead of its mark, so the title's end
+      // rests clear of that fade rather than inside it.
+      const fade = action.parentElement?.classList?.contains("has-run") ? 12 : 0;
+      reserve = Math.max(reserve, nameRight - left + 4 + fade);
     }
   }
   const shift = Math.ceil(full - Math.max(0, visible - reserve));
@@ -15971,6 +15974,7 @@ async function renderProjectsTree() {
         spinner.className = "spinner";
         mark.appendChild(spinner);
         actions.appendChild(mark);
+        actions.classList.add("has-run");
       }
 
       // A thread the store has not written has no file to remove, so its row

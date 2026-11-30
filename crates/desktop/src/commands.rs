@@ -1260,7 +1260,7 @@ pub async fn predict(project: String, id: String) -> CmdResult<Value> {
     let config = crate::manager::load_project_config(&root).map_err(err)?;
     let log = SessionLog::open_ref(&root, &id).map_err(err)?;
     let messages = log.messages().map_err(err)?;
-    let suggestion = crate::predict::suggest(&config, &messages)
+    let suggestion = oxide_core::predict::suggest(&config, &messages)
         .await
         .map_err(err)?;
     Ok(json!({ "suggestion": suggestion }))

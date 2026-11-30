@@ -358,12 +358,20 @@ export type ViewMessage =
   | { k: "append"; id: number; field: "text" | "output"; delta: string }
   | { k: "phase"; id: number; phase: AssistantPhase }
   | { k: "patch"; id: number; patch: ToolPatch }
+  /// The conversation on screen was given its id by the CLI's header. A new
+  /// chat has none until then, and a view that never heard of it would read
+  /// the next `state` as another conversation and rebuild a half-answered
+  /// question card from scratch.
+  | { k: "session"; sessionId: string }
   /// One approval card's state. It is not a `patch`: a tool card repaints from
   /// the item, while a card that is settled keeps its buttons removed.
   | { k: "approval"; id: number; state: ApprovalState; label: string }
   /// One question card's state, on the same terms: the answered card keeps only
   /// what it was answered with instead of the fields it was asked with.
   | { k: "question"; id: number; state: QuestionState; label: string }
+  /// The message the reader is likely to send next in the thread named, offered
+  /// above the composer; the view drops one for a thread it is not showing.
+  | { k: "prediction"; text: string; sessionId: string }
   /// One change card's state: undone, or no longer the newest turn's.
   | ChangesState
   | {
@@ -823,9 +831,12 @@ export class Transcript {
   /// Applies one wire event, returning the view updates it implies.
   apply(event: WireEvent): ViewMessage[] {
     switch (str(event.type)) {
-      case "session":
-        this.sessionId = str(event.id) || this.sessionId;
-        return [];
+      case "session": {
+        const id = str(event.id);
+        if (!id || id === this.sessionId) return [];
+        this.sessionId = id;
+        return [{ k: "session", sessionId: id }];
+      }
       case "session_title":
         // The controller owns the title because it also names a run parked in
         // another thread. It consumes this metadata before applying the event.

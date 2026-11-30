@@ -6,8 +6,11 @@ These notes describe existing contracts; confirm current behavior in code and te
 
 ## Shared tool-use contract
 
-`Config::compose_system_prompt` in `oxide-core` supplies the same tool-use rules
-to the CLI, VS Code extension and desktop app. A multi-item
+`Config::compose_system_prompt` (`crates/core/src/config/prompt.rs`) supplies the
+same tool-use rules to the CLI, VS Code extension and desktop app. Guidance the
+tool schemas already carry (edit matching, `grep` over shell search, absolute
+paths) stays out of the prompt, and MCP-only sections such as browser tasks are
+added only when an MCP server is enabled. A multi-item
 request is one change set: inspect the related code for every item before the
 first edit, apply independent fixes before a broad build/test pass, and run that
 full verifier again only when a later edit or an unresolved failure invalidates
@@ -52,9 +55,10 @@ of its own. Its `src/` holds the Tauri host and in-process engine:
 `manager.rs`/`turn.rs`, `prefs.rs` for the window's own preferences,
 `search.rs` for finding a phrase across the stored threads,
 `staging.rs`/`terminal.rs` for shaping the change and running the reader's
-shell, `review.rs` for the repository's pull requests, `predict.rs` for the
-suggestion the composer offers, `preview.rs` for the file the viewer opens, the
-`commands.rs` dispatcher, and the `bridge.rs` packet sink. The page reaches the
+shell, `review.rs` for the repository's pull requests, `preview.rs` for the
+file the viewer opens, the `commands.rs` dispatcher (its `predict` command
+calls `oxide_core::predict`, which the CLI serves to VS Code as
+`oxide session predict`), and the `bridge.rs` packet sink. The page reaches the
 dispatcher through the single `oxide_invoke` command. The Cargo package names
 are `oxide-core`, `oxide` (the CLI) and `oxide-desktop`. The VS
 Code extension in `editors/vscode/` is a separate pnpm/TypeScript package, not a

@@ -110,7 +110,7 @@ describe("command contributions", () => {
     // catalog window, neither of which a read here can see change, so the paths
     // that know the shared configuration may have moved ask for it again.
     for (const call of [
-      'this.commandCache = null;\n    // A `modelContextWindows` override is one of those settings',
+      'this.dropProjectCaches();\n    // A `modelContextWindows` override is one of those settings',
       'changed a setting since the panel was painted.',
       'written `.oxide/` files.\n    this.refreshProject(true);',
       'A login also changes which catalog the window is resolved against.',
@@ -853,10 +853,16 @@ describe("command contributions", () => {
     // ...while Clear takes it with the rest, and a new or resumed thread keeps
     // it, since it is not a chip attached to the conversation on screen.
     assert.ok(chat.includes("this.autoHidden = this.auto !== null;"), "Clear takes it with the rest");
+    // A new or resumed thread sets the chips the user attached aside for the
+    // thread they were attached in, as a desktop tab keeps its own composer, and
+    // hands the thread opened the ones it was left with.
     assert.ok(
-      (chat.match(/this\.dropChips\(\);/g) ?? []).length >= 3,
-      "a new thread drops only the chips the user attached",
+      (chat.match(/this\.parkChips\(\);/g) ?? []).length >= 3 &&
+        (chat.match(/this\.restoreChips\(\);/g) ?? []).length >= 3,
+      "switching threads parks the attached chips rather than dropping them",
     );
+    const park = chat.slice(chat.indexOf("private parkChips("), chat.indexOf("private restoreChips("));
+    assert.ok(!park.includes("autoHidden"), "the tracked file's chip is the editor's, so it is not parked");
   });
 
   it("narrows the tracked chip to a selection, and sends those lines", () => {
@@ -946,7 +952,7 @@ describe("command contributions", () => {
     assert.equal(
       (chat.match(/this\.pathCache = null;/g) ?? []).length,
       2,
-      "a setting change and a finished turn are what re-read it",
+      "the project caches' one reset (settings, window focus) and a finished turn are what re-read it",
     );
     assert.ok(
       chatView.includes('case "completeAt":'),
@@ -1001,7 +1007,7 @@ describe("command contributions", () => {
     assert.equal(
       (chat.match(/this\.commandCache = null;/g) ?? []).length,
       2,
-      "a setting change and a finished turn are what re-read it",
+      "the project caches' one reset (settings, window focus) and a finished turn are what re-read it",
     );
 
     // The view draws the rows it is handed: it cannot know what the project

@@ -70,6 +70,23 @@ export function sessionShowArgs(id: string, tail: number): string[] {
   return ["session", "show", id, "--tail", String(tail), "--json"];
 }
 
+/// `oxide session predict <id> --json`: the next message the reader is likely to
+/// send in a saved thread, the same suggestion the desktop app offers.
+export function sessionPredictArgs(id: string): string[] {
+  return ["session", "predict", id, "--json"];
+}
+
+/// The suggestion out of that answer, or `""` for anything that is not one: a
+/// suggestion is an offer, so a malformed answer is simply no offer.
+export function parsePrediction(stdout: string): string {
+  try {
+    const value = JSON.parse(stdout) as { suggestion?: unknown };
+    return typeof value?.suggestion === "string" ? value.suggestion.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 /// Pin and archive preferences are owned by the CLI and shared with Desktop.
 export function sessionActionArgs(id: string, action: "pin" | "unpin" | "archive"): string[] {
   return ["session", action, id];

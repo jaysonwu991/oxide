@@ -2103,6 +2103,23 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
   border-radius: 5px;
 }
 .session-item .session-run .spinner { border-color: var(--accent); border-top-color: transparent; }
+/* A running mark rests on the title while the thread menu beside it is still
+   transparent, so the strip it sits in is opaque from the mark to the row's
+   end: the title runs under it, fading out just before the mark, instead of
+   showing on both sides of the spinner. */
+.session-item .session-actions.has-run {
+  background: var(--session-control-bg);
+  border-radius: 5px;
+}
+.session-item .session-actions.has-run::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  width: 12px;
+  background: linear-gradient(90deg, transparent, var(--session-control-bg));
+}
 /* The title remains the flexible cell: a long one ellipsizes rather than
    pushing the pin and archive actions out of the row. */
 .session-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

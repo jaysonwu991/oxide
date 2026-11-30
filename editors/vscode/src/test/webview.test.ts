@@ -427,6 +427,8 @@ interface Harness {
   readable(): { image: StubImage; canvas: StubCanvas | null };
   /// A change to the pane's own size, which the renderer observes.
   resize(): void;
+  /// What the renderer last handed `vscode.setState`.
+  saved(): Record<string, unknown> | undefined;
 }
 
 /// The first descendant with the given class, which is how the tests reach the
@@ -440,8 +442,11 @@ function find(node: StubElement, className: string): StubElement | null {
   return null;
 }
 
-function loadRenderer(options: { image?: StubImage; now?: () => number; width?: number } = {}): Harness {
+function loadRenderer(
+  options: { image?: StubImage; now?: () => number; width?: number; state?: Record<string, unknown> } = {},
+): Harness {
   activeElement = null;
+  let webviewState = options.state;
   const byId = new Map<string, StubElement>();
   for (const { id, hidden } of shellElements()) {
     const element = new StubElement("div", id);
@@ -503,7 +508,13 @@ function loadRenderer(options: { image?: StubImage; now?: () => number; width?: 
       setTimeout,
       clearTimeout,
     },
-    acquireVsCodeApi: () => ({ postMessage: (message: unknown) => posted.push(message as never) }),
+    acquireVsCodeApi: () => ({
+      postMessage: (message: unknown) => posted.push(message as never),
+      getState: () => webviewState,
+      setState: (next: Record<string, unknown>) => {
+        webviewState = next;
+      },
+    }),
     requestAnimationFrame: (callback: () => void) => setTimeout(callback, 0),
     setTimeout,
     clearTimeout,
@@ -538,6 +549,7 @@ function loadRenderer(options: { image?: StubImage; now?: () => number; width?: 
     resize: () => {
       for (const observer of StubResizeObserver.observers) observer.resize();
     },
+    saved: () => webviewState,
   };
 }
 
@@ -688,6 +700,11 @@ describe("webview footer", () => {
     assert.equal(last(posted).action, "dialogClose");
     assert.equal(byId.get("model-settings")!.children[0].getAttribute("aria-expanded"), "false");
     assert.match(style, /#dialog\.settings-dropdown\s*\{\s*position: fixed;/);
+  });
+
+  it("draws Send and Stop as circles, as the desktop app does", () => {
+    assert.match(style, /#send\.composer-action,\s*#stop\.composer-action \{ border-radius: 50%; \}/);
+    assert.match(style, /button\.icon \{[^}]*border-radius: 8px;/);
   });
 
   it("keeps model and reasoning dropdowns inside a narrow panel", () => {
@@ -3232,6 +3249,26 @@ describe("webview questions", () => {
     assert.equal(find(find(transcript, "question")!, "qfree")!.value, "");
   });
 
+  /// A skill run in a new chat: the panel was painted before the CLI named the
+  /// thread, the card arrived by push, and the window regaining focus repaints
+  /// from a `state` that now carries the id. The draft belongs to this thread.
+  it("keeps a draft when a new chat is named mid-run and the window refocuses", () => {
+    const { byId, send } = loadRenderer();
+    const item = {
+      ...pending,
+      questions: [{ question: "Which files?", header: "Files", options: [], multiSelect: false }],
+    };
+    const transcript = byId.get("transcript")!;
+    send(stateMessage({ sessionId: null, folder: "/project", items: [] }));
+    send({ k: "session", sessionId: "fresh" });
+    send({ k: "push", item });
+    const field = find(find(transcript, "question")!, "qfree")!;
+    field.value = "half-typed.md";
+    send(stateMessage({ sessionId: "fresh", folder: "/project", items: [item] }));
+    assert.equal(find(find(transcript, "question")!, "qfree"), field);
+    assert.equal(field.value, "half-typed.md");
+  });
+
   it("paints a radio group and a field for the user's own answer", () => {
     const { byId, send } = loadRenderer();
     send(stateMessage());
@@ -4815,5 +4852,157 @@ describe("static shell localization", () => {
     assert.match(byId.get("stop")!.title, /正在运行 read_file…/);
     send({ k: "status", status: "Retrying (2/3) in 5s…", busy: true, queued: 0, queue: [], footer });
     assert.match(byId.get("stop")!.title, /将在 5 秒后重试（2\/3）…/);
+  });
+});
+
+/// The composer and the transcript the way the desktop app's tabs keep them:
+/// one draft per conversation, the place each was read to, nodes that a
+/// repaint does not need to redraw, and the next message offered as a draft.
+describe("webview conversations", () => {
+  const thread = (sessionId: string | null, items: unknown[] = []) =>
+    stateMessage({ sessionId, folder: "/project", items });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 350));
+
+  it("keeps each conversation's own draft, caret and undo history", () => {
+    const { byId, send } = loadRenderer();
+    const input = byId.get("input")!;
+    send(thread("a"));
+    input.value = "draft for a";
+    input.selectionStart = 2;
+    input.selectionEnd = 5;
+    send(thread("b"));
+    assert.equal(input.value, "", "another conversation starts from its own empty box");
+    input.value = "draft for b";
+    send(thread("a"));
+    assert.equal(input.value, "draft for a");
+    assert.equal(input.selectionStart, 2);
+    assert.equal(input.selectionEnd, 5);
+    send(thread("b"));
+    assert.equal(input.value, "draft for b");
+  });
+
+  it("keeps a new chat's draft through the id its first turn is given", () => {
+    const { byId, send } = loadRenderer();
+    const input = byId.get("input")!;
+    send(thread(null));
+    send({ k: "session", sessionId: "fresh" });
+    input.value = "still typing";
+    send(thread("fresh"));
+    assert.equal(input.value, "still typing");
+  });
+
+  it("saves drafts with setState and restores them into a rebuilt webview", async () => {
+    const first = loadRenderer();
+    const input = first.byId.get("input")!;
+    first.send(thread("a"));
+    input.value = "half a thought";
+    input.fire("input");
+    first.send(thread("b"));
+    input.value = "for b";
+    input.fire("input");
+    await settle();
+    const saved = first.saved()!;
+    assert.deepEqual(
+      (JSON.parse(JSON.stringify(saved.drafts)) as [string, { text: string }][])
+        .map(([key, draft]) => [key, draft.text])
+        .sort(),
+      [[JSON.stringify(["/project", "a"]), "half a thought"], [JSON.stringify(["/project", "b"]), "for b"]],
+    );
+
+    const rebuilt = loadRenderer({ state: saved });
+    rebuilt.send(thread("b"));
+    assert.equal(rebuilt.byId.get("input")!.value, "for b");
+    rebuilt.send(thread("a"));
+    assert.equal(rebuilt.byId.get("input")!.value, "half a thought");
+  });
+
+  it("forgets a sent draft rather than restoring it", async () => {
+    const { byId, send, saved } = loadRenderer();
+    const input = byId.get("input")!;
+    send(thread("a"));
+    input.value = "send me";
+    input.fire("input");
+    byId.get("send")!.fire("click");
+    await settle();
+    assert.deepEqual(JSON.parse(JSON.stringify(saved()!.drafts)), []);
+  });
+
+  it("keeps an unchanged message's node through a repaint and redraws a changed one", () => {
+    const { byId, send } = loadRenderer();
+    const transcript = byId.get("transcript")!;
+    const said = { id: 1, kind: "user", text: "fix the build" };
+    const reply = { id: 2, kind: "assistant", text: "Done: the **build** passes.", phase: "final_answer" };
+    send(thread("a", [said, reply]));
+    const bubble = find(transcript, "user")!;
+    const answer = find(transcript, "final_answer")!;
+    send(thread("a", [said, reply]));
+    assert.equal(find(transcript, "user"), bubble, "the bubble is the same node");
+    assert.equal(find(transcript, "final_answer"), answer, "and so is the reply");
+    send(thread("a", [said, { ...reply, text: "Done: the tests pass too." }]));
+    assert.notEqual(find(transcript, "final_answer"), answer, "an edited reply is drawn again");
+    send(thread("b", [said, reply]));
+    assert.notEqual(find(transcript, "user"), bubble, "another conversation draws its own nodes");
+  });
+
+  it("keeps the reader's place through a repaint and returns each conversation to where it was read", () => {
+    const { byId, send } = loadRenderer();
+    const transcript = byId.get("transcript")!;
+    const long = (id: number) => ({ id, kind: "assistant", text: "a line of the reply. ".repeat(60), phase: "final_answer" });
+    transcript.clientHeight = 100;
+    send(thread("a", [long(1), long(2)]));
+    transcript.scrollTop = 40;
+    send(thread("a", [long(1), long(2)]));
+    assert.equal(transcript.scrollTop, 40, "a repaint of the same thread stays put");
+    send(thread("b", [long(3)]));
+    assert.equal(transcript.scrollTop, transcript.scrollHeight, "another thread opens at its latest message");
+    send(thread("a", [long(1), long(2)]));
+    assert.equal(transcript.scrollTop, 40, "and the first is back where it was left");
+  });
+
+  it("offers the next message for the thread on screen, and Tab inserts it", () => {
+    const { byId, send } = loadRenderer();
+    const input = byId.get("input")!;
+    const line = byId.get("prediction")!;
+    send(thread("a"));
+    send({ k: "prediction", text: "Run the tests again", sessionId: "other" });
+    assert.equal(line.hidden, true, "a suggestion for another thread is not offered here");
+    send({ k: "prediction", text: "Run the tests again", sessionId: "a" });
+    assert.equal(line.hidden, false);
+    assert.equal(byId.get("prediction-text")!.textContent, "Run the tests again");
+    input.fire("keydown", { key: "Tab", shiftKey: false, preventDefault() {} });
+    assert.equal(input.value, "Run the tests again");
+    assert.equal(line.hidden, true);
+
+    input.value = "";
+    send({ k: "prediction", text: "Push it", sessionId: "a" });
+    input.value = "something else";
+    input.fire("input");
+    assert.equal(line.hidden, true, "typing is the reader's own next message");
+    input.value = "";
+    send({ k: "prediction", text: "Push it", sessionId: "a" });
+    send(thread("b"));
+    assert.equal(line.hidden, true, "leaving the thread drops its suggestion");
+  });
+});
+
+describe("webview composer keys", () => {
+  /// The editor that indents a list item with Tab is installed outside the
+  /// renderer's closure, and the list helpers once lived inside it: every plain
+  /// Tab in the composer threw instead of indenting.
+  it("indents a list item with Tab, and leaves plain text to the next handler", () => {
+    const { byId, send } = loadRenderer();
+    send(stateMessage());
+    const input = byId.get("input")!;
+    input.value = "- one\n- two";
+    input.setSelectionRange(input.value.length, input.value.length);
+    let prevented = false;
+    input.fire("keydown", { key: "Tab", shiftKey: false, preventDefault() { prevented = true; } });
+    assert.equal(input.value, "- one\n  - two");
+    assert.equal(prevented, true);
+
+    input.value = "plain words";
+    input.setSelectionRange(input.value.length, input.value.length);
+    assert.doesNotThrow(() => input.fire("keydown", { key: "Tab", shiftKey: false, preventDefault() {} }));
+    assert.equal(input.value, "plain words");
   });
 });
