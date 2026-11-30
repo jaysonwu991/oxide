@@ -21,7 +21,6 @@ pub mod commands;
 pub mod editor;
 pub mod git;
 pub mod manager;
-pub mod predict;
 pub mod prefs;
 pub mod preview;
 pub mod pulls;

@@ -826,8 +826,13 @@ separator itself), because two providers can offer the same model id and a row
 carrying the id alone could not say which of them the reader picked.
 Every pick runs `oxide select --model <model> [--provider <provider>]`, which
 writes the selection to the shared `config.json`. Reasoning picks use
-`oxide select --reasoning <level>`. The panel watches that file and refreshes
-when the editor regains focus, so choices made in CLI or Desktop appear here.
+`oxide select --reasoning <level>`. The panel watches that file and, when the
+editor regains focus, compares the shared `config.json`, `settings.json`,
+`trust.json`, `auth.json` and the project's `.oxide/settings.json` with what it
+last read. Only a changed file re-runs the CLI's language and context-window
+probes and repaints the transcript, so choices made in CLI or Desktop appear
+here; otherwise refocusing refreshes just the footer (the branch) and the lazy
+`@`/`/` caches, as the desktop app's own focus handler does.
 The legacy `oxide.model` and `oxide.reasoning` editor settings are no longer used. A provider whose catalog could not be listed is named in the dialog's own
 note rather than dropped, the remembered models stand in when the whole read
 fails, and a model ID typed by hand is still a row (it runs against the provider
@@ -1485,6 +1490,31 @@ same ones the terminal and the desktop app use. A switch runs `oxide language se
 reads — the terminal's next launch and the desktop app's next paint follow it —
 and the panel repaints from the answer. Only the interface is translated; what
 the model writes and what a tool prints stays as authored.
+
+## One composer per conversation
+
+The panel keeps each conversation's composer the way the desktop app keeps a
+tab's: leaving a thread sets aside what was typed in it, the caret, its undo
+history and how far its transcript was read, and opening it again puts them
+back. The host does the same for the chips attached there (`parkChips` and
+`restoreChips`, keyed by folder and thread, with one slot per folder for a chat
+not yet sent, and the newest twenty kept). The tracked editor file is the
+editor's, so it is never parked. Drafts are saved with the webview's
+`setState`, so a panel moved to the other side bar or reloaded comes back with
+them; a sent message's draft is forgotten.
+
+A `state` repaint of the same thread keeps the reader's scroll position, and a
+user, assistant or thinking item whose data has not changed keeps its node
+instead of being rebuilt from its Markdown. A catalog change relabels
+everything, so it rebuilds every node.
+
+With `oxide.predictions` on (off by default, as in the desktop app), a turn that
+finishes in the thread on screen runs `oxide session predict <id> --json` (one
+short model call through `oxide_core::predict`, the same one the desktop app
+makes) and offers the answer as a line over the box. Tab or a click inserts it
+as a draft; typing, sending or leaving the thread drops it, and an answer for a
+thread the panel has left, or one that arrives after the next turn started, is
+not shown.
 
 ## Development and testing
 

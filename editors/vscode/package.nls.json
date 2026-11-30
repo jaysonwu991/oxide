@@ -36,6 +36,7 @@
   "extension.setting.autoContext": "Track the file you are editing as a chip in the composer, sent with the next message as context. The chip is read when the message goes, so unsaved edits are included; its ✕ or **Clear** takes it out for as long as that file is the one being edited, and another file brings it back. Turn this off to attach only what you add by hand.",
   "extension.setting.askApprovals": "Ask before running a tool a permission rule gates (`--ask-approvals`). The question appears in the transcript and the turn waits for it; **Always allow** is remembered per project in the shared `approvals.json`, so the terminal and the desktop app honour it too. Turn this off to run gated tools without a prompt (`--no-ask-approvals`). Either way the flag is passed explicitly, so this setting — not `askApprovals` in the shared `settings.json` — decides for a run started from the panel.",
   "extension.setting.notifyOnFinish": "Show a notification when a run finishes while the chat view is hidden.",
+  "extension.setting.predictions": "After a turn, ask the model for the message you are likely to send and offer it above the composer. Tab inserts it. This is one extra model call after every turn.",
   "extension.setting.projectTrust.default": "Use the decision saved in trust.json, or defaultProjectTrust.",
   "extension.setting.projectTrust.always": "Pass --approve: load this workspace's .oxide agents, commands, skills, plugins and hooks.",
   "extension.setting.projectTrust.never": "Pass --no-approve: ignore this workspace's project-local resources.",

@@ -37,6 +37,7 @@ pub mod permission;
 pub mod plugin;
 pub mod plugin_registry;
 pub mod portkey_usage;
+pub mod predict;
 pub mod pricing;
 pub mod pulls;
 pub mod runner;

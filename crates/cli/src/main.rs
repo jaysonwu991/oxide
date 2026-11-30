@@ -564,6 +564,14 @@ enum SessionAction {
         #[arg(long)]
         summarize: bool,
     },
+    /// Suggest the next message for a saved session (one short model call)
+    Predict {
+        /// Session id or path
+        id: String,
+        /// Print `{"suggestion": ...}` as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -924,6 +932,11 @@ async fn run() -> Result<()> {
                             None
                         };
                         sessions::merge(&current_dir, config.as_ref(), &a, &b, summarize).await
+                    }
+                    SessionAction::Predict { id, json } => {
+                        let config = Config::load(&current_dir, None, None, None, None)?;
+                        config.require_api_key()?;
+                        sessions::predict(&current_dir, &config, &id, json).await
                     }
                 }
             }

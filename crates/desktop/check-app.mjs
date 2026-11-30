@@ -3120,6 +3120,16 @@ check(
   /grid-column: 1/.test(rowBodies(".session-actions .session-run")) &&
     !/position:/.test(rowRule(".session-item .session-run")),
 );
+// The thread menu is transparent at rest, so the mark's own cell alone would
+// leave the title showing on both sides of the spinner.
+check(
+  "covered the title from the running mark to the row's end",
+  /background: var\(--session-control-bg\)/.test(rowBodies(".session-item .session-actions.has-run")) &&
+    /linear-gradient\(90deg, transparent, var\(--session-control-bg\)\)/.test(
+      rowBodies(".session-item .session-actions.has-run::before"),
+    ),
+  rowRule(".session-item .session-actions.has-run"),
+);
 check(
   "covered sidebar titles with opaque request and row-action backgrounds",
   [".session-item .session-pull", ".session-item .row-thread-more"]
@@ -7799,6 +7809,7 @@ check(
   "marked the running thread's row while another thread was on screen",
   Boolean(runningRow()) &&
     Boolean(runningRow().querySelector(".spinner")) &&
+    String(runningRow().querySelector(".session-actions")?.className).includes("has-run") &&
     !String(runningRow().className).includes("active"),
   elementFor("projects-tree").outline(),
 );

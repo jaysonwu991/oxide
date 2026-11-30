@@ -100,7 +100,7 @@ export function activate(context: vscode.ExtensionContext): void {
     sharedConfig.onDidCreate(selectionChanged),
     sharedConfig.onDidDelete(selectionChanged),
     vscode.window.onDidChangeWindowState((state) => {
-      if (state.focused) selectionChanged();
+      if (state.focused && controller.windowFocused()) refreshStatus();
     }),
   );
 

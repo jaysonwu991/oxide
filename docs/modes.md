@@ -63,6 +63,7 @@ oxide session compact <id>                 # summarize older history, keep recen
 oxide session compact --all                # refresh every session in this project
 oxide session merge <a> <b>                # concatenate two sessions into a new one
 oxide session merge <a> <b> --summarize    # summarize the second session first
+oxide session predict <id> --json          # suggest the next message (one short model call)
 ```
 
 `delete` is token-free. `compact` and `merge --summarize` make one LLM

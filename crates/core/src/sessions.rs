@@ -371,6 +371,21 @@ fn render_message(message: &Message) -> String {
     format!("({} tool call(s): {})", names.len(), names.join(", "))
 }
 
+/// Prints the message the reader is likely to send next in a saved thread, the
+/// suggestion the desktop app offers after a turn, so the VS Code panel (which
+/// cannot link the core) offers the same one. `json` prints
+/// `{"suggestion": …}`; an empty suggestion is an answer, not a failure.
+pub async fn predict(cwd: &Path, config: &Config, id: &str, json: bool) -> Result<()> {
+    let messages = SessionLog::open_ref(cwd, id)?.messages()?;
+    let suggestion = crate::predict::suggest(config, &messages).await?;
+    if json {
+        println!("{}", json!({ "suggestion": suggestion }));
+    } else if !suggestion.is_empty() {
+        println!("{suggestion}");
+    }
+    Ok(())
+}
+
 pub async fn compact_sessions(
     cwd: &Path,
     config: &Config,
