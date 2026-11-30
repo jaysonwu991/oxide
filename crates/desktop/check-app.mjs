@@ -1341,7 +1341,7 @@ globalThis.FileReader = class {
 const source = readFileSync(`${here}app.js`, "utf8");
 vm.runInThisContext(
   source +
-    "\nglobalThis.__app = { send, stop, startPrompt, runSlashCommand, state, createProjectState, ICONS, GLYPHS," +
+    "\nglobalThis.__app = { send, stop, startPrompt, firstPressControl, runSlashCommand, state, createProjectState, ICONS, GLYPHS," +
     " newChatFromSidebar, openProjects, closeOverlays, renderProjects, pickProject, updateProjectChip, renderWelcome, recentThreads, loadProjects," +
     " openEditProject, projectActivity, formatTime, openCreateProject, addCreateProjectTypedPath, saveCreateProject, openModels," +
     " openConnect, renderProviders, saveConnect, renderLoginFields," +
@@ -4604,8 +4604,34 @@ check(
   openedLinks().length === 0,
   JSON.stringify(calls),
 );
+link.draggable = true;
+calls.length = 0;
+document.fire("pointerdown", press({ target: link }));
+await nextTick();
+check(
+  "treated a link, draggable by default, as a control on its first press",
+  app.firstPressControl?.(press({ target: link })) === link,
+  JSON.stringify(calls),
+);
 link.remove();
 calls.length = 0;
+{
+  const sendButton = elementFor("send");
+  const wasDisabled = sendButton.disabled;
+  const wasClick = sendButton.onclick;
+  let sent = 0;
+  sendButton.disabled = false;
+  sendButton.className = `${sendButton.className} composer-action`.trim();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  sendButton.onclick = () => { sent += 1; };
+  document.fire("mousedown", press({ target: sendButton }));
+  check("acted on Send's mouse press when no pointer press arrived", sent === 1, String(sent));
+  document.fire("pointerdown", press({ target: sendButton }));
+  document.fire("mousedown", press({ target: sendButton }));
+  check("acted once when the pointer press and the mouse press both arrived", sent === 2, String(sent));
+  sendButton.disabled = wasDisabled;
+  sendButton.onclick = wasClick;
+}
 
 console.log("questions");
 app.state.project = "/home/dev/Projects/oxide";
