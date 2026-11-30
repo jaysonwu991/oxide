@@ -13945,7 +13945,7 @@ function rememberBlurredEditor(event) {
 let editorControlPress = null;
 /// The control a withheld click was supplied to, until the next press.
 let suppliedClick = null;
-/// Buttons on the terminal toolbar and the Customize and Settings pages act on
+/// Every clickable control except the completion rows, draggable rows and text fields acts on
 /// the press itself. Their surfaces often hold focus, or move it to a heading as
 /// a page opens, which lets WebKit consume the press's native click; the paired
 /// click is swallowed here when it does arrive, so one physical press still runs
@@ -13953,22 +13953,19 @@ let suppliedClick = null;
 const firstPressClicks = new Map();
 function firstPressControl(event) {
   if (event.button !== 0) return null;
-  const control = event.target?.closest?.("button");
-  if (!control || control.disabled) return null;
-  for (let node = control; node; node = node.parentNode) {
-    const id = node.id || "";
-    if (
-      id === "settings" ||
-      id === "settings-modal" ||
-      id === "rail-customize" ||
-      id.startsWith("settings-") ||
-      id.startsWith("customize-") ||
-      node.classList?.contains("terminal-pane-controls")
-    ) {
-      return control;
-    }
+  const target = event.target;
+  for (let node = target; node && node !== document.body; node = node.parentNode) {
+    if (isTextEditor(node) || node.tagName === "SELECT" || node.tagName === "LABEL") return null;
   }
-  return null;
+  const control = pressedControl(target);
+  if (!control || control.disabled) return null;
+  if (control.tagName === "INPUT" || completesEditor(control)) return null;
+  const native = ["BUTTON", "A", "SUMMARY"].includes(control.tagName);
+  if (!native && ["overlay", "popover", "palette"].some((name) => control.classList?.contains(name))) return null;
+  for (let node = control; node; node = node.parentNode) {
+    if (node.draggable === true) return null;
+  }
+  return control;
 }
 
 function activateFirstPress(event) {
@@ -13984,7 +13981,7 @@ function activateFirstPress(event) {
 }
 
 function swallowFirstPressClick(event) {
-  const control = event.target?.closest?.("button");
+  const control = pressedControl(event.target);
   if (!control || event.detail === 0 || event.isTrusted === false || !firstPressClicks.has(control)) return;
   firstPressClicks.delete(control);
   event.preventDefault();
