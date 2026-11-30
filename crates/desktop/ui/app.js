@@ -13980,6 +13980,21 @@ function activateFirstPress(event) {
   control.click();
 }
 
+/// While the caret is in the composer WebKit can end the editing session without
+/// delivering the pointer press, leaving only the mouse events. The Send, Steer
+/// and Stop buttons then act on the mouse press too, once per physical press.
+let pointerPressSeen = false;
+function noteFirstPressPointer() {
+  pointerPressSeen = true;
+  setTimeout(() => { pointerPressSeen = false; }, 100);
+}
+function activateComposerActionPress(event) {
+  if (pointerPressSeen) return;
+  const control = firstPressControl(event);
+  if (!control || !control.classList?.contains("composer-action")) return;
+  activateFirstPress(event);
+}
+
 function swallowFirstPressClick(event) {
   const control = pressedControl(event.target);
   if (!control || event.detail === 0 || event.isTrusted === false || !firstPressClicks.has(control)) return;
@@ -14478,7 +14493,9 @@ function init() {
   // Question choices use labels around their native controls and need the same
   // treatment. Keyboard focus and activation remain untouched.
   document.addEventListener("focusout", rememberBlurredEditor, true);
+  document.addEventListener("pointerdown", noteFirstPressPointer, true);
   document.addEventListener("pointerdown", activateFirstPress, true);
+  document.addEventListener("mousedown", activateComposerActionPress, true);
   document.addEventListener("click", swallowFirstPressClick, true);
   document.addEventListener(
     "mousedown",

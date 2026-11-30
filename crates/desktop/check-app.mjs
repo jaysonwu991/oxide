@@ -4615,6 +4615,23 @@ check(
 );
 link.remove();
 calls.length = 0;
+{
+  const sendButton = elementFor("send");
+  const wasDisabled = sendButton.disabled;
+  const wasClick = sendButton.onclick;
+  let sent = 0;
+  sendButton.disabled = false;
+  sendButton.className = `${sendButton.className} composer-action`.trim();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  sendButton.onclick = () => { sent += 1; };
+  document.fire("mousedown", press({ target: sendButton }));
+  check("acted on Send's mouse press when no pointer press arrived", sent === 1, String(sent));
+  document.fire("pointerdown", press({ target: sendButton }));
+  document.fire("mousedown", press({ target: sendButton }));
+  check("acted once when the pointer press and the mouse press both arrived", sent === 2, String(sent));
+  sendButton.disabled = wasDisabled;
+  sendButton.onclick = wasClick;
+}
 
 console.log("questions");
 app.state.project = "/home/dev/Projects/oxide";
