@@ -30,7 +30,15 @@ pub fn request_body(config: &Config, messages: &[Message], tools: &[ToolSpec]) -
             "system" => {
                 if let Some(content) = &message.content {
                     let text = content.display();
-                    if !text.is_empty() {
+                    if !text.is_empty() && !converted.is_empty() {
+                        converted.push(json!({
+                            "role": "user",
+                            "content": [{
+                                "type": "text",
+                                "text": crate::llm::types::system_reminder(&text),
+                            }],
+                        }));
+                    } else if !text.is_empty() {
                         if !system.is_empty() {
                             system.push_str("\n\n");
                         }
@@ -470,6 +478,29 @@ mod tests {
                 arguments: arguments.into(),
             },
         }
+    }
+
+    #[test]
+    fn a_system_message_after_the_conversation_starts_stays_in_place() {
+        let messages = vec![
+            Message::system("be helpful"),
+            Message::user("hi"),
+            Message::assistant("", vec![call("toolu_1", "bash", "{\"command\":\"ls\"}")]),
+            Message::tool("toolu_1", "files"),
+            Message::system("write an update"),
+        ];
+        let body = request_body(&config(), &messages, &[spec("bash")]);
+        assert_eq!(body["system"][0]["text"], "be helpful");
+        let turns = body["messages"].as_array().unwrap();
+        assert_eq!(turns.len(), 3);
+        let last = &turns[2];
+        assert_eq!(last["role"], "user");
+        assert_eq!(last["content"][0]["type"], "tool_result");
+        assert_eq!(last["content"][1]["type"], "text");
+        assert_eq!(
+            last["content"][1]["text"],
+            "<system-reminder>\nwrite an update\n</system-reminder>"
+        );
     }
 
     #[test]

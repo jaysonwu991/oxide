@@ -434,7 +434,7 @@ pub fn specs_for_scope(mcp: &McpRegistry, scope: PathScope<'_>) -> Vec<ToolSpec>
         ),
         spec(
             "bash",
-            if project_only { "Run one focused shell command from the project root and return its combined output. The command must stay inside the current project: do not change to another directory or name paths outside the project. Use it for programs, not for inspecting files. For content searches, call the `grep` tool directly instead of running `grep` or `rg` here; that tool uses ripgrep when available, bounds results and respects ignore files. Prefer `read`, `find`, and `ls` for other inspection. A recursive `grep` whose pattern, filters and single search path have an exact tool equivalent runs as that bounded search; other directory sweeps are refused. Never chain unrelated commands with `;`/`&&` or sweep the whole filesystem with `find /`." } else if registered_only { "Run one focused shell command from the project root and return its combined output. The command may name another project registered in Oxide, but must not access unregistered paths. Use it for programs, not for inspecting files. For content searches, call the `grep` tool directly instead of running `grep` or `rg` here; that tool uses ripgrep when available, bounds results and respects ignore files. Prefer `read`, `find`, and `ls` for other inspection. A recursive `grep` whose pattern, filters and single search path have an exact tool equivalent runs as that bounded search; other directory sweeps are refused. Never chain unrelated commands with `;`/`&&` or sweep the whole filesystem with `find /`." } else { "Run one focused shell command from the project root and return its combined output. Use it for programs, not for inspecting files. For content searches, call the `grep` tool directly instead of running `grep` or `rg` here; that tool uses ripgrep when available, bounds results and respects ignore files. Prefer `read`, `find`, and `ls` for other inspection. A recursive `grep` whose pattern, filters and single search path have an exact tool equivalent runs as that bounded search; other directory sweeps are refused. Never chain unrelated commands with `;`/`&&` or sweep the whole filesystem with `find /`." },
+            &format!("{} {SHELL_EDIT_GUIDANCE}", if project_only { "Run one focused shell command from the project root and return its combined output. The command must stay inside the current project: do not change to another directory or name paths outside the project. Use it for programs, not for inspecting files. For content searches, call the `grep` tool directly instead of running `grep` or `rg` here; that tool uses ripgrep when available, bounds results and respects ignore files. Prefer `read`, `find`, and `ls` for other inspection. A recursive `grep` whose pattern, filters and single search path have an exact tool equivalent runs as that bounded search; other directory sweeps are refused. Never chain unrelated commands with `;`/`&&` or sweep the whole filesystem with `find /`." } else if registered_only { "Run one focused shell command from the project root and return its combined output. The command may name another project registered in Oxide, but must not access unregistered paths. Use it for programs, not for inspecting files. For content searches, call the `grep` tool directly instead of running `grep` or `rg` here; that tool uses ripgrep when available, bounds results and respects ignore files. Prefer `read`, `find`, and `ls` for other inspection. A recursive `grep` whose pattern, filters and single search path have an exact tool equivalent runs as that bounded search; other directory sweeps are refused. Never chain unrelated commands with `;`/`&&` or sweep the whole filesystem with `find /`." } else { "Run one focused shell command from the project root and return its combined output. Use it for programs, not for inspecting files. For content searches, call the `grep` tool directly instead of running `grep` or `rg` here; that tool uses ripgrep when available, bounds results and respects ignore files. Prefer `read`, `find`, and `ls` for other inspection. A recursive `grep` whose pattern, filters and single search path have an exact tool equivalent runs as that bounded search; other directory sweeps are refused. Never chain unrelated commands with `;`/`&&` or sweep the whole filesystem with `find /`." }),
             json!({
                 "type": "object",
                 "properties": {
@@ -611,6 +611,8 @@ pub fn specs_for_scope(mcp: &McpRegistry, scope: PathScope<'_>) -> Vec<ToolSpec>
     }
     specs
 }
+
+const SHELL_EDIT_GUIDANCE: &str = "Change project files with `edit` or `write`, not `sed -i`, `perl -pi`, a heredoc or a script that rewrites a source file: a shell rewrite skips the unique-match check and the change listing, and BSD `sed -i` on macOS takes different arguments. Read a file region with `read` and its offset and limit rather than `sed -n`, `cat` or `head`. A generated file a program writes, such as a build artifact or a data export, is fine to produce here.";
 
 fn spec(name: &str, description: &str, parameters: Value) -> ToolSpec {
     ToolSpec {
@@ -11294,6 +11296,10 @@ mod tests {
             .description
             .contains("instead of calling `bash`"));
         assert!(grep.function.description.contains("Respects .gitignore"));
+        assert!(bash
+            .function
+            .description
+            .contains("Change project files with `edit` or `write`, not `sed -i`"));
     }
 
     #[test]

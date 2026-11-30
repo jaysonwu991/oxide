@@ -5558,37 +5558,26 @@ function paintToolActivity(activity) {
   activity.mark.innerHTML = current ? toolDisplayIcon(current.name) : ICONS.power;
   activity.mark.hidden = count > 1;
   activity.kinds.hidden = count <= 1;
-  if (count > 1) {
-    const actions = [];
-    const grouped = new Map();
-    for (const tool of activity.tools) {
-      const item = toolActivityAction(tool.name);
-      let group = grouped.get(item.action);
-      if (!group) {
-        group = { ...item, count: 0 };
-        grouped.set(item.action, group);
-        actions.push(group);
-      }
-      group.count += 1;
-    }
+  if (count > 1 && current) {
+    const item = toolActivityAction(current.name);
+    const same = activity.tools.filter((tool) => toolActivityAction(tool.name).action === item.action).length;
     activity.kinds.replaceChildren();
-    for (const item of actions) {
-      const kind = document.createElement("span");
-      kind.className = "ta-kind";
-      const icon = document.createElement("span");
-      icon.className = "ta-kind-icon";
-      icon.innerHTML = item.icon;
-      const text = document.createElement("span");
-      text.textContent = item.action;
-      kind.append(icon, text);
-      if (item.count > 1) {
-        const count = document.createElement("span");
-        count.className = "ta-kind-count";
-        count.textContent = String(item.count);
-        kind.appendChild(count);
-      }
-      activity.kinds.appendChild(kind);
+    const kind = document.createElement("span");
+    kind.className = "ta-kind";
+    const icon = document.createElement("span");
+    icon.className = "ta-kind-icon";
+    icon.innerHTML = item.icon;
+    const text = document.createElement("span");
+    text.textContent = item.action;
+    kind.title = item.action;
+    kind.append(icon, text);
+    if (same > 1) {
+      const count = document.createElement("span");
+      count.className = "ta-kind-count";
+      count.textContent = String(same);
+      kind.appendChild(count);
     }
+    activity.kinds.appendChild(kind);
   } else {
     activity.kinds.replaceChildren();
   }
@@ -5709,6 +5698,7 @@ function createToolCard(name, args) {
   head.append(caret, tname, targ, actions, tstate);
   const pre = document.createElement("pre");
   pre.className = "tbody";
+  pre.hidden = true;
   const hint = document.createElement("div");
   hint.className = "thint";
   hint.hidden = true;
@@ -5878,6 +5868,7 @@ function finishTool(tool, output, { isError = false, diff = null, elapsed = 0, a
 function paintTool(tool) {
   if (!tool.done) {
     tool.pre.textContent = tool.live;
+    tool.pre.hidden = !tool.live;
     return;
   }
   if (tool.diffEl) tool.diffEl.hidden = !tool.expanded;
@@ -5909,11 +5900,11 @@ function paintTool(tool) {
     markToolToggle(tool, true);
     return;
   }
-  tool.pre.hidden = false;
   const { text, more, earlier } = tool.name !== "bash"
     ? previewText(tool.full, 3)
     : tool.isError ? previewShellFailure(tool.full, 3) : previewShell(tool.full, 3);
   tool.pre.textContent = text;
+  tool.pre.hidden = !text;
   tool.hint.hidden = more === 0;
   tool.hint.textContent = tool.name === "bash"
     ? t(earlier ? "surface.EarlierLines" : "surface.MoreLines", earlier ? "Show {count} earlier lines" : "Show {count} more lines", { count: more })
@@ -13980,18 +13971,26 @@ function activateFirstPress(event) {
   control.click();
 }
 
-/// While the caret is in the composer WebKit can end the editing session without
-/// delivering the pointer press, leaving only the mouse events. The Send, Steer
-/// and Stop buttons then act on the mouse press too, once per physical press.
+/// While the caret is in a text field WebKit can end the editing session without
+/// delivering the pointer press, leaving only the mouse events. The composer's
+/// Send, Steer and Stop, and the buttons of a dialog's action row (Submit,
+/// Dismiss) under its own answer field, then act on the mouse press too, once
+/// per physical press.
 let pointerPressSeen = false;
 function noteFirstPressPointer() {
   pointerPressSeen = true;
   setTimeout(() => { pointerPressSeen = false; }, 100);
 }
+function mousePressControl(control) {
+  for (let node = control; node && node !== document.body; node = node.parentNode) {
+    if (node.classList?.contains("composer-action") || node.classList?.contains("dialog-actions")) return true;
+  }
+  return false;
+}
 function activateComposerActionPress(event) {
   if (pointerPressSeen) return;
   const control = firstPressControl(event);
-  if (!control || !control.classList?.contains("composer-action")) return;
+  if (!control || !mousePressControl(control)) return;
   activateFirstPress(event);
 }
 

@@ -90,6 +90,14 @@ impl MessageContent {
     }
 }
 
+/// Wraps a system message that arrives after the conversation has started, for
+/// providers whose API keeps the system prompt in a separate field. Lifting it
+/// there would move a run-time reminder away from the turn it is about and
+/// change the cached prompt prefix on every request that carries one.
+pub(crate) fn system_reminder(text: &str) -> String {
+    format!("<system-reminder>\n{text}\n</system-reminder>")
+}
+
 impl Message {
     pub fn system(content: impl Into<String>) -> Self {
         Self {
