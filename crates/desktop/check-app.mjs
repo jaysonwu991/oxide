@@ -1341,7 +1341,7 @@ globalThis.FileReader = class {
 const source = readFileSync(`${here}app.js`, "utf8");
 vm.runInThisContext(
   source +
-    "\nglobalThis.__app = { send, stop, startPrompt, runSlashCommand, state, createProjectState, ICONS, GLYPHS," +
+    "\nglobalThis.__app = { send, stop, startPrompt, firstPressControl, runSlashCommand, state, createProjectState, ICONS, GLYPHS," +
     " newChatFromSidebar, openProjects, closeOverlays, renderProjects, pickProject, updateProjectChip, renderWelcome, recentThreads, loadProjects," +
     " openEditProject, projectActivity, formatTime, openCreateProject, addCreateProjectTypedPath, saveCreateProject, openModels," +
     " openConnect, renderProviders, saveConnect, renderLoginFields," +
@@ -4602,6 +4602,15 @@ document.fire("click", press({ target: elementFor("transcript") }));
 check(
   "left a click that landed on no link alone",
   openedLinks().length === 0,
+  JSON.stringify(calls),
+);
+link.draggable = true;
+calls.length = 0;
+document.fire("pointerdown", press({ target: link }));
+await nextTick();
+check(
+  "treated a link, draggable by default, as a control on its first press",
+  app.firstPressControl?.(press({ target: link })) === link,
   JSON.stringify(calls),
 );
 link.remove();

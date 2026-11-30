@@ -13963,7 +13963,7 @@ function firstPressControl(event) {
   const native = ["BUTTON", "A", "SUMMARY"].includes(control.tagName);
   if (!native && ["overlay", "popover", "palette"].some((name) => control.classList?.contains(name))) return null;
   for (let node = control; node; node = node.parentNode) {
-    if (node.draggable === true) return null;
+    if (node.draggable === true && node.tagName !== "A" && node.tagName !== "IMG") return null;
   }
   return control;
 }
