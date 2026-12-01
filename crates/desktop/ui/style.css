@@ -1825,12 +1825,12 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 /* The model menu, shared with the Tauri window: a summary card — the effort's
    mark, its name over the model's, a reset — above a slider with a dot for each
    level, and the catalog as a second page. */
-.settings-dropdown.model-menu { width: 310px; padding: 10px; }
-.model-summary { display: flex; flex-direction: column; gap: 10px; }
-.effort-head { display: grid; grid-template-columns: 26px minmax(0, 1fr) 26px; align-items: center; gap: 6px; padding: 8px 6px; border-radius: 8px; background: var(--panel-2); }
+.settings-dropdown.model-menu { width: 280px; padding: 10px 12px 12px; }
+.model-summary { display: flex; flex-direction: column; gap: 12px; }
+.effort-head { display: grid; grid-template-columns: 26px minmax(0, 1fr) 26px; align-items: center; gap: 6px; }
 .effort-icon { display: flex; justify-content: center; color: var(--accent); }
 .effort-icon svg { display: block; width: 16px; height: 16px; }
-.effort-title { grid-column: 2; display: flex; flex-direction: column; align-items: center; min-width: 0; gap: 1px; }
+.effort-title { grid-column: 2; display: flex; flex-direction: column; align-items: center; justify-self: center; min-width: 0; max-width: 100%; gap: 1px; padding: 4px 12px; border-radius: 7px; background: var(--panel-3); }
 .effort-name { color: var(--accent); font-size: 13px; font-weight: 600; }
 .model-page { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 1px 4px; border: 0; border-radius: 5px; background: transparent; color: var(--dim); font-size: 11.5px; }
 .model-page:hover { color: var(--text); background: var(--panel-3); }
@@ -1840,14 +1840,15 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 .effort-reset:hover:not(:disabled) { color: var(--text); background: var(--panel-3); }
 .effort-reset:disabled { opacity: 0.35; }
 .effort-reset svg { display: block; width: 14px; height: 14px; }
-.effort-slider { --knob: 26px; position: relative; height: 32px; margin: 0 2px 2px; border-radius: 16px; cursor: pointer; touch-action: none; }
+.effort-slider { --knob: 28px; position: relative; height: 28px; border-radius: 14px; cursor: pointer; touch-action: none; }
 .effort-slider:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.effort-track { position: absolute; left: 0; right: 0; top: 11px; height: 10px; border-radius: 5px; background: var(--panel-3); }
-.effort-stop { position: absolute; top: 0; width: 28px; height: 32px; left: calc(var(--knob) / 2 + var(--at) * (100% - var(--knob))); transform: translateX(-50%); }
+.effort-track { position: absolute; inset: 0; overflow: hidden; border-radius: 14px; background: var(--panel-3); }
+.effort-track.has-value::before { content: ""; display: block; height: 100%; width: calc(14px + var(--at)); background: var(--accent); }
+.effort-stop { position: absolute; top: 0; width: 28px; height: 28px; left: calc(14px + var(--at)); transform: translateX(-50%); }
 .effort-stop::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--faint); }
 .effort-stop:hover::after { background: var(--text); }
 .effort-stop.active::after { display: none; }
-.effort-knob { position: absolute; top: 3px; width: var(--knob); height: var(--knob); left: calc(var(--at) * (100% - var(--knob))); border: 2px solid var(--accent); border-radius: 50%; background: var(--text); box-sizing: border-box; transition: left 0.12s ease-out; }
+.effort-knob { position: absolute; top: 0; width: var(--knob); height: var(--knob); left: var(--at); border-radius: 50%; background: var(--text); box-shadow: 0 1px 3px #0004; transition: left 0.12s ease-out; }
 .model-picker-head { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 4px; margin-bottom: 8px; }
 .model-picker-head h2 { margin: 0; text-align: center; font-size: 12.5px; }
 .model-picker-back { display: flex; align-items: center; justify-content: center; width: 28px; height: 26px; padding: 0; }

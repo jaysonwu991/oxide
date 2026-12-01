@@ -7679,7 +7679,8 @@ function renderModelSummary() {
 }
 
 function effortOffset(index, count) {
-  return String(count > 1 ? index / (count - 1) : 0);
+  const fraction = count > 1 ? index / (count - 1) : 0;
+  return `calc(${fraction * 100}% - ${fraction * 28}px)`;
 }
 
 /// The slider: a dot for each level and the knob on the one in use, drawn first
@@ -7691,6 +7692,8 @@ function renderEffortSlider(levels) {
   slider.innerHTML = "";
   const track = document.createElement("span");
   track.className = "effort-track";
+  if (at >= 0) track.style.setProperty("--at", effortOffset(at, levels.length));
+  track.classList.toggle("has-value", at >= 0);
   slider.appendChild(track);
   if (at >= 0) {
     const knob = document.createElement("span");
@@ -7723,7 +7726,7 @@ function chooseEffortAt(clientX) {
   const slider = el("effort-slider");
   const rect = slider.getBoundingClientRect();
   const levels = reasoningChoices();
-  const inset = 13;
+  const inset = 14;
   const width = Math.max(1, rect.width - inset * 2);
   const fraction = Math.max(0, Math.min(1, (clientX - rect.left - inset) / width));
   chooseEffort(levels[Math.round(fraction * (levels.length - 1))]);
