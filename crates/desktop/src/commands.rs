@@ -1611,7 +1611,12 @@ pub async fn clear_approvals(project: String, state: &DesktopState) -> CmdResult
 
 /// Model catalogs for every logged-in provider, plus the active selection.
 /// Providers are fetched concurrently and time-capped by the shared core helper.
-pub async fn list_models(project: String, refresh: bool, cached: bool, state: &DesktopState) -> CmdResult<Value> {
+pub async fn list_models(
+    project: String,
+    refresh: bool,
+    cached: bool,
+    state: &DesktopState,
+) -> CmdResult<Value> {
     let config = {
         let manager = state.manager.lock().await;
         manager.config_for(&PathBuf::from(&project)).map_err(err)?
@@ -1622,11 +1627,19 @@ pub async fn list_models(project: String, refresh: bool, cached: bool, state: &D
         return Err("no provider connected — use Connect to add an API key".to_string());
     }
     let catalogs = if cached {
-        providers.into_iter().map(|(provider, config)| {
-            let current = config.model.clone();
-            let models = oxide_core::llm::LlmClient::new(config).remembered_models();
-            oxide_core::config::ProviderCatalog { provider, current, models, error: None }
-        }).collect()
+        providers
+            .into_iter()
+            .map(|(provider, config)| {
+                let current = config.model.clone();
+                let models = oxide_core::llm::LlmClient::new(config).remembered_models();
+                oxide_core::config::ProviderCatalog {
+                    provider,
+                    current,
+                    models,
+                    error: None,
+                }
+            })
+            .collect()
     } else {
         oxide_core::config::provider_catalogs(providers, refresh).await
     };
