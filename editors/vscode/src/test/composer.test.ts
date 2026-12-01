@@ -1,5 +1,5 @@
 // The host's half of the composer the desktop app keeps per tab: the chips a
-// conversation was left with, and the next message the CLI suggests for it.
+// conversation was left with.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -7,8 +7,6 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { runInNewContext } from "node:vm";
 import * as ts from "typescript";
-
-import { parsePrediction, sessionPredictArgs } from "../core/args";
 
 const source = ts.createSourceFile(
   "chat.ts",
@@ -19,7 +17,7 @@ const source = ts.createSourceFile(
 const declaration = source.statements.find(
   (node): node is ts.ClassDeclaration => ts.isClassDeclaration(node) && node.name?.text === "ChatController",
 )!;
-const methods = ["chipKey", "parkChips", "restoreChips", "predictNext"].map((name) =>
+const methods = ["chipKey", "parkChips", "restoreChips"].map((name) =>
   declaration.members.find(
     (node): node is ts.MethodDeclaration => ts.isMethodDeclaration(node) && node.name.getText(source) === name,
   )!.getText(source),
@@ -33,72 +31,6 @@ function controllerClass(context: Record<string, unknown> = {}) {
     context,
   );
 }
-
-describe("predicted next message", () => {
-  it("asks the CLI for the saved thread and reads its answer", () => {
-    assert.deepEqual(sessionPredictArgs("abc"), ["session", "predict", "abc", "--json"]);
-    assert.equal(parsePrediction('{"suggestion":"  Run the tests again  "}\n'), "Run the tests again");
-    assert.equal(parsePrediction('{"suggestion":""}'), "");
-    assert.equal(parsePrediction('{"suggestion":3}'), "");
-    assert.equal(parsePrediction("not json"), "");
-  });
-
-  const fixture = (options: { enabled?: boolean; answer?: string; turnStarted?: boolean } = {}) => {
-    const broadcast: unknown[] = [];
-    const calls: string[][] = [];
-    const target = { sessionId: "s1" };
-    const fake: Record<string, unknown> = {
-      predictionProbe: 0,
-      transcript: target,
-      turn: null,
-      setting: (key: string, fallback: unknown) => (key === "predictions" ? options.enabled ?? true : fallback),
-      cwd: () => "/project",
-      binary: () => "oxide",
-      broadcast: (message: unknown) => broadcast.push(message),
-    };
-    const Controller = controllerClass({
-      sessionPredictArgs,
-      parsePrediction,
-      runCapture: async (_binary: string, args: string[]) => {
-        calls.push(args);
-        if (options.turnStarted) fake.turn = {};
-        return { code: 0, stdout: options.answer ?? '{"suggestion":"Push it"}', stderr: "" };
-      },
-    });
-    const predict = () => Controller.prototype.predictNext.call(fake, target) as Promise<void>;
-    return { fake, broadcast, calls, predict, target };
-  };
-
-  it("offers the suggestion for the thread still on screen", async () => {
-    const { broadcast, calls, predict } = fixture();
-    await predict();
-    assert.deepEqual(calls, [["session", "predict", "s1", "--json"]]);
-    assert.deepEqual(JSON.parse(JSON.stringify(broadcast)), [{ k: "prediction", text: "Push it", sessionId: "s1" }]);
-  });
-
-  it("costs nothing while the setting is off", async () => {
-    const { broadcast, calls, predict } = fixture({ enabled: false });
-    await predict();
-    assert.equal(calls.length, 0, "no model call is made");
-    assert.equal(broadcast.length, 0);
-  });
-
-  it("drops an answer that arrives after the reader moved on", async () => {
-    const started = fixture({ turnStarted: true });
-    await started.predict();
-    assert.equal(started.broadcast.length, 0, "a turn already started again");
-
-    const left = fixture();
-    const pending = left.predict();
-    left.fake.transcript = { sessionId: "s2" };
-    await pending;
-    assert.equal(left.broadcast.length, 0, "the panel opened another thread");
-
-    const empty = fixture({ answer: '{"suggestion":""}' });
-    await empty.predict();
-    assert.equal(empty.broadcast.length, 0, "an empty suggestion is no offer");
-  });
-});
 
 describe("parked chips", () => {
   it("keeps each conversation's attached chips for when it is opened again", () => {

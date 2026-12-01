@@ -1508,14 +1508,6 @@ user, assistant or thinking item whose data has not changed keeps its node
 instead of being rebuilt from its Markdown. A catalog change relabels
 everything, so it rebuilds every node.
 
-With `oxide.predictions` on (off by default, as in the desktop app), a turn that
-finishes in the thread on screen runs `oxide session predict <id> --json` (one
-short model call through `oxide_core::predict`, the same one the desktop app
-makes) and offers the answer as a line over the box. Tab or a click inserts it
-as a draft; typing, sending or leaving the thread drops it, and an answer for a
-thread the panel has left, or one that arrives after the next turn started, is
-not shown.
-
 ## Development and testing
 
 ```sh

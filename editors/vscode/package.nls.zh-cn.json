@@ -36,7 +36,6 @@
   "extension.setting.autoContext": "在输入框中将正在编辑的文件作为标签追踪，并随下一条消息发送为上下文。发送时读取文件，因此包含未保存的更改。点击标签的 ✕ 或“清空”后，此文件将暂时不再自动附加，直到切换文件。关闭此设置后仅附加手动添加的内容。",
   "extension.setting.askApprovals": "运行受权限规则限制的工具前询问（--ask-approvals）。问题显示在对话记录中，回合会等待回答。“始终允许”按项目保存在共享 approvals.json 中，终端和桌面端也会遵循。关闭后无需询问即可运行受限工具（--no-ask-approvals）。此标志始终显式传递，因此由此设置决定面板启动的运行，而非共享 settings.json 中的 askApprovals。",
   "extension.setting.notifyOnFinish": "对话视图隐藏时，在运行结束后显示通知。",
-  "extension.setting.predictions": "每轮结束后向模型询问你可能发送的消息，并显示在输入框上方。按 Tab 插入。这会在每轮之后额外调用一次模型。",
   "extension.setting.projectTrust.default": "使用 trust.json 中保存的决定，或 defaultProjectTrust。",
   "extension.setting.projectTrust.always": "传递 --approve：加载此工作区的 .oxide 代理、命令、技能、插件及钩子。",
   "extension.setting.projectTrust.never": "传递 --no-approve：忽略此工作区的项目本地资源。",

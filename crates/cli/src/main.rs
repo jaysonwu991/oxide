@@ -1771,35 +1771,20 @@ async fn list_models(
     if providers.is_empty() {
         anyhow::bail!("no provider connected — run /connect to add an API key");
     }
-    let fetched = futures::future::join_all(providers.into_iter().map(
-        |(name, provider_config)| async move {
-            let current = provider_config.model.clone();
-            let client = llm::LlmClient::new(provider_config);
-            let result = if refresh {
-                client.refresh_models().await
-            } else {
-                client.list_models().await
-            };
-            (name, current, result, client.remembered_models())
-        },
-    ))
-    .await;
-    let catalogs = fetched
+    let catalogs = config::provider_catalogs(providers, refresh)
+        .await
         .into_iter()
-        .map(|(provider, current, result, remembered)| match result {
-            Ok(models) => json!({
-                "active": provider == active,
-                "provider": provider,
-                "current": current,
-                "models": models,
-            }),
-            Err(error) => json!({
-                "active": provider == active,
-                "provider": provider,
-                "current": current,
-                "models": remembered,
-                "error": format!("{error:#}"),
-            }),
+        .map(|catalog| {
+            let mut entry = json!({
+                "active": catalog.provider == active,
+                "provider": catalog.provider,
+                "current": catalog.current,
+                "models": catalog.models,
+            });
+            if let Some(error) = catalog.error {
+                entry["error"] = json!(error);
+            }
+            entry
         })
         .collect::<Vec<_>>();
     if json_output {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { modelChoiceId, modelsListArgs, parseModelCatalog, parseModelChoice } from "../core/models";
+import { briefError, modelChoiceId, modelsListArgs, parseModelCatalog, parseModelChoice } from "../core/models";
 
 describe("model catalog", () => {
   it("asks the CLI for every logged-in provider's catalog", () => {
@@ -107,5 +107,15 @@ describe("model catalog", () => {
     assert.equal(parseModelCatalog("not json"), null);
     assert.equal(parseModelCatalog('{"providers":{}}'), null);
     assert.equal(parseModelCatalog(""), null);
+  });
+
+  it("reduces a gateway's raw failure to its status and message", () => {
+    const raw =
+      'provider returned 412 Precondition Failed: {"status":"failure","message":"Portkey Error: Key Usage Limit Exceeded. Error Code: 04","error":{"message":"other","code":"04"}}: HTTP status client error (412 Precondition Failed) for url (https://gateway.example/v1/models)';
+    assert.equal(briefError(raw), "412 Precondition Failed (Portkey Error: Key Usage Limit Exceeded. Error Code: 04)");
+    assert.equal(briefError("\n  connection refused\nmore"), "connection refused");
+    const long = briefError("x".repeat(300));
+    assert.equal(long.length, 140);
+    assert.ok(long.endsWith("…"));
   });
 });

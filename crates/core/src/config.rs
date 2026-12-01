@@ -26,7 +26,7 @@ Check command output for service errors before parsing it or declaring success; 
 shell exit alone does not prove that every command in a script succeeded. \
 Run checks appropriate to the change; repeat a passing check only after relevant changes or \
 new evidence. Prefer the project's existing validation tools before building a new harness. \
-Be concise while you work and finish with a clear summary of the outcome, meaningful changes \
+Keep progress updates short but substantive and finish with a clear summary of the outcome, meaningful changes \
 and verification. Scale the detail to the task so the user can review it without re-reading \
 the conversation; do not pad it or restate unchanged code.";
 
@@ -105,6 +105,63 @@ pub fn provider_configs(config: &Config) -> Vec<(String, Config)> {
         providers.push((name.clone(), config.for_provider(&name, &key)));
     }
     providers
+}
+
+/// The longest one provider's catalog may take before its remembered models
+/// stand in, so a slow gateway cannot hold a model picker open.
+pub const MODEL_LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// One provider's model catalog as a picker shows it: the fetched list, or the
+/// remembered one with the reason the fetch failed.
+#[derive(Debug, Clone)]
+pub struct ProviderCatalog {
+    pub provider: String,
+    pub current: String,
+    pub models: Vec<String>,
+    pub error: Option<String>,
+}
+
+/// Fetches every provider's catalog concurrently, in the order given, each
+/// capped by [`MODEL_LIST_TIMEOUT`]. Shared by `oxide models list` (and so the
+/// VS Code extension), the desktop picker and anything else listing models.
+pub async fn provider_catalogs(
+    providers: Vec<(String, Config)>,
+    refresh: bool,
+) -> Vec<ProviderCatalog> {
+    futures::future::join_all(
+        providers
+            .into_iter()
+            .map(|(provider, provider_config)| async move {
+                let current = provider_config.model.clone();
+                let client = crate::llm::LlmClient::new(provider_config);
+                let fetch = async {
+                    if refresh {
+                        client.refresh_models().await
+                    } else {
+                        client.list_models().await
+                    }
+                };
+                let fetched = tokio::time::timeout(MODEL_LIST_TIMEOUT, fetch)
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err(anyhow::anyhow!(
+                            "timed out after {}s",
+                            MODEL_LIST_TIMEOUT.as_secs()
+                        ))
+                    });
+                let (models, error) = match fetched {
+                    Ok(models) => (models, None),
+                    Err(error) => (client.remembered_models(), Some(format!("{error:#}"))),
+                };
+                ProviderCatalog {
+                    provider,
+                    current,
+                    models,
+                    error,
+                }
+            }),
+    )
+    .await
 }
 
 /// The default `api-version` Azure OpenAI deployments are called with, used
@@ -2849,6 +2906,28 @@ mod tests {
             "{progress}"
         );
         assert!(progress.contains("separate final summary"), "{progress}");
+        assert!(progress.contains("does not count"), "{progress}");
+        assert!(progress.contains("not a premature answer"), "{progress}");
+        for model in ["claude-sonnet-5-5", "claude-opus-5-5"] {
+            let prompt = Config {
+                model: model.into(),
+                ..Config::default()
+            }
+            .compose_system_prompt();
+            assert!(
+                prompt.contains("start each new batch of tool calls"),
+                "{model}"
+            );
+            assert!(!prompt.contains("Be concise while you work"), "{model}");
+            if let Some(done) = prompt.split("# Definition of Done").nth(1) {
+                assert!(
+                    done.contains(
+                        "progress updates you write before tool calls are not that response"
+                    ),
+                    "{model}: {done}"
+                );
+            }
+        }
     }
 
     #[test]
