@@ -6503,6 +6503,14 @@ check(
     elementFor("reasoning-value").textContent === "Medium",
   `${app.state.reasoning} / ${activeStop()}`,
 );
+const effortSlider = elementFor("effort-slider");
+effortSlider.fire("pointerdown", { button: 0, pointerId: 1, clientX: 65, currentTarget: effortSlider, preventDefault() {} });
+check("selected the nearest effort from the track between stops", app.state.reasoning === "off");
+effortSlider.fire("pointermove", { clientX: 287 });
+check("dragged the effort knob across the track", app.state.reasoning === "max" && activeStop() === "max");
+document.fire("pointercancel", {});
+effortSlider.fire("pointermove", { clientX: 13 });
+check("stopped changing effort after a cancelled drag", app.state.reasoning === "max");
 elementFor("effort-reset").click();
 check("reset the level to Auto", app.state.reasoning === "auto" && activeStop() === "auto" && elementFor("effort-reset").disabled === true, app.state.reasoning);
 elementFor("model-page").click();
@@ -10575,6 +10583,23 @@ elementFor("message-nav").children[0].onmouseenter();
 check("previewed the target message without navigating", !elementFor("message-preview").hidden && elementFor("message-preview").children[0].textContent === "Explain the architecture" && !firstMessage.jumped);
 elementFor("message-nav").children[1].click();
 check("jumped to the selected message", secondMessage.jumped?.block === "start" && elementFor("message-preview").hidden);
+let positionReads = 0;
+const manyMessages = Array.from({ length: 128 }, (_, index) => {
+  const message = app.bubble("user", `Message ${index}`);
+  message.getBoundingClientRect = () => { positionReads += 1; return { top: index * 2 }; };
+  return message;
+});
+elementFor("transcript").replaceChildren(...manyMessages);
+app.renderMessageNavigator();
+positionReads = 0;
+elementFor("transcript").fire("scroll", {});
+elementFor("transcript").fire("scroll", {});
+await nextTick();
+check("found the active message with a bounded number of measurements per frame",
+  positionReads <= 8 && elementFor("message-nav").children[40].getAttribute("aria-current") === "true",
+  `${positionReads} measurements`);
+elementFor("transcript").replaceChildren(firstMessage, reply, secondMessage);
+app.renderMessageNavigator();
 await app.activateChatTab(secondTab);
 elementFor("prompt").fire("keydown", { key: "z", metaKey: true, preventDefault() {} });
 check("restored each tab's own undo history", elementFor("prompt").value === "another draft");

@@ -1421,10 +1421,15 @@ function messageSummary(node) {
   return (node?.dataset?.prompt || node?.querySelector?.(".body")?.textContent || node?.textContent || "").replace(/\s+/g, " ").trim();
 }
 
+let navigatorMessages = [];
+let navigatorActive = -1;
+
 function renderMessageNavigator() {
   const nav = el("message-nav");
   if (!nav) return;
   const prompts = [...el("transcript").querySelectorAll(".msg.user")];
+  navigatorMessages = prompts;
+  navigatorActive = -1;
   nav.replaceChildren();
   el("message-preview").hidden = true;
   paintJumpLatest();
@@ -1462,7 +1467,7 @@ function renderMessageNavigator() {
       message.classList.remove("jump-target");
       message.classList.add("jump-target");
       setTimeout(() => message.classList.remove("jump-target"), 1200);
-      for (const button of nav.children) button.classList.toggle("active", button === mark);
+      setMessagePosition(index);
     };
     nav.appendChild(mark);
   });
@@ -1470,24 +1475,41 @@ function renderMessageNavigator() {
 }
 
 function paintMessagePosition() {
-  const messages = [...el("transcript").querySelectorAll(".msg.user")];
   const top = el("transcript").getBoundingClientRect().top + 80;
-  let active = 0;
-  messages.forEach((message, index) => { if (message.getBoundingClientRect().top <= top) active = index; });
-  [...el("message-nav").children].forEach((button, index) => {
-    button.classList.toggle("active", index === active);
-    if (index === active) button.setAttribute("aria-current", "true");
-    else button.removeAttribute("aria-current");
-  });
+  let low = 0;
+  let high = navigatorMessages.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (navigatorMessages[middle].getBoundingClientRect().top <= top) low = middle + 1;
+    else high = middle;
+  }
+  setMessagePosition(navigatorMessages.length ? Math.max(0, low - 1) : -1);
 }
 
-function paintJumpLatest(updateFollow = false) {
+function setMessagePosition(active) {
+  if (active === navigatorActive) return;
+  const buttons = el("message-nav").children;
+  const previous = buttons[navigatorActive];
+  if (previous) {
+    previous.classList.remove("active");
+    previous.removeAttribute("aria-current");
+  }
+  navigatorActive = active;
+  const current = buttons[active];
+  if (current) {
+    current.classList.add("active");
+    current.setAttribute("aria-current", "true");
+  }
+}
+
+function paintJumpLatest(updateFollow = false, reposition = false) {
   const transcript = el("transcript");
   const button = el("jump-latest");
   if (updateFollow) updateTranscriptFollow(transcript);
   const away = transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop > 2;
-  button.hidden = !away;
-  if (away) {
+  const changed = button.hidden !== !away;
+  if (changed) button.hidden = !away;
+  if (away && (changed || reposition)) {
     const pane = (document.querySelector(".conversation-pane") || transcript).getBoundingClientRect();
     button.style.top = `${Math.max(8, transcript.getBoundingClientRect().bottom - pane.top - 48)}px`;
   }
@@ -1512,17 +1534,22 @@ function initJumpLatest() {
       requestAnimationFrame(() => { queued = false; scrollDown(transcript); });
     }).observe(transcript, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
   }
-  window.addEventListener("resize", () => paintJumpLatest());
+  window.addEventListener("resize", () => paintJumpLatest(false, true));
   if (typeof ResizeObserver !== "undefined") {
     new ResizeObserver(() => {
       if (transcript.followLatest !== false) scrollDown(transcript);
-      else paintJumpLatest();
+      paintJumpLatest(false, true);
     }).observe(transcript);
   }
 }
 
 function initMessageNavigator() {
-  el("transcript").addEventListener("scroll", paintMessagePosition);
+  let scrolling = false;
+  el("transcript").addEventListener("scroll", () => {
+    if (scrolling) return;
+    scrolling = true;
+    requestAnimationFrame(() => { scrolling = false; paintMessagePosition(); });
+  }, { passive: true });
   if (typeof MutationObserver !== "undefined") {
     let queued = false;
     new MutationObserver(() => {
@@ -7677,14 +7704,6 @@ function renderEffortSlider(levels) {
     stop.dataset.level = level;
     stop.title = `${reasoningLabel(level)} \u2014 ${reasoningHint(level)}`;
     stop.style.setProperty("--at", effortOffset(index, levels.length));
-    stop.onpointerdown = (event) => {
-      event.preventDefault?.();
-      effortDragging = true;
-      chooseEffort(level);
-    };
-    stop.onpointerenter = () => {
-      if (effortDragging) chooseEffort(level);
-    };
     stop.onclick = () => chooseEffort(level);
     slider.appendChild(stop);
   });
@@ -7698,6 +7717,16 @@ function renderEffortSlider(levels) {
 /// crosses the stop it started on: a level already in use is not saved again.
 function chooseEffort(level) {
   if (level !== state.reasoning) setReasoning(level);
+}
+
+function chooseEffortAt(clientX) {
+  const slider = el("effort-slider");
+  const rect = slider.getBoundingClientRect();
+  const levels = reasoningChoices();
+  const inset = 13;
+  const width = Math.max(1, rect.width - inset * 2);
+  const fraction = Math.max(0, Math.min(1, (clientX - rect.left - inset) / width));
+  chooseEffort(levels[Math.round(fraction * (levels.length - 1))]);
 }
 
 /// The slider's keys: Left/Down for less, Right/Up for more, Home and End for
@@ -13842,7 +13871,7 @@ function initOverlayScrollbars() {
     (event) => {
       const scrolled = event.target === document ? document.documentElement : event.target;
       if (!scrolled?.classList) return;
-      scrolled.classList.add("scrolling");
+      if (!scrolled.classList.contains("scrolling")) scrolled.classList.add("scrolling");
       clearTimeout(timers.get(scrolled));
       timers.set(
         scrolled,
@@ -14199,9 +14228,21 @@ function init() {
   el("effort-slider").addEventListener("keydown", (event) => {
     if (stepEffort(event.key)) event.preventDefault();
   });
+  el("effort-slider").addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    effortDragging = true;
+    event.currentTarget.focus();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    chooseEffortAt(event.clientX);
+  });
+  el("effort-slider").addEventListener("pointermove", (event) => {
+    if (effortDragging) chooseEffortAt(event.clientX);
+  });
   document.addEventListener("pointerup", () => {
     effortDragging = false;
   });
+  document.addEventListener("pointercancel", () => { effortDragging = false; });
   el("effort-reset").onclick = () => chooseEffort("auto");
   el("model-page").onclick = () => showModelPicker();
   el("models-back").innerHTML = ICONS.back;
