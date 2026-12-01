@@ -3815,7 +3815,6 @@ export class ChatController {
   async setReasoning(): Promise<void> {
     if (!this.reasoningLevels.length) await this.refreshReasoning(true);
     const choices = reasoningChoices({ reasoningLevels: this.reasoningLevels, supportsReasoning: this.supportsReasoning });
-    if (choices.length <= 1) return;
     this.showDialog(
       reasoningDialog(
         this.currentReasoning(),

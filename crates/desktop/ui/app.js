@@ -7631,7 +7631,14 @@ async function showModelPicker(refresh = false) {
   const epoch = ++modelCatalogEpoch;
   const stale = () => epoch !== modelCatalogEpoch || state.project !== project || !modelPickerShown();
   try {
-    const models = await invoke("list_models", { project, refresh: refresh === true });
+    const pending = invoke("list_models", { project, refresh: refresh === true });
+    if (!refresh) {
+      const remembered = await invoke("list_models", { project, cached: true });
+      if (stale()) return;
+      state.models = remembered;
+      renderModels();
+    }
+    const models = await pending;
     if (stale()) return;
     state.models = models;
     renderModels();
