@@ -3068,7 +3068,6 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         let scroll = keptScroll;
         if (!sameConversation || firstState) {
           scroll = restoreDraft(inputHistoryKey());
-          clearPrediction();
           schedulePersist();
         }
         let restoreFocus = false;
@@ -3232,13 +3231,6 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         schedulePersist();
         return;
       }
-      case "prediction":
-        // Only for the thread on screen, and only into an empty box: a reader
-        // who has started typing has already said what comes next.
-        if ((message.sessionId ?? null) === currentSession && !input.value.trim() && !busy) {
-          showPrediction(String(message.text || ""));
-        }
-        return;
       default:
         return;
     }
@@ -3692,39 +3684,6 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   function schedulePersist() {
     if (!persistTimer) persistTimer = setTimeout(persistDrafts, 300);
   }
-
-  /// The message the reader is likely to send next, which the host asks the CLI
-  /// for after a turn when `oxide.predictions` is on: a line above the box that
-  /// Tab or a click inserts as a draft, never sent on its own.
-  const predictionLine = $("prediction");
-  const predictionText = $("prediction-text");
-  let prediction = "";
-
-  function showPrediction(text) {
-    if (!predictionLine || !text) return clearPrediction();
-    prediction = text;
-    predictionText.textContent = text;
-    predictionLine.hidden = false;
-  }
-
-  function clearPrediction() {
-    prediction = "";
-    if (predictionLine) predictionLine.hidden = true;
-    if (predictionText) predictionText.textContent = "";
-  }
-
-  function acceptPrediction() {
-    const text = prediction;
-    if (!text) return;
-    input.value = input.value.trim() ? `${input.value} ${text}` : text;
-    clearPrediction();
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
-    resizeInput();
-    updateSendState();
-    schedulePersist();
-  }
-  predictionLine?.addEventListener("click", acceptPrediction);
 
   function updateSendState() {
     const hasText = Boolean(input.value.trim()) || pendingCount() > 0;
@@ -4183,7 +4142,6 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     const mode = busy && !queue ? "steer" : "queue";
     lastInputs.set(inputHistoryKey(), text);
     input.value = "";
-    clearPrediction();
     closeCompletion();
     resizeInput();
     updateSendState();
@@ -4415,7 +4373,6 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
 
   input.addEventListener("input", (event) => {
     if (event.isComposing) return;
-    clearPrediction();
     resizeInput();
     updateSendState();
     requestCompletion();
@@ -4453,11 +4410,6 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         closeCompletion();
         return;
       }
-    }
-    if (event.key === "Tab" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && prediction) {
-      event.preventDefault();
-      acceptPrediction();
-      return;
     }
     if (event.key === "ArrowUp" && !event.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && input.value === "") {
       const users = [...entries.values()].filter((entry) => entry.item.kind === "user");

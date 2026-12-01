@@ -298,9 +298,10 @@ async fn event_loop(
             .collect();
         if !warmups.is_empty() {
             tokio::spawn(async move {
-                for provider_config in warmups {
+                futures::future::join_all(warmups.into_iter().map(|provider_config| async move {
                     let _ = LlmClient::new(provider_config).list_models().await;
-                }
+                }))
+                .await;
             });
         }
     }

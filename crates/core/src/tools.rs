@@ -465,7 +465,7 @@ pub fn specs_for_scope(mcp: &McpRegistry, scope: PathScope<'_>) -> Vec<ToolSpec>
                 "properties": {
                     "pattern": { "type": "string", "description": "Search pattern (regex or literal string)" },
                     "path": { "type": "string", "description": "Directory or file to search (default: current directory)" },
-                    "glob": { "type": "string", "description": "Filter files by glob pattern relative to path, e.g. 'src/**/*.ts'. Without '/', e.g. '*.ts', it matches file names at any depth" },
+                    "glob": { "type": "string", "description": "Filter files by glob pattern relative to path, e.g. 'src/**/*.ts' or '*.{ts,js}'. Without '/', e.g. '*.ts', it matches file names at any depth. Gitignored paths (node_modules, build output) are already skipped, so do not add exclusion globs. A leading '!' negates the whole glob; extglob forms such as '!(*.test).ts' are not supported" },
                     "ignoreCase": { "type": "boolean", "description": "Case-insensitive search (default: false)" },
                     "literal": { "type": "boolean", "description": "Treat the pattern as a literal string instead of a regular expression (default: false)" },
                     "context": { "type": "number", "description": "Number of lines to show before and after each match (default: 0)" },
@@ -2519,6 +2519,13 @@ fn grep(cwd: &Path, args: &Value) -> Result<String> {
         .and_then(Value::as_str)
         .or_else(|| args.get("include").and_then(Value::as_str))
         .map(normalize_grep_glob);
+    if let Some(glob) = include.as_deref().filter(|glob| uses_extglob(glob)) {
+        anyhow::bail!(
+            "grep glob `{glob}` uses extglob syntax such as `!(...)`, which is not supported. \
+             Use a plain glob (`*.ts`, `src/**/*.{{ts,js}}`); a leading `!` negates the whole glob, \
+             and gitignored paths are already skipped."
+        );
+    }
     let ignore_case = bool_arg(args, "ignoreCase", "ignore_case");
     let literal = opt_bool_arg(args, "literal").unwrap_or(false);
     // `regex`/`use_regex` are previous spellings. A call that still sends
@@ -2560,10 +2567,28 @@ fn grep(cwd: &Path, args: &Value) -> Result<String> {
         limit,
         use_regex,
     )? {
-        return Ok(output);
+        return Ok(with_glob_hint(output, include.as_deref()));
     }
     let matcher = GrepMatcher::new(pattern, use_regex, ignore_case)?;
     rust_grep(&root, &matcher, include.as_deref(), context, limit)
+        .map(|output| with_glob_hint(output, include.as_deref()))
+}
+
+fn uses_extglob(glob: &str) -> bool {
+    ["!(", "@(", "+(", "?(", "*("]
+        .iter()
+        .any(|form| glob.contains(form))
+}
+
+/// An empty search under a glob may mean the glob, not the pattern, excluded
+/// everything: say so, so the next call drops the glob instead of rephrasing.
+fn with_glob_hint(output: String, glob: Option<&str>) -> String {
+    match glob {
+        Some(glob) if output == NO_MATCHES => format!(
+            "{NO_MATCHES} in files matching glob `{glob}`. If the content should exist, retry without the glob before concluding it is absent."
+        ),
+        _ => output,
+    }
 }
 
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
@@ -2858,12 +2883,54 @@ fn grep_glob_matches(glob: &str, relative: &str) -> bool {
         Some(pattern) => (true, pattern),
         None => (false, glob),
     };
-    let matched = if pattern.contains('/') {
-        glob_match(pattern, relative)
-    } else {
-        glob_match(pattern, relative.rsplit('/').next().unwrap_or(relative))
-    };
+    let matched = expand_braces(pattern).iter().any(|pattern| {
+        if pattern.contains('/') {
+            glob_match(pattern, relative)
+        } else {
+            glob_match(pattern, relative.rsplit('/').next().unwrap_or(relative))
+        }
+    });
     matched != negated
+}
+
+/// Expands `{a,b}` alternation the way ripgrep's globs do, so the built-in
+/// walker accepts the same `*.{ts,js}` filters. Nested groups are expanded
+/// recursively; an unclosed brace is literal.
+fn expand_braces(pattern: &str) -> Vec<String> {
+    let Some(open) = pattern.find('{') else {
+        return vec![pattern.to_string()];
+    };
+    let mut depth = 0usize;
+    let mut close = None;
+    let mut commas = Vec::new();
+    for (offset, ch) in pattern[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(open + offset);
+                    break;
+                }
+            }
+            ',' if depth == 1 => commas.push(open + offset),
+            _ => {}
+        }
+    }
+    let Some(close) = close else {
+        return vec![pattern.to_string()];
+    };
+    let (head, tail) = (&pattern[..open], &pattern[close + 1..]);
+    let mut bounds = vec![open];
+    bounds.extend(commas);
+    bounds.push(close);
+    bounds
+        .windows(2)
+        .flat_map(|pair| {
+            let alternative = format!("{head}{}{tail}", &pattern[pair[0] + 1..pair[1]]);
+            expand_braces(&alternative)
+        })
+        .collect()
 }
 
 fn strip_grep_line_terminator(line: &str) -> &str {
@@ -9161,6 +9228,53 @@ mod tests {
         std::fs::write(dir.join("literal.txt"), pattern).unwrap();
         let literal = grep(&dir, &json!({ "pattern": pattern, "literal": true })).unwrap();
         assert!(literal.contains("literal.txt:1:"), "{literal}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn expand_braces_handles_alternation_nesting_and_unclosed_groups() {
+        assert_eq!(expand_braces("*.rs"), vec!["*.rs"]);
+        assert_eq!(expand_braces("*.{ts,js}"), vec!["*.ts", "*.js"]);
+        assert_eq!(
+            expand_braces("src/**/*.{ts,{js,mjs}}"),
+            vec!["src/**/*.ts", "src/**/*.js", "src/**/*.mjs"]
+        );
+        assert_eq!(expand_braces("a{b"), vec!["a{b"]);
+        assert!(grep_glob_matches("*.{ts,js}", "src/app.js"));
+        assert!(!grep_glob_matches("*.{ts,js}", "src/app.css"));
+        assert!(grep_glob_matches("!*.{ts,js}", "src/app.css"));
+    }
+
+    #[test]
+    fn grep_rejects_extglob_and_flags_an_empty_globbed_search() {
+        let dir = std::env::temp_dir().join(format!("oxide_grep_extglob_{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/app.ts"), "const prediction = 1;\n").unwrap();
+
+        let error = grep(
+            &dir,
+            &json!({ "pattern": "prediction", "glob": "src/**/!(*.test).ts" }),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("extglob"), "{error}");
+
+        let found = grep(
+            &dir,
+            &json!({ "pattern": "prediction", "glob": "*.{ts,js}" }),
+        )
+        .unwrap();
+        assert!(found.contains("app.ts:1:"), "{found}");
+
+        let empty = grep(&dir, &json!({ "pattern": "prediction", "glob": "*.css" })).unwrap();
+        assert!(empty.starts_with(NO_MATCHES), "{empty}");
+        assert!(empty.contains("retry without the glob"), "{empty}");
+        assert_eq!(
+            grep(&dir, &json!({ "pattern": "missing" })).unwrap(),
+            NO_MATCHES,
+            "an unglobbed empty search stays a plain empty result"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

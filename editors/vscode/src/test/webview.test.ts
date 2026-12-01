@@ -4959,30 +4959,6 @@ describe("webview conversations", () => {
     assert.equal(transcript.scrollTop, 40, "and the first is back where it was left");
   });
 
-  it("offers the next message for the thread on screen, and Tab inserts it", () => {
-    const { byId, send } = loadRenderer();
-    const input = byId.get("input")!;
-    const line = byId.get("prediction")!;
-    send(thread("a"));
-    send({ k: "prediction", text: "Run the tests again", sessionId: "other" });
-    assert.equal(line.hidden, true, "a suggestion for another thread is not offered here");
-    send({ k: "prediction", text: "Run the tests again", sessionId: "a" });
-    assert.equal(line.hidden, false);
-    assert.equal(byId.get("prediction-text")!.textContent, "Run the tests again");
-    input.fire("keydown", { key: "Tab", shiftKey: false, preventDefault() {} });
-    assert.equal(input.value, "Run the tests again");
-    assert.equal(line.hidden, true);
-
-    input.value = "";
-    send({ k: "prediction", text: "Push it", sessionId: "a" });
-    input.value = "something else";
-    input.fire("input");
-    assert.equal(line.hidden, true, "typing is the reader's own next message");
-    input.value = "";
-    send({ k: "prediction", text: "Push it", sessionId: "a" });
-    send(thread("b"));
-    assert.equal(line.hidden, true, "leaving the thread drops its suggestion");
-  });
 });
 
 describe("webview composer keys", () => {

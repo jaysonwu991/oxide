@@ -9,9 +9,7 @@ import * as vscode from "vscode";
 
 import {
   buildTurnArgs,
-  parsePrediction,
   sessionActionArgs,
-  sessionPredictArgs,
   sessionShowArgs,
   sessionsListArgs,
   splitList,
@@ -136,7 +134,7 @@ import {
   type UpdateMemory,
 } from "./core/updates";
 import { downloadUpdate, removeDownload, type Download } from "./updates";
-import { modelsListArgs, parseModelCatalog, parseModelChoice } from "./core/models";
+import { briefError, modelsListArgs, parseModelCatalog, parseModelChoice } from "./core/models";
 import { parseReasoning, reasoningArgs } from "./core/reasoning";
 import { changeArgs, diffPlan, undoArgs, type DiffPlan } from "./core/changes";
 import {
@@ -363,8 +361,6 @@ export class ChatController {
   /// thread (one slot per folder for a chat not yet sent), so coming back finds
   /// what was attached there, as a desktop tab keeps its own composer.
   private parkedChips = new Map<string, { context: Chip[]; attachments: Attachment[] }>();
-  /// Which ask for a suggestion is the newest, so an older answer is dropped.
-  private predictionProbe = 0;
   /// Messages whose active-turn delivery lost a race with process completion.
   /// They start normally once that process exits, preserving the composed copy.
   private queue: PreparedSend[] = [];
@@ -2294,9 +2290,6 @@ export class ChatController {
       this.showNotice(this.t("surface.oxideProducedNoEventsSeeTheOxideOutputChannel", "oxide produced no events; see the Oxide output channel."), "warn");
     } else {
       this.notify(run);
-      // The reader asked for suggestions: the thread on screen just finished, so
-      // its next message is asked for, as the desktop app does after a turn.
-      if (!away && turnEnded) void this.predictNext(target);
       // A turn that finished in a thread the reader moved away from is waiting
       // to be read: the strip names it, and this says where its reply and its
       // change card are — the door the desktop app's own strip offers.
@@ -2592,23 +2585,6 @@ export class ChatController {
     this.runWorktree = null;
     this.restoreChips();
     this.broadcast(this.stateMessage());
-  }
-
-  /// Asks the CLI for the message the reader is likely to send next in the
-  /// thread that just finished, when `oxide.predictions` is on. A suggestion is
-  /// an offer: a failed read, a thread the panel has left or a turn that has
-  /// already started again is simply no suggestion.
-  private async predictNext(target: Transcript): Promise<void> {
-    if (!this.setting<boolean>("predictions", false)) return;
-    const id = target.sessionId;
-    const cwd = this.cwd();
-    if (!id || !cwd) return;
-    const probe = ++this.predictionProbe;
-    const result = await runCapture(this.binary(), sessionPredictArgs(id), cwd, 30_000);
-    if (probe !== this.predictionProbe || result.error || result.code !== 0) return;
-    if (this.turn || this.transcript !== target || target.sessionId !== id) return;
-    const text = parsePrediction(result.stdout);
-    if (text) this.broadcast({ k: "prediction", text, sessionId: id });
   }
 
   /// The stored conversation of the thread being resumed, read by the CLI from
@@ -3789,7 +3765,7 @@ export class ChatController {
       );
       // One provider whose catalog could not be listed is said, since the rows
       // for it are the ones missing rather than the whole listing having failed.
-      const failed = catalog.errors.map((entry) => `${entry.provider}: ${firstLine(entry.error)}`);
+      const failed = catalog.errors.map((entry) => `${entry.provider}: ${briefError(entry.error)}`);
       this.modelNote = failed.length
         ? `Could not list ${failed.join("; ")}`
         : this.modelCatalog.length

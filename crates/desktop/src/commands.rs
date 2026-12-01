@@ -16,7 +16,6 @@ use oxide_core::catalog;
 use oxide_core::cli::{event_json, session_header};
 use oxide_core::config::{Config, Reasoning};
 use oxide_core::diff::LineKind;
-use oxide_core::llm::LlmClient;
 use oxide_core::llm::Message;
 use oxide_core::llm::{ContentPart, MessageContent};
 use oxide_core::session::SessionLog;
@@ -1611,6 +1610,7 @@ pub async fn clear_approvals(project: String, state: &DesktopState) -> CmdResult
 // ---------- models ----------
 
 /// Model catalogs for every logged-in provider, plus the active selection.
+/// Providers are fetched concurrently and time-capped by the shared core helper.
 pub async fn list_models(project: String, refresh: bool, state: &DesktopState) -> CmdResult<Value> {
     let config = {
         let manager = state.manager.lock().await;
@@ -1621,27 +1621,19 @@ pub async fn list_models(project: String, refresh: bool, state: &DesktopState) -
     if providers.is_empty() {
         return Err("no provider connected — use Connect to add an API key".to_string());
     }
-    let mut result = Vec::new();
-    for (name, provider_config) in providers {
-        let current = provider_config.model.clone();
-        let client = LlmClient::new(provider_config);
-        let fetched = if refresh {
-            client.refresh_models().await
-        } else {
-            client.list_models().await
-        };
-        let (models, error) = match fetched {
-            Ok(models) => (models, None),
-            Err(error) => (client.remembered_models(), Some(format!("{error:#}"))),
-        };
-        result.push(json!({
-            "provider": name,
-            "active": name == active,
-            "current": current,
-            "models": models,
-            "error": error,
-        }));
-    }
+    let result: Vec<Value> = oxide_core::config::provider_catalogs(providers, refresh)
+        .await
+        .into_iter()
+        .map(|catalog| {
+            json!({
+                "active": catalog.provider == active,
+                "provider": catalog.provider,
+                "current": catalog.current,
+                "models": catalog.models,
+                "error": catalog.error,
+            })
+        })
+        .collect();
     Ok(json!({ "active": active, "current": config.model, "providers": result }))
 }
 

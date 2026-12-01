@@ -54,6 +54,16 @@ export function parseModelChoice(
   return models.find((entry) => modelChoiceId(entry.provider, entry.model) === wanted) ?? null;
 }
 
+/// A provider's catalog failure as one readable clause: a gateway's raw answer
+/// (status line, JSON body, request URL) becomes its status and `message`.
+export function briefError(text: string): string {
+  const line = text.split("\n").find((entry) => entry.trim())?.trim() ?? "";
+  const status = /\b(\d{3} [A-Z][A-Za-z ]+?)(?::|$)/.exec(line)?.[1];
+  const message = /"message"\s*:\s*"([^"]+)"/.exec(line)?.[1];
+  const brief = message ? (status ? `${status} (${message})` : message) : line;
+  return brief.length > 140 ? `${brief.slice(0, 139)}…` : brief;
+}
+
 /// Parses the listing. A CLI too old to know `--json` prints its human table, so
 /// a body that is not the listing yields null rather than a catalog with no
 /// models in it.

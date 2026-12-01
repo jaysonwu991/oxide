@@ -369,9 +369,6 @@ export type ViewMessage =
   /// One question card's state, on the same terms: the answered card keeps only
   /// what it was answered with instead of the fields it was asked with.
   | { k: "question"; id: number; state: QuestionState; label: string }
-  /// The message the reader is likely to send next in the thread named, offered
-  /// above the composer; the view drops one for a thread it is not showing.
-  | { k: "prediction"; text: string; sessionId: string }
   /// One change card's state: undone, or no longer the newest turn's.
   | ChangesState
   | {

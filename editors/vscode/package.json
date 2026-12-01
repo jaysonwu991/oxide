@@ -414,11 +414,6 @@
           "type": "boolean",
           "default": true,
           "description": "%extension.setting.notifyOnFinish%"
-        },
-        "oxide.predictions": {
-          "type": "boolean",
-          "default": false,
-          "description": "%extension.setting.predictions%"
         }
       }
     }
