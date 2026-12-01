@@ -6503,6 +6503,14 @@ check(
     elementFor("reasoning-value").textContent === "Medium",
   `${app.state.reasoning} / ${activeStop()}`,
 );
+const effortSlider = elementFor("effort-slider");
+effortSlider.fire("pointerdown", { button: 0, pointerId: 1, clientX: 65, currentTarget: effortSlider, preventDefault() {} });
+check("selected the nearest effort from the track between stops", app.state.reasoning === "off");
+effortSlider.fire("pointermove", { clientX: 287 });
+check("dragged the effort knob across the track", app.state.reasoning === "max" && activeStop() === "max");
+document.fire("pointercancel", {});
+effortSlider.fire("pointermove", { clientX: 13 });
+check("stopped changing effort after a cancelled drag", app.state.reasoning === "max");
 elementFor("effort-reset").click();
 check("reset the level to Auto", app.state.reasoning === "auto" && activeStop() === "auto" && elementFor("effort-reset").disabled === true, app.state.reasoning);
 elementFor("model-page").click();
@@ -7661,6 +7669,26 @@ app.setStatus("Ready");
 // output-limited response, its retry event removes every live fragment before
 // the replacement response starts; a partial answer cannot remain beside the
 // fresh one, and a partial tool call is never emitted by the core at all.
+console.log("streaming response redraws");
+el("transcript").innerHTML = "";
+app.state.currentAssistant = null;
+const streamDelta = (delta) => app.handleEvent({
+  type: "message_update", assistantMessageEvent: { type: "text_delta", delta },
+});
+streamDelta("First");
+const streamingBody = app.state.currentAssistant.body;
+streamDelta(" second");
+streamDelta(" third");
+check("coalesced text fragments until the next frame", streamingBody.innerHTML === "<p>First</p>");
+await nextTick();
+check("painted all coalesced fragments", streamingBody.innerHTML === "<p>First second third</p>");
+streamDelta(" before tool");
+const streamTool = app.startTool("read", '{"path":"file"}');
+check("flushed commentary before its tool", streamingBody.innerHTML === "<p>First second third before tool</p>");
+app.finishTool(streamTool, "done");
+app.handleEvent({ type: "thinking_done" });
+el("transcript").innerHTML = "";
+
 console.log("an output-limited desktop response");
 el("transcript").innerHTML = "";
 app.state.session = "retry-thread";
@@ -7683,7 +7711,13 @@ check(
     /unfinished answer/.test(el("transcript").outline()),
   el("transcript").outline(),
 );
+app.handleEvent({
+  type: "message_update",
+  runId: 61,
+  assistantMessageEvent: { type: "text_delta", delta: " pending redraw" },
+});
 app.handleEvent({ type: "auto_retry_start", runId: 61, attempt: 1, maxAttempts: 3, delayMs: 500 });
+await nextTick();
 check(
   "discarded the output-limited desktop attempt before retrying",
   !/unfinished/.test(el("transcript").outline()) &&
@@ -7929,6 +7963,7 @@ await emit("agent-event", {
   runId: 962,
   assistantMessageEvent: { type: "text_delta", delta: "the rest of the reply" },
 });
+await nextTick();
 check(
   "painted the run's own output once the reader was back in its thread",
   /half a reply/.test(el("transcript").outline()) &&
@@ -7962,6 +7997,7 @@ await emit("agent-event", {
   runId: 962,
   assistantMessageEvent: { type: "text_delta", delta: " and no more" },
 });
+await nextTick();
 check(
   "kept the run's reply in the one bubble it was streaming into",
   el("transcript").querySelectorAll(".assistant").length === 1 &&
@@ -10547,6 +10583,23 @@ elementFor("message-nav").children[0].onmouseenter();
 check("previewed the target message without navigating", !elementFor("message-preview").hidden && elementFor("message-preview").children[0].textContent === "Explain the architecture" && !firstMessage.jumped);
 elementFor("message-nav").children[1].click();
 check("jumped to the selected message", secondMessage.jumped?.block === "start" && elementFor("message-preview").hidden);
+let positionReads = 0;
+const manyMessages = Array.from({ length: 128 }, (_, index) => {
+  const message = app.bubble("user", `Message ${index}`);
+  message.getBoundingClientRect = () => { positionReads += 1; return { top: index * 2 }; };
+  return message;
+});
+elementFor("transcript").replaceChildren(...manyMessages);
+app.renderMessageNavigator();
+positionReads = 0;
+elementFor("transcript").fire("scroll", {});
+elementFor("transcript").fire("scroll", {});
+await nextTick();
+check("found the active message with a bounded number of measurements per frame",
+  positionReads <= 8 && elementFor("message-nav").children[40].getAttribute("aria-current") === "true",
+  `${positionReads} measurements`);
+elementFor("transcript").replaceChildren(firstMessage, reply, secondMessage);
+app.renderMessageNavigator();
 await app.activateChatTab(secondTab);
 elementFor("prompt").fire("keydown", { key: "z", metaKey: true, preventDefault() {} });
 check("restored each tab's own undo history", elementFor("prompt").value === "another draft");
@@ -10634,6 +10687,7 @@ elementFor("jump-latest").click();
 check("jumped to the bottom and resumed following output", jumpTranscript.scrollTop === 1000 && jumpTranscript.followLatest && elementFor("jump-latest").hidden);
 jumpTranscript.scrollHeight = 1100;
 app.handleEvent({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "The next update" } });
+await nextTick();
 check("followed the response again after jumping", jumpTranscript.scrollTop === 1100);
 jumpTranscript.scrollHeight = 1300;
 jumpTranscript.fire("oxide-diagram-layout", {});

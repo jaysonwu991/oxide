@@ -404,6 +404,7 @@ export class ChatController {
   /// than in a view: both panes show the same dialog, and a re-listing repaints
   /// whichever ones are attached.
   private dialog: DialogState | null = null;
+  private reasoningUpdate: Promise<void> = Promise.resolve();
   private trustPrompted = new Set<string>();
   private trustDialogFolder: string | null = null;
   private servers: McpServerView[] = [];
@@ -973,10 +974,10 @@ export class ChatController {
 
   /// Writes a setting where a workspace is available, and to the user's own
   /// settings when there is none (a `.vscode/settings.json` needs a folder).
-  private async updateSetting(key: string, value: string): Promise<void> {
+  private async updateSetting(key: string, value: string, settingCwd?: string | null): Promise<void> {
     if (key === "reasoning" || key === "model") {
       if (!value.trim()) return;
-      const cwd = this.cwd();
+      const cwd = settingCwd === undefined ? this.cwd() : settingCwd;
       if (!cwd) throw new Error("Open a folder before choosing a model or reasoning level.");
       const result = await runCapture(this.binary(), ["select", `--${key}`, value], cwd);
       if (result.error || result.code !== 0) {
@@ -3491,8 +3492,20 @@ export class ChatController {
         return this.applyModel(value);
       case APPLY_AGENT:
         return this.applyDialogSetting("agent", value);
-      case APPLY_REASONING:
-        return this.applyDialogSetting("reasoning", value);
+      case APPLY_REASONING: {
+        const cwd = this.cwd();
+        this.reasoningUpdate = this.reasoningUpdate.catch(() => {}).then(() => this.updateSetting("reasoning", value.trim(), cwd));
+        try {
+          await this.reasoningUpdate;
+        } catch (error) {
+          if (this.dialog?.kind === "reasoning" && this.cwd() === cwd) await this.setReasoning();
+          throw error;
+        }
+        if (this.dialog?.kind === "reasoning" && this.cwd() === cwd) {
+          this.dialog = reasoningDialog(value, reasoningChoices({ reasoningLevels: this.reasoningLevels, supportsReasoning: this.supportsReasoning }), this.languageInfo);
+        }
+        return;
+      }
       case APPLY_TRUST:
         return this.applyTrust(value);
       case LANGUAGE_SELECT:

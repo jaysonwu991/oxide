@@ -3903,7 +3903,8 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     dialogSub.hidden = dropdown || !dialog.subtitle;
     dialogNote.textContent = dialog.note || "";
     dialogNote.hidden = !dialog.note;
-    for (const entry of dialog.rows || []) dialogList.appendChild(dialogRow(entry));
+    if (dialog.kind === "reasoning") renderReasoningSlider(dialog);
+    else for (const entry of dialog.rows || []) dialogList.appendChild(dialogRow(entry));
     // The button is an icon with the host's words for a tooltip and for a
     // screen reader, so the shell's own markup is left alone.
     dialogRefresh.hidden = !dialog.refreshLabel;
@@ -3914,8 +3915,115 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     syncSettingDropdown();
     if (dropdown && opening) {
       const current = [...dialogList.children].find((row) => row.classList.contains("current"));
-      (dialog.search ? dialogSearchInput : current || dialogList.children[0] || dialogClose).focus();
+      (dialog.kind === "reasoning" ? dialogList.querySelector(".effort-slider") : dialog.search ? dialogSearchInput : current || dialogList.children[0] || dialogClose)?.focus();
     }
+  }
+
+  function renderReasoningSlider(dialog) {
+    const rows = dialog.rows || [];
+    if (!rows.length) return;
+    let selected = Math.max(0, rows.findIndex((row) => row.current));
+    let saved = selected;
+    let dragging = false;
+    const head = document.createElement("div");
+    head.className = "effort-head";
+    const icon = document.createElement("span");
+    icon.className = "effort-icon";
+    icon.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M13 2 5 13h6l-1 9 9-12h-6z" fill="currentColor"/></svg>';
+    const title = document.createElement("div");
+    title.className = "effort-title";
+    const name = document.createElement("span");
+    name.className = "effort-name";
+    const model = document.createElement("button");
+    model.type = "button";
+    model.className = "effort-model";
+    model.textContent = `${settingControl("model")?.querySelector(".setting-value")?.textContent || t("composer.model", "Model")} ›`;
+    model.setAttribute("aria-label", t("ui.switchModel", "Switch model"));
+    model.addEventListener("click", () => vscode.postMessage({ k: "control", control: "model" }));
+    title.append(name, model);
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "effort-reset";
+    reset.title = t("dialog.modelMenu.reset", "Reset to Auto");
+    reset.setAttribute("aria-label", reset.title);
+    reset.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5v5h5M4 10a8 8 0 1 1 1 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    head.append(icon, title, reset);
+    const slider = document.createElement("div");
+    slider.className = "effort-slider";
+    slider.tabIndex = 0;
+    slider.setAttribute("role", "slider");
+    slider.setAttribute("aria-label", dialog.title);
+    slider.setAttribute("aria-valuemin", "0");
+    slider.setAttribute("aria-valuemax", String(rows.length - 1));
+    const track = document.createElement("span");
+    track.className = "effort-track";
+    const fill = document.createElement("span");
+    fill.className = "effort-fill";
+    track.appendChild(fill);
+    const knob = document.createElement("span");
+    knob.className = "effort-knob";
+    slider.append(track, knob);
+    const stops = rows.map((row, index) => {
+      const stop = document.createElement("span");
+      stop.className = "effort-stop";
+      stop.title = row.label;
+      const fraction = rows.length > 1 ? index / (rows.length - 1) : 0;
+      stop.style.left = `calc(14px + ${fraction * 100}% - ${fraction * 28}px)`;
+      slider.appendChild(stop);
+      return stop;
+    });
+    const paint = () => {
+      const fraction = rows.length > 1 ? selected / (rows.length - 1) : 0;
+      name.textContent = rows[selected].label;
+      slider.setAttribute("aria-valuenow", String(selected));
+      slider.setAttribute("aria-valuetext", rows[selected].label);
+      knob.style.left = `calc(${fraction * 100}% - ${fraction * 28}px)`;
+      fill.style.width = `calc(14px + ${fraction * 100}% - ${fraction * 28}px)`;
+      stops.forEach((stop, index) => { stop.hidden = index === selected; });
+      reset.disabled = rows[selected].value === "auto";
+    };
+    const commit = () => {
+      if (selected === saved) return;
+      saved = selected;
+      vscode.postMessage({ k: "dialogAction", action: rows[selected].action, value: rows[selected].value });
+    };
+    const chooseAt = (x) => {
+      const rect = slider.getBoundingClientRect();
+      const fraction = Math.max(0, Math.min(1, (x - rect.left - 14) / Math.max(1, rect.width - 28)));
+      selected = Math.round(fraction * (rows.length - 1));
+      paint();
+    };
+    slider.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      slider.focus();
+      dragging = true;
+      slider.setPointerCapture?.(event.pointerId);
+      chooseAt(event.clientX);
+    });
+    slider.addEventListener("pointermove", (event) => { if (dragging) chooseAt(event.clientX); });
+    slider.addEventListener("pointerup", () => { if (dragging) { dragging = false; commit(); } });
+    slider.addEventListener("pointercancel", () => { dragging = false; selected = saved; paint(); });
+    slider.addEventListener("keydown", (event) => {
+      const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+      if (step) selected = Math.max(0, Math.min(rows.length - 1, selected + step));
+      else if (event.key === "Home") selected = 0;
+      else if (event.key === "End") selected = rows.length - 1;
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+      paint();
+      commit();
+    });
+    reset.addEventListener("click", () => {
+      const index = rows.findIndex((row) => row.value === "auto");
+      if (index < 0) return;
+      selected = index;
+      paint();
+      commit();
+    });
+    dialogList.append(head, slider);
+    paint();
   }
 
   function settingControl(kind) {
