@@ -1022,7 +1022,7 @@ const invoke = async (command, args = {}) => {
     case "list_providers":
       return providersAnswer;
     case "list_models":
-      return modelCatalogReplyGate || modelCatalog;
+      return args?.cached ? modelCatalog : modelCatalogReplyGate || modelCatalog;
     case "list_themes":
       return { current: selectedTheme, names: ["dark", "light", "ocean"] };
     case "theme_colors":
@@ -10220,6 +10220,9 @@ const freshCatalog = modelCatalog;
 let releaseOldCatalog;
 modelCatalogReplyGate = new Promise((resolve) => { releaseOldCatalog = resolve; });
 const oldCatalogRead = app.openModels();
+await nextTick();
+check("showed remembered model choices while the provider is still loading",
+  elementFor("model-list").children.some((row) => row.tagName === "BUTTON"));
 modelCatalogReplyGate = null;
 await app.openModels(true);
 releaseOldCatalog({ providers: [{ provider: "openai", models: ["stale-model"] }] });

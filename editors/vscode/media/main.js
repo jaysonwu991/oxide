@@ -3372,9 +3372,16 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     const focusedTool = [...metaBox.children].find((chip) => chip.contains(document.activeElement))?.dataset.control;
     metaBox.innerHTML = "";
     modelSettings.innerHTML = "";
-    for (const chip of footer.chips || []) {
-      const box = chip.id === "model" || chip.id === "reasoning" ? modelSettings : metaBox;
-      box.appendChild(chipNode(chip.label, chip.id, chip.title, chip.value, chip.active));
+    const chips = footer.chips || [];
+    const model = chips.find((chip) => chip.id === "model");
+    const reasoning = chips.find((chip) => chip.id === "reasoning");
+    if (model) {
+      const effort = reasoning?.value || (reasoning ? String(reasoning.label).replace(/^thinking:\s*/, "").replace(/^./, (c) => c.toUpperCase()) : "");
+      const value = [model.value || String(model.label).replace(/^model:\s*/, "").split(" · ")[0], effort].filter(Boolean).join(" · ");
+      modelSettings.appendChild(chipNode(`${model.label}${effort ? ` · ${effort}` : ""}`, "reasoning", model.title, value));
+    }
+    for (const chip of chips.filter((entry) => entry.id !== "model" && entry.id !== "reasoning")) {
+      metaBox.appendChild(chipNode(chip.label, chip.id, chip.title, chip.value, chip.active));
     }
     if (focusedTool && composerTools.open) [...metaBox.children].find((chip) => chip.dataset.control === focusedTool)?.focus();
     syncSettingDropdown();
@@ -3937,7 +3944,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     const model = document.createElement("button");
     model.type = "button";
     model.className = "effort-model";
-    model.textContent = `${settingControl("model")?.querySelector(".setting-value")?.textContent || t("composer.model", "Model")} ›`;
+    model.textContent = `${settingControl("reasoning")?.querySelector(".setting-value")?.textContent?.split(" · ")[0] || t("composer.model", "Model")} ›`;
     model.setAttribute("aria-label", t("ui.switchModel", "Switch model"));
     model.addEventListener("click", () => vscode.postMessage({ k: "control", control: "model" }));
     title.append(name, model);
@@ -4027,12 +4034,12 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   }
 
   function settingControl(kind) {
-    return [...modelSettings.children].find((chip) => chip.dataset.control === kind);
+    return (kind === "model" || kind === "reasoning") ? modelSettings.children[0] : undefined;
   }
 
   function syncSettingDropdown() {
     for (const chip of modelSettings.children) {
-      chip.setAttribute("aria-expanded", String(!dialogBox.hidden && dialogBox.dataset.kind === chip.dataset.control));
+      chip.setAttribute("aria-expanded", String(!dialogBox.hidden && (dialogBox.dataset.kind === "model" || dialogBox.dataset.kind === "reasoning")));
     }
     if (dialogBox.hidden || !dialogBox.classList.contains("settings-dropdown")) return;
     const anchor = (settingControl(dialogBox.dataset.kind) || modelSettings).getBoundingClientRect();
@@ -4794,7 +4801,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     if (!(target instanceof Element)) return;
     const chip = target.closest("[data-control]");
     if (!chip) return;
-    if (!dialogBox.hidden && dialogBox.classList.contains("settings-dropdown") && dialogBox.dataset.kind === chip.dataset.control) {
+    if (!dialogBox.hidden && dialogBox.classList.contains("settings-dropdown") && (dialogBox.dataset.kind === "model" || dialogBox.dataset.kind === "reasoning")) {
       closeDialog();
       return;
     }

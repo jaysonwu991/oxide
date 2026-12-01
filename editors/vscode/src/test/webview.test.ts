@@ -621,16 +621,15 @@ describe("webview footer", () => {
     const { byId, send } = loadRenderer();
     send(stateMessage());
     const chips = byId.get("model-settings")!.children;
-    assert.equal(chips.length, 2);
+    assert.equal(chips.length, 1);
     assert.deepEqual(byId.get("meta")!.children.map((chip) => chip.dataset.control),
       ["access", "agent"]);
-    assert.equal(chips[0].dataset.control, "model");
-    assert.equal(chips[0].children[0].textContent, "glm-5");
-    assert.equal(chips[1].children[0].textContent, "Auto");
+    assert.equal(chips[0].dataset.control, "reasoning");
+    assert.equal(chips[0].children[0].textContent, "glm-5 · Auto");
     assert.equal(chips[0].children[0].className, "setting-value");
     assert.equal(chips[0].children[1].className, "control-icon selector-caret");
-    assert.equal(chips[0].getAttribute("aria-label"), "model: glm-5 · 128.0k");
-    assert.equal(chips[0].title, "model: glm-5 · 128.0k\nSwitch the model");
+    assert.equal(chips[0].getAttribute("aria-label"), "model: glm-5 · 128.0k · Auto");
+    assert.equal(chips[0].title, "model: glm-5 · 128.0k · Auto\nSwitch the model");
     assert.equal(byId.get("meta")!.children[0].children[1].textContent, "Project access");
     assert.equal(byId.get("meta")!.children[1].children[1].textContent, "Agents");
     assert.ok(shell.indexOf('id="model-settings"') < shell.indexOf('id="stop"'));
@@ -638,8 +637,7 @@ describe("webview footer", () => {
       { id: "model", label: "model: another-model · 200k" },
       { id: "reasoning", label: "thinking: high" },
     ] } }));
-    assert.equal(byId.get("model-settings")!.children[0].children[0].textContent, "another-model");
-    assert.equal(byId.get("model-settings")!.children[1].children[0].textContent, "High");
+    assert.equal(byId.get("model-settings")!.children[0].children[0].textContent, "another-model · High");
   });
 
   it("accents the trust shield only while the project is trusted", () => {
@@ -666,7 +664,7 @@ describe("webview footer", () => {
   it("posts the chip's control id when its visible value is clicked", () => {
     const { byId, posted, send } = loadRenderer();
     send(stateMessage());
-    const value = byId.get("model-settings")!.children[1].children[0];
+    const value = byId.get("model-settings")!.children[0].children[0];
     byId.get("model-settings")!.fire("click", { target: value });
     const message = last(posted);
     assert.equal(message.k, "control");
@@ -718,7 +716,7 @@ describe("webview footer", () => {
       const width = box.getBoundingClientRect().width;
       assert.ok(360 - right - width >= 12, `${kind} left edge stays inside the panel`);
       assert.ok(right >= 12, `${kind} right edge stays inside the panel`);
-      const control = byId.get("model-settings")!.children.find((chip) => chip.dataset.control === kind)!;
+      const control = byId.get("model-settings")!.children[0];
       const anchor = control.getBoundingClientRect();
       control.getBoundingClientRect = () => ({ ...anchor, right: 348 });
       fireDocument("resize", {});
@@ -777,7 +775,7 @@ describe("webview footer", () => {
     const slider = byId.get("dialog-list")!.querySelector(".effort-slider")!;
     assert.equal(active(), slider);
     assert.equal(slider.getAttribute("aria-valuetext"), "high");
-    assert.equal(byId.get("model-settings")!.children[1].getAttribute("aria-expanded"), "true");
+    assert.equal(byId.get("model-settings")!.children[0].getAttribute("aria-expanded"), "true");
     slider.fire("keydown", { key: "ArrowDown", preventDefault() {}, stopPropagation() {} });
     assert.equal(slider.getAttribute("aria-valuetext"), "low");
     assert.equal(last(posted).value, "low");
@@ -798,7 +796,7 @@ describe("webview footer", () => {
     assert.equal(last(posted).control, "model");
     fireDocument("keydown", { key: "Escape" });
     assert.equal(box.hidden, true);
-    assert.equal(active(), byId.get("model-settings")!.children[1]);
+    assert.equal(active(), byId.get("model-settings")!.children[0]);
     send({ k: "dialog", dialog: reasoningDialog("auto", ["auto", "low"]) });
     box.fire("keydown", { key: "Tab" });
     assert.equal(box.hidden, true);
