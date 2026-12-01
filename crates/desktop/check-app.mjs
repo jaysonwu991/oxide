@@ -7661,6 +7661,26 @@ app.setStatus("Ready");
 // output-limited response, its retry event removes every live fragment before
 // the replacement response starts; a partial answer cannot remain beside the
 // fresh one, and a partial tool call is never emitted by the core at all.
+console.log("streaming response redraws");
+el("transcript").innerHTML = "";
+app.state.currentAssistant = null;
+const streamDelta = (delta) => app.handleEvent({
+  type: "message_update", assistantMessageEvent: { type: "text_delta", delta },
+});
+streamDelta("First");
+const streamingBody = app.state.currentAssistant.body;
+streamDelta(" second");
+streamDelta(" third");
+check("coalesced text fragments until the next frame", streamingBody.innerHTML === "<p>First</p>");
+await nextTick();
+check("painted all coalesced fragments", streamingBody.innerHTML === "<p>First second third</p>");
+streamDelta(" before tool");
+const streamTool = app.startTool("read", '{"path":"file"}');
+check("flushed commentary before its tool", streamingBody.innerHTML === "<p>First second third before tool</p>");
+app.finishTool(streamTool, "done");
+app.handleEvent({ type: "thinking_done" });
+el("transcript").innerHTML = "";
+
 console.log("an output-limited desktop response");
 el("transcript").innerHTML = "";
 app.state.session = "retry-thread";
@@ -7683,7 +7703,13 @@ check(
     /unfinished answer/.test(el("transcript").outline()),
   el("transcript").outline(),
 );
+app.handleEvent({
+  type: "message_update",
+  runId: 61,
+  assistantMessageEvent: { type: "text_delta", delta: " pending redraw" },
+});
 app.handleEvent({ type: "auto_retry_start", runId: 61, attempt: 1, maxAttempts: 3, delayMs: 500 });
+await nextTick();
 check(
   "discarded the output-limited desktop attempt before retrying",
   !/unfinished/.test(el("transcript").outline()) &&
@@ -7929,6 +7955,7 @@ await emit("agent-event", {
   runId: 962,
   assistantMessageEvent: { type: "text_delta", delta: "the rest of the reply" },
 });
+await nextTick();
 check(
   "painted the run's own output once the reader was back in its thread",
   /half a reply/.test(el("transcript").outline()) &&
@@ -7962,6 +7989,7 @@ await emit("agent-event", {
   runId: 962,
   assistantMessageEvent: { type: "text_delta", delta: " and no more" },
 });
+await nextTick();
 check(
   "kept the run's reply in the one bubble it was streaming into",
   el("transcript").querySelectorAll(".assistant").length === 1 &&
@@ -10634,6 +10662,7 @@ elementFor("jump-latest").click();
 check("jumped to the bottom and resumed following output", jumpTranscript.scrollTop === 1000 && jumpTranscript.followLatest && elementFor("jump-latest").hidden);
 jumpTranscript.scrollHeight = 1100;
 app.handleEvent({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "The next update" } });
+await nextTick();
 check("followed the response again after jumping", jumpTranscript.scrollTop === 1100);
 jumpTranscript.scrollHeight = 1300;
 jumpTranscript.fire("oxide-diagram-layout", {});

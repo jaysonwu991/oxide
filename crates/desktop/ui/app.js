@@ -3700,6 +3700,7 @@ function scrollDown(node = el("transcript"), force = false) {
 /// from the store — either way they would be written into nodes that are no
 /// longer on screen.
 function clearPaint() {
+  flushAssistant(state.currentAssistant);
   for (const tool of state.tools) {
     if (tool.timer) clearInterval(tool.timer);
   }
@@ -5271,8 +5272,27 @@ function appendText(delta) {
   state.currentActivity = null;
   const assistant = ensureAssistant();
   assistant.text += delta;
+  if (!assistant.painted) {
+    assistant.painted = true;
+    paintMarkdown(assistant.body, assistant.text);
+    scrollDown(runTranscript());
+  } else if (!assistant.pendingPaint) {
+    const pending = {};
+    const owner = paintingThread();
+    assistant.pendingPaint = pending;
+    requestAnimationFrame(() => {
+      if (assistant.pendingPaint !== pending) return;
+      flushAssistant(assistant);
+      scrollDown(transcriptFor(owner));
+    });
+  }
+}
+
+function flushAssistant(assistant) {
+  if (!assistant?.pendingPaint) return false;
+  assistant.pendingPaint = null;
   paintMarkdown(assistant.body, assistant.text);
-  scrollDown(runTranscript());
+  return true;
 }
 
 function discardAttempt() {
@@ -5281,6 +5301,7 @@ function discardAttempt() {
     state.currentThinking = null;
   }
   if (state.currentAssistant) {
+    state.currentAssistant.pendingPaint = null;
     state.currentAssistant.wrap.remove();
     state.currentAssistant = null;
   }
@@ -5745,6 +5766,7 @@ function createToolCard(name, args) {
 function startTool(name, args) {
   // A new tool call opens a new step: the next text lands after this card
   // instead of merging into the previous step's narration.
+  flushAssistant(state.currentAssistant);
   state.currentAssistant = null;
   state.currentThinking = null;
   const tool = createToolCard(name, args);
@@ -6895,6 +6917,7 @@ function handleEvent(event) {
       // The step's output is committed. Clearing the in-progress pointers means
       // a later step's text opens a new bubble, and a retry only discards its
       // own attempt instead of a previous step's reply.
+      if (flushAssistant(state.currentAssistant)) scrollDown(runTranscript());
       state.currentAssistant = null;
       state.currentThinking = null;
       break;
