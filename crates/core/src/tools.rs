@@ -2883,12 +2883,54 @@ fn grep_glob_matches(glob: &str, relative: &str) -> bool {
         Some(pattern) => (true, pattern),
         None => (false, glob),
     };
-    let matched = if pattern.contains('/') {
-        glob_match(pattern, relative)
-    } else {
-        glob_match(pattern, relative.rsplit('/').next().unwrap_or(relative))
-    };
+    let matched = expand_braces(pattern).iter().any(|pattern| {
+        if pattern.contains('/') {
+            glob_match(pattern, relative)
+        } else {
+            glob_match(pattern, relative.rsplit('/').next().unwrap_or(relative))
+        }
+    });
     matched != negated
+}
+
+/// Expands `{a,b}` alternation the way ripgrep's globs do, so the built-in
+/// walker accepts the same `*.{ts,js}` filters. Nested groups are expanded
+/// recursively; an unclosed brace is literal.
+fn expand_braces(pattern: &str) -> Vec<String> {
+    let Some(open) = pattern.find('{') else {
+        return vec![pattern.to_string()];
+    };
+    let mut depth = 0usize;
+    let mut close = None;
+    let mut commas = Vec::new();
+    for (offset, ch) in pattern[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(open + offset);
+                    break;
+                }
+            }
+            ',' if depth == 1 => commas.push(open + offset),
+            _ => {}
+        }
+    }
+    let Some(close) = close else {
+        return vec![pattern.to_string()];
+    };
+    let (head, tail) = (&pattern[..open], &pattern[close + 1..]);
+    let mut bounds = vec![open];
+    bounds.extend(commas);
+    bounds.push(close);
+    bounds
+        .windows(2)
+        .flat_map(|pair| {
+            let alternative = format!("{head}{}{tail}", &pattern[pair[0] + 1..pair[1]]);
+            expand_braces(&alternative)
+        })
+        .collect()
 }
 
 fn strip_grep_line_terminator(line: &str) -> &str {
@@ -9190,8 +9232,22 @@ mod tests {
     }
 
     #[test]
+    fn expand_braces_handles_alternation_nesting_and_unclosed_groups() {
+        assert_eq!(expand_braces("*.rs"), vec!["*.rs"]);
+        assert_eq!(expand_braces("*.{ts,js}"), vec!["*.ts", "*.js"]);
+        assert_eq!(
+            expand_braces("src/**/*.{ts,{js,mjs}}"),
+            vec!["src/**/*.ts", "src/**/*.js", "src/**/*.mjs"]
+        );
+        assert_eq!(expand_braces("a{b"), vec!["a{b"]);
+        assert!(grep_glob_matches("*.{ts,js}", "src/app.js"));
+        assert!(!grep_glob_matches("*.{ts,js}", "src/app.css"));
+        assert!(grep_glob_matches("!*.{ts,js}", "src/app.css"));
+    }
+
+    #[test]
     fn grep_rejects_extglob_and_flags_an_empty_globbed_search() {
-        let dir = std::env::temp_dir().join(format!("oxide_grep_glob_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("oxide_grep_extglob_{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/app.ts"), "const prediction = 1;\n").unwrap();
