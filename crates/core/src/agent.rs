@@ -896,6 +896,7 @@ async fn run_loop(
     let mut mid_run_input_reminder = false;
     let mut silent_tool_steps = 0usize;
     let mut spoke_this_turn = false;
+    let mut used_tools = false;
     let mut first_update_requested = false;
     // A provider may return the metadata tool without the requested answer.
     // Offer it at most once per run so an invalid title or an unwritable log
@@ -1189,10 +1190,10 @@ async fn run_loop(
         let tool_specs = build_tool_specs(&config, &runtime, depth, offer_session_title);
         request_overhead = request_overhead_tokens(&request[..1], &tool_specs);
         let started = std::time::Instant::now();
-        // A candidate final answer must not reach a front-end before checks
-        // that the Definition of Done already knows are outstanding. Buffer
-        // this step while those checks or a re-check are in front of it.
-        let hold_stream = recheck_open || verification.reminder_pending();
+        // After tool work, a seemingly final answer can still announce another
+        // check even when the tracked verifiers are clear. Hold that answer
+        // until completion is decided; release commentary before its tools.
+        let hold_stream = used_tools || recheck_open || verification.reminder_pending();
         // Reset on a retry: the failed attempt's `Thought` marker belongs to the
         // discarded output, so the retry sends its own when its text starts.
         let thought_sent = Arc::new(AtomicBool::new(false));
@@ -1570,6 +1571,7 @@ async fn run_loop(
                 }
                 None => (assistant, usage),
             };
+            let assistant = verification.link_pull_requests(assistant);
             let _ = tx.send(AgentEvent::MessagePhase(phase));
             if hold_stream {
                 if let Some(text) = assistant.display().filter(|text| !text.trim().is_empty()) {
@@ -1630,6 +1632,7 @@ async fn run_loop(
             continue;
         }
 
+        used_tools = true;
         // A held summary is committed before the turn that follows it, so its
         // text and usage are not lost when the re-check used a tool.
         if let Some((prior, prior_usage)) = held_summary.take() {
@@ -2675,6 +2678,7 @@ struct VerificationState {
     delivery: PathBuf,
     edited: BTreeSet<String>,
     pending: BTreeSet<&'static str>,
+    pull_request_urls: BTreeSet<String>,
     nudged: bool,
     /// A pull request or review was opened, replied to, or updated, so any edit
     /// made afterwards is part of that external work and has to be delivered.
@@ -2894,6 +2898,11 @@ impl VerificationState {
     /// pending check that the matching rule's status command clears.
     fn record_result(&mut self, name: &str, args: &Value, output: &str, is_error: bool) {
         let canonical = name;
+        if !output_failed_with_state(output, is_error)
+            && (name.contains("create_pull_request") || name.contains("create_merge_request"))
+        {
+            self.pull_request_urls.extend(pull_request_urls(output));
+        }
         let path = args.get("path").and_then(Value::as_str);
         match canonical {
             "write" | "edit" => {
@@ -2954,7 +2963,11 @@ impl VerificationState {
                     // A pull request is confirmed by the link its own command
                     // printed, which is all raising one needs: its CI is left to
                     // run rather than watched.
-                    let linked = rule.key == "pull request" && reports_pull_request(output);
+                    let linked =
+                        !failed && rule.key == "pull request" && reports_pull_request(output);
+                    if linked && rule.actions.iter().any(|action| command.contains(action)) {
+                        self.pull_request_urls.extend(pull_request_urls(output));
+                    }
                     if (linked || rule.checks.iter().any(|check| command.contains(check)))
                         && !reports_pending_checks(output)
                     {
@@ -2992,6 +3005,27 @@ impl VerificationState {
         false
     }
 
+    fn link_pull_requests(&self, mut answer: Message) -> Message {
+        let text = answer.display().unwrap_or_default();
+        let missing: Vec<_> = self
+            .pull_request_urls
+            .iter()
+            .filter(|url| !text.contains(url.as_str()))
+            .map(|url| format!("[Pull request]({url})"))
+            .collect();
+        if missing.is_empty() {
+            return answer;
+        }
+        let linked = Message::assistant(
+            format!("{}\n\n{}", text.trim_end(), missing.join("\n")),
+            Vec::new(),
+        );
+        match answer.thinking.take() {
+            Some(thinking) => linked.with_thinking(thinking),
+            None => linked,
+        }
+    }
+
     /// Whether a finished pull request may still be holding a stale delivery
     /// reminder: a scratch PR body written beside the change, or an edit
     /// already committed and pushed, leaves the flags set although the
@@ -3023,7 +3057,7 @@ impl VerificationState {
     }
 
     fn reminder(&mut self) -> Option<String> {
-        if self.nudged {
+        if !self.reminder_pending() {
             return None;
         }
         let mut parts = Vec::new();
@@ -3098,9 +3132,23 @@ fn same_path(a: &str, b: &str) -> bool {
     a == b || a.ends_with(&format!("/{b}")) || b.ends_with(&format!("/{a}"))
 }
 
-/// Whether a command's own output carries a pull or merge request link, which
-/// is what a forge prints when it creates one. That link is the confirmation a
-/// raised PR needs: its checks are left to run instead of being watched.
+/// Pull and merge request URLs confirmed by a forge's successful output.
+fn pull_request_urls(output: &str) -> BTreeSet<String> {
+    output
+        .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`'))
+        .filter_map(|word| {
+            let word = word.trim_end_matches(['.', ',', ';', ')', ']', '}']);
+            let url = reqwest::Url::parse(word).ok()?;
+            let segments: Vec<_> = url.path_segments()?.collect();
+            (matches!(url.scheme(), "http" | "https")
+                && segments.windows(2).any(|pair| {
+                    matches!(pair[0], "pull" | "merge_requests") && pair[1].parse::<u64>().is_ok()
+                }))
+            .then(|| word.to_string())
+        })
+        .collect()
+}
+
 fn reports_pull_request(output: &str) -> bool {
     output.split_whitespace().any(|word| {
         let word = word.trim_matches(['<', '>', '(', ')', '[', ']', '"', '\'', '*', '`']);
@@ -7587,6 +7635,71 @@ for line in sys.stdin:
     }
 
     #[tokio::test]
+    async fn an_unfinished_answer_after_verified_tools_stays_hidden() {
+        let dir =
+            std::env::temp_dir().join(format!("oxide_hidden_followthrough_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (addr, server) = sse_server(vec![
+            tool_call_body("ls", "{}"),
+            answer_body("I'll check the final status."),
+            tool_call_body("ls", "{}"),
+            answer_body("The final status is confirmed."),
+        ])
+        .await;
+        let config = Config {
+            provider: "deepseek".into(),
+            model: "deepseek-flash".into(),
+            base_url: format!("http://{addr}"),
+            api_key: "sk-test".into(),
+            auto_approve: true,
+            ..Config::default()
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        run(
+            config,
+            dir.clone(),
+            vec![Message::user("Inspect this directory")],
+            tx,
+            test_runtime().await,
+        )
+        .await;
+        let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        let last_tool = events
+            .iter()
+            .rposition(|event| matches!(event, AgentEvent::ToolCall { .. }))
+            .unwrap();
+        assert!(!events[..last_tool]
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Text(text) if text.contains("I'll check"))));
+        assert!(events[last_tool..].iter().any(|event| matches!(event, AgentEvent::Text(text) if text.contains("final status is confirmed"))));
+        assert_eq!(server.await.unwrap().len(), 4);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn final_handoff_keeps_confirmed_pull_request_links() {
+        let mut state = VerificationState::default();
+        state.record_result(
+            "bash",
+            &serde_json::json!({"command": "gh pr create --title Fix"}),
+            "https://github.example.com/team/repo/pull/42\n[exit: 0]",
+            false,
+        );
+        let answer = state.link_pull_requests(Message::assistant("Created the PR.", vec![]));
+        let text = answer.display().unwrap();
+        assert!(text.contains("[Pull request](https://github.example.com/team/repo/pull/42)"));
+        assert_eq!(state.link_pull_requests(answer).display().unwrap(), text);
+        assert!(pull_request_urls("https://example.com/pull/no-number").is_empty());
+        state.record_result(
+            "bash",
+            &serde_json::json!({"command": "gh pr create"}),
+            "https://github.example.com/team/repo/pull/99\n[exit: 1]",
+            true,
+        );
+        assert_eq!(state.pull_request_urls.len(), 1);
+    }
+
+    #[tokio::test]
     async fn a_tool_first_response_is_not_given_a_fabricated_opening() {
         let dir = std::env::temp_dir().join(format!("oxide_tool_opening_{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
@@ -7648,7 +7761,7 @@ for line in sys.stdin:
         let final_phase = final_phase.expect("final-answer phase was emitted");
         assert!(commentary_phase < first_tool);
         assert!(first_tool < final_answer, "{first_tool} < {final_answer}");
-        assert!(final_answer < final_phase);
+        assert!(final_phase < final_answer);
         assert_eq!(server.await.unwrap().len(), 2);
 
         let stored = session.messages().unwrap();

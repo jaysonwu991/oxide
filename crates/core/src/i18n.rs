@@ -919,6 +919,7 @@ pub const CATALOG: &[(&str, &str, &str)] = &[
     ("language.current", "Language: {language}", "语言：{language}"),
     // The sidebar's own chrome.
     ("sidebar.newChat", "New Chat", "新建对话"),
+    ("sidebar.codeReview", "Code Review", "代码审查"),
     (
         "sidebar.newChatHint",
         "Starts a thread in the current project",
