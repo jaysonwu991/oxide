@@ -1831,11 +1831,10 @@ app.setBusy();
 calls.length = 0;
 await app.newChatFromSidebar();
 check(
-  "refused a new thread while a turn was running",
-  app.state.session === "6f3031b2beef" &&
+  "started a new thread while keeping the previous turn running",
+  app.state.session === null &&
     app.state.project === projectRows[1].path &&
-    calls.length === 0 &&
-    /turn is running/.test(status()),
+    app.threads.get("s:6f3031b2beef")?.busy === true,
   `${app.state.session} / ${JSON.stringify(calls.map(([name]) => name))} / ${status()}`,
 );
 app.setIdle();
@@ -1904,15 +1903,15 @@ check(
     app.state.attachments.length === 1,
   `${app.state.project} / ${el("prompt").value} / ${app.state.attachments.length}`,
 );
-// Switching folders with a draft in the box is a different thing — the chips
-// were attached to a message meant for the folder being left — so they go.
+// Each folder keeps the text and attachments composed for it.
 el("project").onclick();
 elementFor("project-list").children[1].onclick();
 await nextTick();
 check(
-  "dropped a draft's attachments when switching folders",
+  "gave another folder its own empty composer",
   app.state.project === projectRows[1].path &&
-    el("prompt").value === "hello" &&
+    app.visibleThread().project === projectRows[1].path &&
+    el("prompt").value === "" &&
     app.state.attachments.length === 0,
   `${app.state.project} / ${app.state.attachments.length}`,
 );
@@ -1921,6 +1920,8 @@ el("prompt").value = "";
 // Back to what the sections below expect to start from — a project open on
 // screen — rather than from a window that has just opened.
 await app.pickProject(app.state.projects[0]);
+check("restored a project's draft and attachments after switching back",
+  el("prompt").value === "hello" && app.state.attachments.length === 1);
 check(
   "opened the folder the picker named after that",
   app.state.project === projectRows[0].path &&
@@ -2667,13 +2668,15 @@ for (const [name, path] of Object.entries(sharedGlyphs)) {
 // The shell's controls are held to the page's one table by name: a button that
 // keeps a look-alike after the table moves on fails here rather than in a
 // screenshot.
+check("kept the disabled Send button visible as a circle",
+  /\.send:disabled\s*\{[^}]*opacity:\s*1;[^}]*border-radius:\s*50%;[^}]*background:\s*var\(--panel-3\)/.test(sheet));
 const shellGlyphs = {
   "nav-back": "back",
   "nav-forward": "forward",
   "sidebar-toggle": "sidebar",
   "rail-home": "home",
   "rail-projects": "folder",
-  "rail-worktrees": "worktree",
+  "rail-worktrees": "code-review",
   "rail-customize": "customize",
   "rail-update": "download",
   settings: "settings",
@@ -5964,6 +5967,10 @@ check(
   elementFor("review-files").children.filter((row) => row.className === "change-actions").length === 1,
   elementFor("review-files").children.map((row) => row.className).join(" / "),
 );
+await elementFor("rail-worktrees").onclick();
+check("opened Code Review from the navigation rail",
+  !elementFor("review-modal").hidden && elementFor("review-scope").value === "repository" &&
+  elementFor("worktrees-modal").hidden);
 repositoryChanges = { files: [file("src/agent.rs", "modified", 11, 5)], added: 11, removed: 5 };
 const openReviewEdit = app.startTool("bash", JSON.stringify({ command: "format" }));
 app.finishTool(openReviewEdit, "Formatted files.");
@@ -6535,7 +6542,8 @@ check(
 elementFor("model").click();
 await nextTick();
 elementFor("model-menu").fire("keydown", { key: "Tab", stopPropagation() {} });
-check("closed the menu on Tab without cycling the level", !menuOpen() && app.state.reasoning === "auto", app.state.reasoning);
+check("kept the menu open for keyboard navigation on Tab", menuOpen() && app.state.reasoning === "auto", app.state.reasoning);
+document.fire("keydown", { key: "Escape", preventDefault() {} });
 
 reasoningAnswer.reasoningLevels = ["off", "low", "high", "max"];
 app.state.reasoningLevels = null;
@@ -10242,9 +10250,9 @@ check("dismissed the model dropdown outside without taking focus",
 await app.openReasoning();
 check("announced the menu as expanded from the one chip", elementFor("model").getAttribute("aria-expanded") === "true");
 elementFor("model-menu").fire("keydown", { key: "Tab", stopPropagation() {} });
-check("dismissed the menu on Tab without cycling the level",
-  !menuOpen() && app.state.reasoning === "high" &&
-    elementFor("model").getAttribute("aria-expanded") === "false");
+check("kept model switching reachable with Tab",
+  menuOpen() && app.state.reasoning === "high" &&
+    elementFor("model").getAttribute("aria-expanded") === "true");
 await app.openReasoning();
 document.fire("click", { target: elementFor("prompt") });
 check("dismissed the menu on an outside click", !menuOpen());
@@ -10433,6 +10441,9 @@ const painted = (text) => {
   }
   return surface;
 };
+const listTail = nodesFromHtml(app.renderMarkdown("- one\n- two", true) + '<span data-editor-tail="" data-editor-list-tail=""></span><br data-editor-padding="">');
+check("read an empty composer line directly after a list as one newline",
+  app.readMarkdown(listTail) === "- one\n- two\n");
 const roundTrip = (text) => app.readMarkdown(painted(text));
 for (const [name, text, expected] of [
   ["a bulleted list", "- one\n- two", "- one\n- two"],

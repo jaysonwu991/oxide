@@ -101,7 +101,10 @@ function markdownToText(node, point = null, root = node) {
   let text = parts.reduce((all, part, index) => {
     // What the reader typed after the last block belongs under it, not after the
     // blank line that block wrote to separate itself from the next one.
-    if (children[index]?.hasAttribute?.("data-editor-tail")) return all.replace(/\n+$/, "") + part;
+    if (children[index]?.hasAttribute?.("data-editor-tail")) {
+      const boundary = children[index].hasAttribute("data-editor-list-tail") ? TAIL_NEWLINE : "";
+      return all.replace(/\n+$/, "") + boundary + part;
+    }
     if ((node === root || node.tagName === "BLOCKQUOTE" || node.hasAttribute?.("data-editor-list-block"))
       && /\n$/.test(all) && /^\n/.test(part)) {
       return all.replace(/\n+$/, "") + "\n\n" + part.replace(/^\n+/, "");
@@ -356,7 +359,9 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     if ((whitespace || (source && !editor.textContent)) && document.createTextNode) {
       const tail = document.createElement("span");
       tail.setAttribute("data-editor-tail", "");
-      tail.appendChild(document.createTextNode(whitespace));
+      const afterList = ["UL", "OL"].includes(editor.lastChild?.tagName);
+      tail.appendChild(document.createTextNode(afterList ? whitespace.slice(1) : whitespace));
+      if (afterList) tail.setAttribute("data-editor-list-tail", "");
       const last = editor.lastChild;
       const container = last?.tagName === "P" ? last : editor;
       container.appendChild(tail);

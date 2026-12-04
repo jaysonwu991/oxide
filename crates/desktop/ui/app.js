@@ -214,6 +214,8 @@ const GLYPHS = {
   square: '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
   branch:
     '<circle cx="6.5" cy="5.5" r="2.2"/><circle cx="6.5" cy="18.5" r="2.2"/><circle cx="17.5" cy="8.5" r="2.2"/><path d="M6.5 7.7v8.6M8.7 16.4c5.2 0 8.8-2.6 8.8-5.7"/>',
+  "code-review":
+    '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17v-5a7 7 0 0 0-7-7h-1M13 2l-3 3 3 3"/>',
   worktree:
     '<rect x="2.5" y="4" width="9.5" height="11" rx="2"/><path d="M7.2 8h4.6M7.2 11.5h3.2"/><rect x="15" y="6" width="6.5" height="12" rx="2"/>',
   details:
@@ -1235,7 +1237,33 @@ const activeChatTab = () => chatTabs.find((tab) => tab.id === activeTabId);
 const tabChangeBlocked = () => switchingTab || state.handingOff ||
   ["approval", "question", "trust-modal", "confirm-modal", "rename-modal"].some((id) => !el(id).hidden);
 
+const composerDrafts = new Map();
+const composerKey = () => state.session ? `s:${state.session}`
+  : state.busy ? visibleThread().key : `p:${state.project || ""}`;
+
+function saveComposerDraft() {
+  const prompt = el("prompt");
+  composerDrafts.set(composerKey(), {
+    text: prompt.value, attachments: [...state.attachments],
+    start: prompt.selectionStart, end: prompt.selectionEnd,
+    scroll: prompt.scrollTop, history: prompt.captureHistory?.(),
+  });
+}
+
+function restoreComposerDraft() {
+  const saved = composerDrafts.get(composerKey());
+  const prompt = el("prompt");
+  prompt.value = saved?.text || "";
+  prompt.restoreHistory?.(saved?.history);
+  prompt.setSelectionRange(saved?.start || 0, saved?.end || 0);
+  prompt.scrollTop = saved?.scroll || 0;
+  state.attachments = [...(saved?.attachments || [])];
+  renderAttachments();
+  updateSendState();
+}
+
 function captureChatTab() {
+  saveComposerDraft();
   const tab = activeChatTab();
   if (!tab) return;
   tab.title = el("thread-title").textContent || "New chat";
@@ -2751,6 +2779,8 @@ async function pickProject(project) {
 
 async function selectProject(project) {
   closeCustomize();
+  closeModelMenu(false);
+  saveComposerDraft();
   // A running turn keeps the folder it started in, and its conversation goes on
   // in its own thread record: the header's strip and the sidebar row the run's
   // own mark keep saying where it is while the window looks at another folder,
@@ -2759,7 +2789,7 @@ async function selectProject(project) {
   // A folder picked while nothing was open is the first step of the message
   // already in the box, so the draft goes with it: the chips came from the
   // reader rather than from the project being left. A switch between folders
-  // drops them, since they were meant for the one being left behind.
+  // restores the destination's own draft, keeping this one for the return.
   const wasOpen = Boolean(state.project);
   if (state.project !== project.path) {
     state.agent = "";
@@ -2774,6 +2804,7 @@ async function selectProject(project) {
   // own tree until the reader picks one of its worktrees.
   state.worktree = null;
   state.worktrees = [];
+  resetTranscript(false);
   paintWorktreeChip();
   // The queue belongs to the thread being left with its run, so the composer
   // shows this folder's own — nothing, until it has a message queued.
@@ -2791,7 +2822,7 @@ async function selectProject(project) {
   updateChips();
   setStatus(idleStatus());
   renderProjectsTree(); // Update tree view instead of dropdown
-  resetTranscript();
+  if (wasOpen) restoreComposerDraft();
   // The folder moved, so the composer's own top row has to be read again rather
   // than carried over from the folder being left. The context ring is painted
   // beside the totals by the same read, and again when the folder's own window
@@ -3493,8 +3524,10 @@ async function openSession(session) {
   // The thread being left keeps its conversation, run and cards in its record —
   // parked before the tab is pointed at the one being opened, so what is on
   // screen goes to the record it belongs to.
+  saveComposerDraft();
   parkThread();
   state.session = session.id;
+  restoreComposerDraft();
   if (ownerTab) {
     ownerTab.session = session.id;
     ownerTab.draftKey = undefined;
@@ -3579,8 +3612,8 @@ async function openSession(session) {
   loadSessions();
 }
 
-function resetTranscript() {
-  parkThread();
+function resetTranscript(park = true) {
+  if (park) parkThread();
   const tab = activeChatTab();
   if (tab) {
     tab.session = null;
@@ -3619,20 +3652,19 @@ function busyRefusal(what) {
   return true;
 }
 
-/// A running turn owns the thread it is on: clearing the transcript under it
-/// would paint the rest of its events into a chat that no longer exists, and the
-/// session id it is about to report would be dropped with the queued messages.
-/// Every path that starts a fresh thread asks here first, as the VS Code panel
-/// refuses its own new chat while a turn is live.
 function canStartNewChat() {
-  return !busyRefusal(t("ui.startingANewThread", "starting a new thread"));
+  return !tabChangeBlocked();
 }
 
 function newChat() {
   if (!canStartNewChat()) return;
+  saveComposerDraft();
+  resetTranscript();
   state.pendingSends = [];
   paintQueue();
-  resetTranscript();
+  el("prompt").value = "";
+  composerDrafts.delete(composerKey());
+  el("prompt").restoreHistory?.();
   clearAttachments();
   loadSessions();
   el("prompt").focus();
@@ -3641,8 +3673,7 @@ function newChat() {
 /// Starts a task in `project`, selecting it first when it is not the active one.
 /// The composer belongs to a project, so a task always lands in a real one.
 async function newTaskIn(project) {
-  // Asked before the project is switched, so a refusal leaves the running
-  // thread's window exactly as it was.
+  // Keep an approval or handoff attached to the conversation it belongs to.
   if (!canStartNewChat()) return;
   if (project && project.path !== state.project) await selectProject(project);
   newChat();
@@ -3850,7 +3881,10 @@ function markdownToText(node, point = null, root = node) {
   let text = parts.reduce((all, part, index) => {
     // What the reader typed after the last block belongs under it, not after the
     // blank line that block wrote to separate itself from the next one.
-    if (children[index]?.hasAttribute?.("data-editor-tail")) return all.replace(/\n+$/, "") + part;
+    if (children[index]?.hasAttribute?.("data-editor-tail")) {
+      const boundary = children[index].hasAttribute("data-editor-list-tail") ? TAIL_NEWLINE : "";
+      return all.replace(/\n+$/, "") + boundary + part;
+    }
     if ((node === root || node.tagName === "BLOCKQUOTE" || node.hasAttribute?.("data-editor-list-block"))
       && /\n$/.test(all) && /^\n/.test(part)) {
       return all.replace(/\n+$/, "") + "\n\n" + part.replace(/^\n+/, "");
@@ -4085,7 +4119,9 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     if ((whitespace || (source && !editor.textContent)) && document.createTextNode) {
       const tail = document.createElement("span");
       tail.setAttribute("data-editor-tail", "");
-      tail.appendChild(document.createTextNode(whitespace));
+      const afterList = ["UL", "OL"].includes(editor.lastChild?.tagName);
+      tail.appendChild(document.createTextNode(afterList ? whitespace.slice(1) : whitespace));
+      if (afterList) tail.setAttribute("data-editor-list-tail", "");
       const last = editor.lastChild;
       const container = last?.tagName === "P" ? last : editor;
       container.appendChild(tail);
@@ -4737,6 +4773,7 @@ async function openThreadRecord(record) {
   if (!id) {
     // A turn that has not reported its thread yet: the record is the thread, so
     // the tab is pointed at the draft and handed what it has painted.
+    saveComposerDraft();
     parkThread();
     const tab = activeChatTab();
     if (tab) {
@@ -4746,6 +4783,7 @@ async function openThreadRecord(record) {
     state.session = null;
     state.worktree = record.worktree;
     restoreThread(record);
+    restoreComposerDraft();
     paintUsage();
     paintWorktreeChip();
     closeReview();
@@ -4762,6 +4800,7 @@ async function openThreadRecord(record) {
     await selectSessionFromTree(listed);
     return;
   }
+  saveComposerDraft();
   parkThread();
   const tab = activeChatTab();
   if (tab) {
@@ -4770,6 +4809,7 @@ async function openThreadRecord(record) {
   }
   state.session = id;
   restoreThread(record);
+  restoreComposerDraft();
   state.changes = record.changes;
   closeReview();
   refreshThreadTitle();
@@ -5064,6 +5104,7 @@ async function send(opposite = false) {
     const followUp = opposite ? !defaultQueue : defaultQueue;
     lastInputs.set(inputHistoryKey(), textarea.value);
     textarea.value = "";
+    composerDrafts.delete(composerKey());
     clearAttachments();
     clearWelcome();
     if (followUp) {
@@ -5151,6 +5192,7 @@ async function startPrompt(prompt, attachments, showBubble = true, thread = null
     lastInputs.set(inputHistoryKey(), el("prompt").value);
     if (showBubble) {
       el("prompt").value = "";
+      composerDrafts.delete(composerKey());
       clearAttachments();
     }
     resetTurn();
@@ -6833,8 +6875,14 @@ function showRepositoryCard(card) {
   paintReview();
 }
 
+function openCodeReview() {
+  closeOverlays();
+  if (!state.project) return askForProject();
+  return openRepositoryChanges();
+}
+
 async function openRepositoryChanges() {
-  if (!hasChat()) return;
+  if (!state.project) return;
   openPanel("review");
   el("review-scope").value = "repository";
   el("review-title").textContent = t("ui.changes", "Changes");
@@ -7262,7 +7310,6 @@ function closeOverlays(except) {
 
 const RAIL_PANELS = {
   "rail-more": ["command-menu", openCommandMenu],
-  "rail-worktrees": ["worktrees-modal", openWorktrees],
 };
 
 function syncRailPanels() {
@@ -7593,12 +7640,13 @@ async function openModelMenu(page = "summary", refresh = false) {
     return;
   }
   if (!modelMenuOpen()) modelMenuReturnFocus = document.activeElement || null;
-  if (!state.reasoningLevels) await ensureReasoningLevels();
+  const levelsReady = !state.reasoningLevels ? ensureReasoningLevels() : Promise.resolve();
   closeOverlays("model-menu");
   el("model-menu").hidden = false;
   syncSettingsDropdowns();
   if (page === "models") await showModelPicker(refresh);
   else showModelSummary();
+  await levelsReady;
 }
 
 function openModels(refresh = false) {
@@ -7714,7 +7762,10 @@ function renderEffortSlider(levels) {
     stop.dataset.level = level;
     stop.title = `${reasoningLabel(level)} \u2014 ${reasoningHint(level)}`;
     stop.style.setProperty("--at", effortOffset(index, levels.length));
-    stop.onclick = () => chooseEffort(level);
+    stop.onclick = (event) => {
+      event?.stopPropagation();
+      if (!effortDragging) chooseEffort(level);
+    };
     slider.appendChild(stop);
   });
   slider.setAttribute("aria-valuemin", "0");
@@ -7797,10 +7848,16 @@ function renderModels() {
       setCheck(check, current);
       row.append(name, ...(model.detail ? [id] : []), check);
       row.onclick = async () => {
-        await reasoningSave;
-        await invoke("set_model", { provider: provider.provider, model: model.id });
-        closeModelMenu();
-        await loadInfo();
+        row.disabled = true;
+        try {
+          await reasoningSave;
+          await invoke("set_model", { provider: provider.provider, model: model.id });
+          closeModelMenu();
+          await loadInfo();
+        } catch (error) {
+          row.disabled = false;
+          showToast(String(error), "error");
+        }
       };
       box.appendChild(row);
     }
@@ -13339,6 +13396,10 @@ async function initEvents() {
       const existing = threads.get(key);
       if (!existing || existing === record) {
         threads.delete(record.key);
+        if (composerDrafts.has(record.key)) {
+          composerDrafts.set(key, composerDrafts.get(record.key));
+          composerDrafts.delete(record.key);
+        }
         for (const tab of chatTabs) if (tab.draftKey === record.key) tab.draftKey = undefined;
         record.key = key;
         threads.set(key, record);
@@ -14012,6 +14073,7 @@ function firstPressControl(event) {
   }
   const control = pressedControl(target);
   if (!control || control.disabled) return null;
+  if (control.closest?.(".effort-slider")) return null;
   if (control.tagName === "INPUT" || completesEditor(control)) return null;
   const native = ["BUTTON", "A", "SUMMARY"].includes(control.tagName);
   if (!native && ["overlay", "popover", "palette"].some((name) => control.classList?.contains(name))) return null;
@@ -14096,6 +14158,7 @@ function init() {
   el("nav-forward").onclick = navForward;
   el("sidebar-toggle").onclick = toggleSidebar;
   el("window-commands").onclick = openCommandMenu;
+  el("rail-worktrees").onclick = openCodeReview;
   el("rail-home").onclick = () => { closeCustomize(); void newChatFromSidebar(); };
   for (const [control, [id]] of Object.entries(RAIL_PANELS)) {
     el(control).setAttribute("aria-controls", id);
@@ -14223,11 +14286,6 @@ function init() {
   };
 
   el("model-menu").addEventListener("keydown", (event) => {
-    if (event.key === "Tab") {
-      closeModelMenu();
-      event.stopPropagation();
-      return;
-    }
     if (!modelPickerShown() || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     event.preventDefault();
     const rows = [...el("model-list").children].filter((row) => row.tagName === "BUTTON");
@@ -14884,8 +14942,7 @@ function init() {
     }
     if (event.key === "Tab" && event.shiftKey) {
       if (event.target?.closest?.(".changes-pane, .details-pane")) return;
-      // Shift+Tab belongs to the model menu while it is up, which Tab closes,
-      // rather than cycling the levels under a reader who is choosing one.
+      // Shift+Tab navigates the open menu instead of cycling effort.
       if (modelMenuOpen()) return;
       event.preventDefault();
       cycleReasoning();
@@ -16255,6 +16312,7 @@ async function selectSessionFromTree(session) {
 }
 
 function clearSelectedProject() {
+  saveComposerDraft();
   // The folder is going away from the window, so a turn running in it keeps its
   // thread like any other conversation the reader leaves: it goes on writing
   // into its own record, and the strip is the way back.

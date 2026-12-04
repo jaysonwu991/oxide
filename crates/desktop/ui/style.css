@@ -4725,3 +4725,10 @@ body:not(.chat-open) .topbar-content { padding-left: 18px; }
 @media (prefers-reduced-motion: reduce) {
   .suggestions button { transition: none; }
 }
+
+.send:disabled {
+  opacity: 1;
+  border-radius: 50%;
+  background: var(--panel-3);
+  color: var(--dim);
+}

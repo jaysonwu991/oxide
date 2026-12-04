@@ -73,7 +73,7 @@ check(
 );
 check(
   "kept the app's topbar draggable",
-  /<header class="topbar" data-tauri-drag-region>/.test(html) &&
+  /<header class="topbar" data-tauri-drag-region="deep">/.test(html) &&
     /\.topbar \{[^}]*-webkit-app-region:\s*drag/.test(sheet),
 );
 const editorBoot = read(`${root}crates/desktop/ui/editor-boot.js`);
