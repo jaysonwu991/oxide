@@ -1439,14 +1439,14 @@ const firstProjectRow = elementFor("projects-tree").children[0].children[0];
 const projectChats = elementFor("projects-tree").children[0].children[1];
 const beforeFoldProject = app.state.project;
 check(
-  "made the project row itself the disclosure, without a dropdown glyph",
-  firstProjectRow.querySelector(".project-collapse") === null &&
+  "gave project switching and disclosure separate controls",
+  firstProjectRow.querySelector(".project-collapse")?.getAttribute("aria-controls") === projectChats.id &&
     firstProjectRow.getAttribute("role") === "treeitem" &&
     firstProjectRow.getAttribute("tabindex") === "0" &&
     firstProjectRow.getAttribute("aria-controls") === projectChats.id,
   firstProjectRow.outline(),
 );
-firstProjectRow.onclick(press());
+firstProjectRow.querySelector(".project-collapse").onclick(press());
 check("folded project chats without selecting another project",
   projectChats.hidden && firstProjectRow.getAttribute("aria-expanded") === "false" && app.state.project === beforeFoldProject);
 await app.renderProjectsTree();
@@ -1455,15 +1455,15 @@ check("kept the project folded when sessions repaint",
   elementFor("projects-tree").children[0].children[1].hidden && restoredProject.getAttribute("aria-expanded") === "false");
 let disclosurePrevented = false;
 restoredProject.onkeydown({
-  key: " ",
+  key: "ArrowRight",
   target: restoredProject,
   preventDefault() { disclosurePrevented = true; },
 });
 check("expanded the same project again",
   disclosurePrevented && !elementFor("projects-tree").children[0].children[1].hidden && restoredProject.getAttribute("aria-expanded") === "true");
 check(
-  "drew a project's folder as the app's own glyph",
-  String(firstProjectRow.querySelector(".icon").innerHTML) === app.ICONS.folder,
+  "drew project disclosure with the app's own glyph",
+  String(firstProjectRow.querySelector(".icon").innerHTML) === app.ICONS.caret,
   firstProjectRow.outline(),
 );
 // Both of the row's Codex-style controls are drawings too: project options and
@@ -8397,6 +8397,16 @@ threads = [{ id: "pin-me", cwd: removeTarget.path, name: "Pinned work", modified
 app.state.projects = projectRows.map((row) => ({ ...row }));
 app.state.sessions = threads.map((row) => ({ ...row }));
 await app.renderProjectsTree();
+const switchRow = elementFor("projects-tree").children[1].children[0];
+await switchRow.onclick();
+check("switched projects by clicking its name without folding chats",
+  app.state.project === projectRows[1].path &&
+  !elementFor("projects-tree").children[1].children[1].hidden);
+let contextPrevented = false;
+elementFor("projects-tree").children[0].children[0].oncontextmenu({ preventDefault() { contextPrevented = true; } });
+check("opened project actions with a right click", contextPrevented && document.body.querySelector(".project-actions-card") !== null);
+// Dismiss through the same trigger before exercising the normal click path.
+elementFor("projects-tree").children[0].children[0].querySelector(".row-more").click();
 let actionGroup = elementFor("projects-tree").children[0];
 let actionProject = actionGroup.children[0];
 let optionsTrigger = actionProject.querySelector(".row-more");
@@ -8558,13 +8568,20 @@ check(
 threadRow.fire("mouseleave", { relatedTarget: null });
 check("snapped the thread title back after the pointer left", !threadName.classList.contains("marquee"), threadName.className);
 calls.length = 0;
-threadRow.querySelector(".row-thread-more").click();
+threadRow.oncontextmenu({ preventDefault() {} });
 const threadActions = document.body.querySelector(".thread-actions-card");
 check(
   "opened the thread's Pin and Archive operations from one menu",
   threadActions?.querySelector(".thread-action-pin")?.outline().includes("Pin thread") &&
     threadActions?.querySelector(".thread-action-archive")?.outline().includes("Archive thread"),
   threadActions?.outline() || "no thread menu",
+);
+threadRow.fire("mouseenter", {});
+threadRow.fire("focusin", {});
+await nextTick();
+check(
+  "kept pin and archive reachable when the thread is hovered or focused",
+  document.body.querySelector(".thread-actions-card") === threadActions,
 );
 threadActions.querySelector(".thread-action-pin").click();
 await nextTick();

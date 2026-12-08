@@ -22,6 +22,7 @@ use std::sync::Mutex;
 
 pub const DEFAULT_RESERVE_TOKENS: u64 = 16_384;
 pub const DEFAULT_KEEP_RECENT_TOKENS: u64 = 20_000;
+pub const DEFAULT_MAX_HISTORY_TOKENS: u64 = 96_000;
 
 /// Tool output longer than this is truncated when serializing a conversation
 /// for the summarizer, keeping the summarization request bounded.
@@ -37,6 +38,9 @@ pub struct CompactionConfig {
     pub reserve_tokens: u64,
     /// Recent tokens kept verbatim when compacting.
     pub keep_recent_tokens: u64,
+    /// Compact long histories even when the provider offers a much larger window.
+    /// Zero keeps only the provider-window threshold.
+    pub max_history_tokens: u64,
     /// Per-model overrides keyed by `provider/model`.
     pub model_overrides: BTreeMap<String, ModelCompaction>,
 }
@@ -47,6 +51,7 @@ impl Default for CompactionConfig {
             enabled: true,
             reserve_tokens: DEFAULT_RESERVE_TOKENS,
             keep_recent_tokens: DEFAULT_KEEP_RECENT_TOKENS,
+            max_history_tokens: DEFAULT_MAX_HISTORY_TOKENS,
             model_overrides: BTreeMap::new(),
         }
     }
@@ -55,6 +60,8 @@ impl Default for CompactionConfig {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ModelCompaction {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_history_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reserve_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -67,9 +74,19 @@ pub struct Budget {
     pub enabled: bool,
     pub reserve_tokens: u64,
     pub keep_recent_tokens: u64,
+    pub max_history_tokens: u64,
 }
 
 impl Budget {
+    pub(crate) fn needs_history_compaction(self, history_tokens: u64) -> bool {
+        self.enabled
+            && self.max_history_tokens > 0
+            && history_tokens
+                > self
+                    .max_history_tokens
+                    .max(self.keep_recent_tokens.saturating_mul(2))
+    }
+
     /// Under request pressure, a fixed prompt or tool catalog can fill the
     /// window before history reaches keepRecentTokens. Still leave room to
     /// summarize older work, without sacrificing the latest user turn.
@@ -106,6 +123,9 @@ impl CompactionConfig {
         let overrides = self.model_overrides.get(&format!("{provider}/{model}"));
         Budget {
             enabled: self.enabled,
+            max_history_tokens: overrides
+                .and_then(|entry| entry.max_history_tokens)
+                .unwrap_or(self.max_history_tokens),
             reserve_tokens: overrides
                 .and_then(|entry| entry.reserve_tokens)
                 .unwrap_or(self.reserve_tokens),
@@ -253,7 +273,18 @@ fn estimate_message_tokens_usize(message: &Message) -> usize {
                 .sum::<usize>()
         })
         .unwrap_or(0);
-    (content_len(message) + calls) / 4 + 4 + estimate_media_tokens(message)
+    let thinking = message
+        .thinking
+        .as_ref()
+        .map(|blocks| {
+            blocks
+                .iter()
+                .map(Value::to_string)
+                .map(|text| text.len())
+                .sum::<usize>()
+        })
+        .unwrap_or(0);
+    (content_len(message) + calls + thinking) / 4 + 4 + estimate_media_tokens(message)
 }
 
 /// Whether the context has crossed the auto-compaction threshold.
@@ -915,6 +946,9 @@ fn merge(base: &mut Value, overlay: &Value) {
 }
 
 fn apply_env(config: &mut CompactionConfig) {
+    if let Some(value) = env_u64("OXIDE_COMPACTION_MAX_HISTORY_TOKENS") {
+        config.max_history_tokens = value;
+    }
     if let Some(value) = env_u64("OXIDE_COMPACTION_RESERVE_TOKENS") {
         config.reserve_tokens = value;
     }
@@ -959,6 +993,7 @@ mod tests {
             enabled: true,
             reserve_tokens: 100,
             keep_recent_tokens: 8,
+            max_history_tokens: 0,
         }
     }
 
@@ -1052,6 +1087,7 @@ mod tests {
             enabled: true,
             reserve_tokens: 100,
             keep_recent_tokens: 20,
+            max_history_tokens: 0,
         };
         assert!(!needs_compaction(900, 1000, budget));
         assert!(needs_compaction(901, 1000, budget));
@@ -1063,6 +1099,54 @@ mod tests {
                 ..budget
             }
         ));
+    }
+
+    #[test]
+    fn history_limit_compacts_long_runs_without_reducing_the_provider_window() {
+        let mut config = CompactionConfig::default();
+        let budget = config.resolve("portkey", "large-window-model");
+        assert!(!needs_compaction(235_000, 1_000_000, budget));
+        assert!(budget.needs_history_compaction(170_000));
+        assert!(!budget.needs_history_compaction(DEFAULT_MAX_HISTORY_TOKENS));
+        assert!(!budget.needs_history_compaction(DEFAULT_KEEP_RECENT_TOKENS));
+
+        config.model_overrides.insert(
+            "portkey/large-window-model".into(),
+            ModelCompaction {
+                max_history_tokens: Some(0),
+                ..Default::default()
+            },
+        );
+        let unlimited = config.resolve("portkey", "large-window-model");
+        assert!(!unlimited.needs_history_compaction(900_000));
+        assert!(needs_compaction(990_000, 1_000_000, unlimited));
+        config.enabled = false;
+        assert!(!config
+            .resolve("portkey", "other")
+            .needs_history_compaction(900_000));
+    }
+
+    #[test]
+    fn history_limit_leaves_room_for_the_configured_recent_tail() {
+        let config = CompactionConfig {
+            max_history_tokens: 1,
+            ..Default::default()
+        };
+        let budget = config.resolve("p", "m");
+        assert!(!budget.needs_history_compaction(DEFAULT_KEEP_RECENT_TOKENS * 2));
+        assert!(budget.needs_history_compaction(DEFAULT_KEEP_RECENT_TOKENS * 2 + 1));
+    }
+
+    #[test]
+    fn token_estimate_includes_reasoning_and_opaque_signatures() {
+        let mut message = Message::assistant("decision", vec![]);
+        let plain = estimate_tokens(std::slice::from_ref(&message));
+        message.thinking = Some(vec![serde_json::json!({
+            "type": "thinking", "thinking": "r".repeat(4000), "signature": "s".repeat(4000)
+        })]);
+        let original = message.thinking.clone();
+        assert!(estimate_tokens(std::slice::from_ref(&message)) >= plain + 2000);
+        assert_eq!(message.thinking, original);
     }
 
     #[test]
@@ -1147,6 +1231,7 @@ mod tests {
                 enabled: true,
                 reserve_tokens: 10,
                 keep_recent_tokens: 1,
+                max_history_tokens: 0,
             },
             5,
         )
@@ -1181,6 +1266,7 @@ mod tests {
                 enabled: true,
                 reserve_tokens: 10,
                 keep_recent_tokens: 1,
+                max_history_tokens: 0,
             },
             50,
         )
@@ -1279,6 +1365,7 @@ mod tests {
                 enabled: true,
                 reserve_tokens: 10,
                 keep_recent_tokens: 1,
+                max_history_tokens: 0,
             },
             100,
         )
@@ -1303,6 +1390,7 @@ mod tests {
                 enabled: true,
                 reserve_tokens: 10,
                 keep_recent_tokens: 20,
+                max_history_tokens: 0,
             },
             100,
         )
@@ -1319,6 +1407,7 @@ mod tests {
             ModelCompaction {
                 reserve_tokens: Some(400_000),
                 keep_recent_tokens: None,
+                max_history_tokens: None,
             },
         );
         let budget = config.resolve("openai", "gpt-4o");

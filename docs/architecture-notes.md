@@ -24,6 +24,17 @@ front-end paints `Search` rather than a failed `Command`. Shell pipelines,
 mutations, expansions and other behavior the tool cannot preserve still run as
 the shell wrote them or receive the explicit refusal.
 
+On Unix, `bash` recognises a `pnpm outdated` exit 1 as a dependency status only
+when its output contains an update table, stderr is empty and recorded pipeline
+statuses show that its filters succeeded. Registry errors remain failures. Edit
+argument validation reports every malformed replacement in a batch together;
+none of the valid replacements are written until the whole batch is valid.
+
+Context estimates include retained reasoning and signatures. Automatic
+compaction also caps estimated history at `compaction.maxHistoryTokens`
+(96,000 by default, zero disables this threshold), independently of the model's
+advertised window. The recent tail and original session log remain preserved.
+
 Stored assistant messages retain their provider reasoning blocks because some
 protocols require them on later requests. They are never presented as transcript
 content: providers differ on whether a stream is a public summary or raw

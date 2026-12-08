@@ -1002,6 +1002,7 @@ async fn run_loop(
             };
             if overflow_error.is_some()
                 || crate::compact::needs_compaction(current, context_window, compaction_budget)
+                || compaction_budget.needs_history_compaction(history_tokens)
             {
                 if let Some(log) = &runtime.session {
                     match runtime
@@ -6435,54 +6436,64 @@ mod tests {
     /// carries, or a conversation outgrows the window without compacting.
     #[tokio::test]
     async fn a_gateway_without_usage_still_compacts_before_the_window_fills() {
-        let (addr, server) = sse_server(vec![
-            answer_body("Earlier work is complete."),
-            answer_body("Answer"),
-        ])
-        .await;
-        let dir = std::env::temp_dir().join(format!("oxide_no_usage_{}", std::process::id()));
-        std::fs::remove_dir_all(&dir).ok();
-        let log = Arc::new(SessionLog::create_in(&dir, &dir).unwrap());
-        log.set_name("Existing thread").unwrap();
-        let history = vec![
-            Message::user(format!("OLD_HISTORY {}", "old ".repeat(400))),
-            Message::assistant("Earlier answer", vec![]),
-            Message::user("LATEST_USER_REQUEST"),
-        ];
-        for message in &history {
-            log.append(message).unwrap();
+        for history_cap in [false, true] {
+            let (addr, server) = sse_server(vec![
+                answer_body("Earlier work is complete."),
+                answer_body("Answer"),
+            ])
+            .await;
+            let dir = std::env::temp_dir().join(format!(
+                "oxide_no_usage_{}_{history_cap}",
+                std::process::id()
+            ));
+            std::fs::remove_dir_all(&dir).ok();
+            let log = Arc::new(SessionLog::create_in(&dir, &dir).unwrap());
+            log.set_name("Existing thread").unwrap();
+            let history = vec![
+                Message::user(format!("OLD_HISTORY {}", "old ".repeat(400))),
+                Message::assistant("Earlier answer", vec![]),
+                Message::user("LATEST_USER_REQUEST"),
+            ];
+            for message in &history {
+                log.append(message).unwrap();
+            }
+            let mut runtime = test_runtime().await;
+            runtime.session = Some(Arc::clone(&log));
+            let mut config = Config {
+                provider: "deepseek".into(),
+                model: "deepseek-flash".into(),
+                base_url: format!("http://{addr}"),
+                api_key: "sk-test".into(),
+                max_tokens: 100,
+                compaction: crate::compact::CompactionConfig {
+                    reserve_tokens: 100,
+                    keep_recent_tokens: 1,
+                    ..Default::default()
+                },
+                ..Config::default()
+            };
+            let (request, tools) = warmer_inputs(&config, &runtime, &dir, &[]);
+            let overhead = request_overhead_tokens(&request, &tools);
+            let history_tokens = crate::compact::estimate_tokens(&history) as u64;
+            if history_cap {
+                config.context_window = 1_000_000;
+                config.compaction.max_history_tokens = history_tokens - 1;
+            } else {
+                config.context_window = history_tokens + overhead / 2 + 100;
+            }
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            run(config, dir.clone(), history, tx, runtime).await;
+            let requests = server.await.unwrap();
+            assert_eq!(requests.len(), 2, "one summary and one answer");
+            assert!(!requests[1].contains("OLD_HISTORY"));
+            assert!(requests[1].contains("LATEST_USER_REQUEST"));
+            let mut compacted = false;
+            while let Ok(event) = rx.try_recv() {
+                compacted |= matches!(event, AgentEvent::Compaction { .. });
+            }
+            assert!(compacted);
+            std::fs::remove_dir_all(dir).ok();
         }
-        let mut runtime = test_runtime().await;
-        runtime.session = Some(Arc::clone(&log));
-        let mut config = Config {
-            provider: "deepseek".into(),
-            model: "deepseek-flash".into(),
-            base_url: format!("http://{addr}"),
-            api_key: "sk-test".into(),
-            max_tokens: 100,
-            compaction: crate::compact::CompactionConfig {
-                reserve_tokens: 100,
-                keep_recent_tokens: 1,
-                ..Default::default()
-            },
-            ..Config::default()
-        };
-        let (request, tools) = warmer_inputs(&config, &runtime, &dir, &[]);
-        let overhead = request_overhead_tokens(&request, &tools);
-        let history_tokens = crate::compact::estimate_tokens(&history) as u64;
-        config.context_window = history_tokens + overhead / 2 + 100;
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        run(config, dir.clone(), history, tx, runtime).await;
-        let requests = server.await.unwrap();
-        assert_eq!(requests.len(), 2, "one summary and one answer");
-        assert!(!requests[1].contains("OLD_HISTORY"));
-        assert!(requests[1].contains("LATEST_USER_REQUEST"));
-        let mut compacted = false;
-        while let Ok(event) = rx.try_recv() {
-            compacted |= matches!(event, AgentEvent::Compaction { .. });
-        }
-        assert!(compacted);
-        std::fs::remove_dir_all(dir).ok();
     }
 
     #[tokio::test]
