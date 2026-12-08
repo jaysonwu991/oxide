@@ -432,35 +432,52 @@ pub(crate) fn prune_tool_history(
         if seen > recent {
             break;
         }
-        let Some(MessageContent::Text(text)) = &mut message.content else {
-            continue;
-        };
-        if text.len() <= config.max_result_bytes || text.starts_with("[tool output compacted;") {
-            continue;
-        }
-        let Some(path) = save(text) else {
-            continue;
-        };
-        let half = config.max_result_bytes / 2;
-        let mut head = half.min(text.len());
-        while !text.is_char_boundary(head) {
-            head -= 1;
-        }
-        let mut tail = text.len().saturating_sub(half);
-        while !text.is_char_boundary(tail) {
-            tail += 1;
-        }
-        let status = if text.starts_with("error:") || failed_shell(text) {
-            " original tool failed;"
-        } else {
-            ""
-        };
-        let shortened = format!("[tool output compacted;{status} full: {}. Read this file for omitted evidence.]\n{}\n… omitted stale output …\n{}", path.display(), &text[..head], &text[tail..]);
-        if shortened.len() < text.len() {
-            *text = shortened;
+        match &mut message.content {
+            Some(MessageContent::Text(text)) => {
+                shorten_tool_text(text, config.max_result_bytes, &mut save);
+            }
+            Some(MessageContent::Parts(parts)) => {
+                for part in parts {
+                    if let ContentPart::Text { text } = part {
+                        shorten_tool_text(text, config.max_result_bytes, &mut save);
+                    }
+                }
+            }
+            None => {}
         }
     }
     before.saturating_sub(crate::compact::estimate_tokens(&messages[..measured_at]))
+}
+
+fn shorten_tool_text(
+    text: &mut String,
+    max_bytes: usize,
+    save: &mut impl FnMut(&str) -> Option<PathBuf>,
+) {
+    if text.len() <= max_bytes || text.starts_with("[tool output compacted;") {
+        return;
+    }
+    let Some(path) = save(text) else {
+        return;
+    };
+    let half = max_bytes / 2;
+    let mut head = half.min(text.len());
+    while !text.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = text.len().saturating_sub(half);
+    while !text.is_char_boundary(tail) {
+        tail += 1;
+    }
+    let status = if text.starts_with("error:") || failed_shell(text) {
+        " original tool failed;"
+    } else {
+        ""
+    };
+    let shortened = format!("[tool output compacted;{status} full: {}. Read this file for omitted evidence.]\n{}\n… omitted stale output …\n{}", path.display(), &text[..head], &text[tail..]);
+    if shortened.len() < text.len() {
+        *text = shortened;
+    }
 }
 
 fn failed_shell(text: &str) -> bool {
@@ -795,6 +812,66 @@ mod tests {
             0
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pruning_mixed_results_shortens_text_without_changing_media() {
+        let media = vec![
+            ContentPart::ImageUrl {
+                image_url: ImageUrl {
+                    url: "data:image/png;base64,abc".into(),
+                    detail: None,
+                },
+            },
+            ContentPart::File {
+                file: crate::llm::FileData {
+                    filename: Some("report.pdf".into()),
+                    file_data: "data:application/pdf;base64,abc".into(),
+                },
+            },
+        ];
+        let failure = format!("error: {}\n[exit: 1]", "诊断".repeat(3000));
+        let mut messages = vec![
+            Message::tool_parts("mixed", &failure, media.clone()),
+            Message::tool("recent", "keep"),
+        ];
+        let config = ToolHistory {
+            prune_above_tokens: 1,
+            keep_recent: 1,
+            ..Default::default()
+        };
+        let original = messages[0].content.clone();
+        assert_eq!(
+            prune_tool_history(&mut messages, usize::MAX, &config, 0, |_| None),
+            0
+        );
+        assert_eq!(messages[0].content, original);
+        let mut saved = Vec::new();
+        assert!(
+            prune_tool_history(&mut messages, usize::MAX, &config, 0, |text| {
+                saved.push(text.to_string());
+                Some("/tmp/mixed-evidence.txt".into())
+            }) > 0
+        );
+        assert_eq!(saved, vec![failure]);
+        let Some(MessageContent::Parts(parts)) = &messages[0].content else {
+            panic!("media result changed type");
+        };
+        let ContentPart::Text { text } = &parts[0] else {
+            panic!("missing text evidence");
+        };
+        assert!(text.contains("original tool failed;"));
+        assert!(text.ends_with("[exit: 1]"));
+        assert!(text.len() < config.max_result_bytes + 300);
+        assert_eq!(&parts[1..], media.as_slice());
+        assert_eq!(messages[0].tool_call_id.as_deref(), Some("mixed"));
+        assert_eq!(messages[1].display().as_deref(), Some("keep"));
+        assert_eq!(
+            prune_tool_history(&mut messages, usize::MAX, &config, 0, |_| panic!(
+                "already pruned"
+            )),
+            0
+        );
     }
 
     #[test]

@@ -191,6 +191,19 @@ fn module_failure_hint(output: &str, cwd: &Path) -> &'static str {
 
 static TRUNCATION_ID: AtomicU64 = AtomicU64::new(0);
 
+pub fn activity_action(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "read" => "ui.toolAction.read",
+        "bash" => "ui.toolAction.ran",
+        "write" | "edit" => "ui.toolAction.edited",
+        "find" | "grep" => "ui.toolAction.searched",
+        "ls" => "ui.toolAction.listed",
+        "web_search" => "ui.toolAction.searchedWeb",
+        "web_fetch" | "webfetch" => "ui.toolAction.fetched",
+        _ => return None,
+    })
+}
+
 /// A compact, human-readable subject for a built-in search call. Search cards
 /// must lead with the pattern: leading with the project path makes several
 /// different searches look identical in every front-end.

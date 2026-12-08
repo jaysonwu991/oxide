@@ -1305,6 +1305,13 @@ pub const CATALOG: &[(&str, &str, &str)] = &[
     ("tui.thoughtFor", "Thought for {duration}", "思考了 {duration}"),
     ("ui.toolCalls", "{count} tool calls", "{count} 次工具调用"),
     ("ui.toolActivity", "Tool activity", "工具活动"),
+    ("ui.toolAction.read", "Read", "读取"),
+    ("ui.toolAction.ran", "Ran", "执行"),
+    ("ui.toolAction.edited", "Edited", "修改"),
+    ("ui.toolAction.searched", "Searched", "搜索"),
+    ("ui.toolAction.listed", "Listed", "列出"),
+    ("ui.toolAction.searchedWeb", "Searched web", "搜索网页"),
+    ("ui.toolAction.fetched", "Fetched", "获取"),
     ("ui.failed", "Failed", "失败"),
     ("ui.failedToolCalls", "{count} failed", "{count} 次失败"),
     (

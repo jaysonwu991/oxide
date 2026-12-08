@@ -2895,19 +2895,20 @@ mod tests {
             .nth(1)
             .and_then(|rest| rest.split("# ").next())
             .expect("the progress contract is composed");
+        assert!(progress.contains("grounded in the request"), "{progress}");
         assert!(
-            progress.contains("what that thinking concluded"),
+            progress.contains("findings, evidence and the next action"),
             "{progress}"
         );
-        assert!(progress.contains("about five tool calls"), "{progress}");
-        assert!(progress.contains("silent tool calls"), "{progress}");
+        assert!(progress.contains("not an update"), "{progress}");
+        assert!(progress.contains("Do not add filler"), "{progress}");
+        assert!(progress.contains("user's language"), "{progress}");
+        assert!(progress.contains("separate, concise answer"), "{progress}");
+        assert!(progress.contains("Never infer recovery"), "{progress}");
         assert!(
-            progress.contains("never open with a generic line"),
-            "{progress}"
+            progress.len() < 1000,
+            "progress guidance should not duplicate the tool cards"
         );
-        assert!(progress.contains("separate final summary"), "{progress}");
-        assert!(progress.contains("does not count"), "{progress}");
-        assert!(progress.contains("not a premature answer"), "{progress}");
         for model in ["claude-sonnet-5-5", "claude-opus-5-5"] {
             let prompt = Config {
                 model: model.into(),
@@ -2915,7 +2916,7 @@ mod tests {
             }
             .compose_system_prompt();
             assert!(
-                prompt.contains("start each new batch of tool calls"),
+                prompt.contains("report meaningful findings, evidence and the next action"),
                 "{model}"
             );
             assert!(!prompt.contains("Be concise while you work"), "{model}");
@@ -4246,6 +4247,7 @@ mod tests {
 
     #[test]
     fn set_auto_approve_rewrites_only_that_key() {
+        let _env = crate::env_lock::hold();
         let dir = temp_dir("set-auto-approve");
         let path = dir.join("config.json");
         std::fs::write(&path, r#"{"provider":"zai","model":"glm-5"}"#).unwrap();

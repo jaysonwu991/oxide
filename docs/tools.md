@@ -16,10 +16,14 @@ or hide them from the model entirely — see
 
 A remote MCP request rejected with HTTP 404 while carrying a session ID clears
 that ID, initializes a new session, and retries the request once. A second
-rejection is reported. A transient status (408, 429, 5xx) is replayed twice, or
-once for `tools/call`, whose side effects may already have happened; a timeout
-is not replayed, because it cannot say whether the server acted. A server's
-`timeout` (seconds, default 60) bounds one request.
+rejection is reported. A transient status (408, 429, 5xx) is replayed twice for
+other requests, but never for `tools/call`, whose side effects may already have
+happened. Tool calls are also not replayed on connection errors or timeouts.
+Failures retain the underlying diagnostic and advise inspecting target state
+before a manual retry;
+a JSON-RPC request ID is not an idempotency guarantee. Timeouts are not replayed
+for other methods either, because they cannot say whether the server acted.
+A server's `timeout` (seconds, default 60) bounds one request.
 
 | Tool | Parameters |
 | --- | --- |

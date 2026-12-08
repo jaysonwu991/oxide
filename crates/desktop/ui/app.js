@@ -520,6 +520,7 @@ function threadRecord(key) {
       pendingSends: [],
       tools: [],
       currentAssistant: null,
+      assistantPhase: "commentary",
       currentThinking: null,
       currentActivity: null,
       runError: "",
@@ -631,6 +632,7 @@ for (const key of [
   "pendingSends",
   "tools",
   "currentAssistant",
+  "assistantPhase",
   "currentThinking",
   "currentActivity",
   "runError",
@@ -1288,9 +1290,22 @@ function tabThread(tab) {
     : tab.draftKey ? threads.get(tab.draftKey) || null : null;
 }
 
+let chatTabsPaintKey = "";
+let paintedActiveTab = null;
 function paintChatTabs() {
   const list = el("chat-tabs");
   if (!list) return;
+  const key = JSON.stringify([state.language, activeTabId,
+    chatTabs.map((tab) => [tab.id, tab.title, Boolean(tabThread(tab)?.busy)])]);
+  if (key === chatTabsPaintKey && list.children.length === chatTabs.length) {
+    paintActivityDot();
+    return;
+  }
+  chatTabsPaintKey = key;
+  const revealActive = paintedActiveTab !== activeTabId;
+  paintedActiveTab = activeTabId;
+  const focus = list.contains(document.activeElement) ? document.activeElement?.id : null;
+  const scrollLeft = list.scrollLeft;
   list.replaceChildren();
   list.hidden = chatTabs.length < 2;
   for (const tab of chatTabs) {
@@ -1328,6 +1343,7 @@ function paintChatTabs() {
     };
     const close = document.createElement("button");
     close.className = "chat-tab-close";
+    close.id = `chat-tab-close-${tab.id}`;
     close.innerHTML = ICONS.close;
     close.title = t("ui.close", "Close {value0}", { value0: tabLabel });
     close.setAttribute("aria-label", close.title);
@@ -1346,7 +1362,9 @@ function paintChatTabs() {
     list.appendChild(row);
   }
   el("transcript").setAttribute("aria-labelledby", list.hidden ? "thread-title" : `chat-tab-${activeTabId}`);
-  if (!list.hidden) el(`chat-tab-${activeTabId}`)?.parentNode?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  list.scrollLeft = scrollLeft;
+  if (focus) [...list.querySelectorAll("button")].find((button) => button.id === focus)?.focus({ preventScroll: true });
+  if (!list.hidden && revealActive) el(`chat-tab-${activeTabId}`)?.parentNode?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   paintActivityDot();
 }
 
@@ -2644,8 +2662,7 @@ function closeProjectDirectory() {
   closeSidebarCards();
   el("projects-page").hidden = true;
   document.body.classList.remove("projects-open");
-  el("rail-projects").removeAttribute("aria-current");
-  el("rail-home").setAttribute("aria-current", "page");
+  paintNavigation();
 }
 
 function openProjectDirectory() {
@@ -2654,8 +2671,7 @@ function openProjectDirectory() {
   closeSidebarCards();
   document.body.classList.add("projects-open");
   el("projects-page").hidden = false;
-  el("rail-home").removeAttribute("aria-current");
-  el("rail-projects").setAttribute("aria-current", "page");
+  paintNavigation();
   el("projects-filter").value = "";
   renderProjectDirectory();
   el("projects-page-title").focus();
@@ -2845,24 +2861,29 @@ function applyContextInfo(info) {
   state.contextWindow = correctionWindow() ?? state.catalogWindow;
 }
 
+let projectInfoRead = 0;
 async function loadInfo() {
   if (!state.project) return;
+  const read = ++projectInfoRead;
+  const choice = reasoningChoiceRevision;
   const project = state.project;
   try {
     const info = await invoke("project_info", { project });
     // The selection can change while the request is in flight; a late reply
     // must not replace the new project's trust state or open its dialog.
-    if (project !== state.project) return;
+    if (read !== projectInfoRead || project !== state.project) return;
     // The project or model moved on, so a levels read still in flight is stale.
     reasoningEpoch += 1;
     const identity = `${project}\n${info.provider}\n${info.model}`;
     const changedModel = state.reasoningIdentity && identity !== state.reasoningIdentity;
     state.reasoningIdentity = identity;
-    state.supportsReasoning = info.supportsReasoning !== false &&
-      Array.isArray(info.reasoningLevels) && info.reasoningLevels.length > 0;
-    state.reasoning = info.reasoning || "auto";
-    state.reasoningPicked = Boolean(changedModel);
-    state.reasoningLevels = state.supportsReasoning ? ["auto", ...info.reasoningLevels] : null;
+    if (choice === reasoningChoiceRevision || changedModel) {
+      state.supportsReasoning = info.supportsReasoning !== false &&
+        Array.isArray(info.reasoningLevels) && info.reasoningLevels.length > 0;
+      state.reasoning = info.reasoning || "auto";
+      state.reasoningPicked = Boolean(changedModel);
+      state.reasoningLevels = state.supportsReasoning ? ["auto", ...info.reasoningLevels] : null;
+    }
     applyContextInfo(info);
     // A plan rather than a metered key: the spend is what the plan would have
     // billed, and the usage line says so.
@@ -2882,7 +2903,7 @@ async function loadInfo() {
     paintUsage();
     if (state.trust && state.trust.awaiting) showTrust(state.trust);
   } catch (error) {
-    if (project !== state.project) return;
+    if (read !== projectInfoRead || project !== state.project) return;
     el("project-meta").textContent = String(error);
     el("project-meta").hidden = false;
   }
@@ -2894,12 +2915,17 @@ async function loadInfo() {
 /// stays picked, since a background lookup is no reason to hand them the level
 /// the folder remembers. The model's own levels are left to the reasoning chip,
 /// which reads them for the model in use.
+let contextWindowRead = 0;
 async function refreshContextWindow() {
   if (!state.project) return;
+  const read = ++contextWindowRead;
   const project = state.project;
+  const provider = state.currentProvider;
+  const model = state.currentModel;
   try {
     const info = await invoke("project_info", { project });
-    if (project !== state.project || !info) return;
+    if (read !== contextWindowRead || project !== state.project || !info ||
+        provider !== state.currentProvider || model !== state.currentModel) return;
     applyContextInfo(info);
     renderProjectMeta(info);
     paintUsage();
@@ -2930,10 +2956,16 @@ function renderProjectMeta(info) {
 async function openAgents() {
   if (!state.project) { setStatus(t("composer.selectProject", "Select a project first.")); askForProject(); return; }
   const project = state.project;
+  closeOverlays("agents-modal");
+  el("agents-modal").hidden = false;
+  el("agents-title").tabIndex = -1;
+  el("agents-title").focus();
+  const current = overlayReadGuard("agents-modal");
+  const list = el("agents-list");
+  list.textContent = t("ui.loading", "Loading…");
   try {
     const info = await invoke("project_info", { project });
-    if (state.project !== project) return;
-    const list = el("agents-list");
+    if (!current()) return;
     list.replaceChildren();
     for (const agent of [{ name: "", description: t("ui.defaultAgent", "Default agent") }, ...(info.agents || [])]) {
       const row = document.createElement("button");
@@ -2949,10 +2981,12 @@ async function openAgents() {
       };
       list.appendChild(row);
     }
-    closeOverlays("agents-modal");
-    el("agents-modal").hidden = false;
     list.querySelector("button")?.focus();
-  } catch (error) { setStatus(String(error), "error"); }
+  } catch (error) {
+    if (!current()) return;
+    list.textContent = String(error);
+    setStatus(String(error), "error");
+  }
 }
 
 function updateTrustButton() {
@@ -3478,15 +3512,20 @@ async function handoffSession() {
 /// listing's own render to paint — a failure painted from the await lands under
 /// a press like any other repaint, the same way `loadMcps` does — and returns
 /// the same reason.
+let sessionsLoad = 0;
 async function loadSessions() {
+  const read = ++sessionsLoad;
   try {
-    state.sessions = await invoke("all_sessions");
+    const sessions = await invoke("all_sessions");
+    if (read !== sessionsLoad) return "";
+    state.sessions = sessions;
     state.sessionsError = "";
     renderProjectsTree();
     refreshThreadTitle();
     repaintWelcome();
     return "";
   } catch (error) {
+    if (read !== sessionsLoad) return "";
     showToast(t("ui.failedToLoadThreads", "Failed to load threads: {value0}", { value0: error }), "error");
     state.sessionsError = String(error);
     // The home state is painted before either listing answers, so a store that
@@ -3763,6 +3802,7 @@ function clearPaint() {
     if (tool.timer) clearInterval(tool.timer);
   }
   state.currentAssistant = null;
+  state.assistantPhase = "commentary";
   state.tools = [];
   state.currentThinking = null;
   state.currentActivity = null;
@@ -5077,13 +5117,25 @@ async function send(opposite = false) {
   // them to the model, while everything else stays a prompt for the agent to
   // resolve.
   if (prompt.startsWith("/") && attachments.length === 0) {
+    const owner = visibleThread();
+    const tab = activeChatTab();
+    const draftKey = composerKey();
+    const draft = textarea.value;
     closePalette();
     if (await runSlashCommand(prompt)) {
-      textarea.value = "";
-      textarea.style.height = "auto";
-      updateSendState();
+      if (visibleThread() === owner && textarea.value === draft && !state.attachments.length) {
+        textarea.value = "";
+        textarea.style.height = "auto";
+        composerDrafts.delete(draftKey);
+        updateSendState();
+      } else {
+        const saved = composerDrafts.get(draftKey);
+        if (saved?.text === draft && !saved.attachments?.length) composerDrafts.delete(draftKey);
+        if (tab?.snapshot?.draft === draft && !tab.snapshot.attachments?.length) tab.snapshot.draft = "";
+      }
       return;
     }
+    if (visibleThread() !== owner || textarea.value !== draft || state.attachments.length) return;
   }
 
   // The composer belongs to a project: a message with nowhere to run is answered
@@ -5207,6 +5259,7 @@ async function startPrompt(prompt, attachments, showBubble = true, thread = null
     record.busy = true;
     record.tools = [];
     record.currentAssistant = null;
+    record.assistantPhase = "commentary";
     record.currentThinking = null;
     record.currentActivity = null;
     startRunClock(record);
@@ -5319,17 +5372,18 @@ async function stopThread(record) {
 function ensureAssistant() {
   if (state.currentAssistant) return state.currentAssistant;
   const wrap = document.createElement("div");
-  wrap.className = "msg assistant commentary";
+  wrap.className = `msg assistant ${state.assistantPhase}`;
   const label = speakerLabel("assistant");
   const body = document.createElement("div");
   body.className = "body";
   wrap.append(label, body);
   runTranscript().appendChild(wrap);
-  state.currentAssistant = { wrap, body, text: "", phase: "commentary" };
+  state.currentAssistant = { wrap, body, text: "", phase: state.assistantPhase };
   return state.currentAssistant;
 }
 
 function setAssistantPhase(phase) {
+  state.assistantPhase = phase === "final_answer" ? "final_answer" : "commentary";
   const assistant = state.currentAssistant;
   if (!assistant) return;
   assistant.phase = phase === "final_answer" ? "final_answer" : "commentary";
@@ -5374,6 +5428,7 @@ function discardAttempt() {
     state.currentAssistant.wrap.remove();
     state.currentAssistant = null;
   }
+  state.assistantPhase = "commentary";
 }
 
 function appendThinking(delta) {
@@ -5493,18 +5548,27 @@ function toolDisplayIcon(name) {
 
 /// The action a grouped tool row names. A run of calls should read like the
 /// work the reader watched happen, not like a count of engine events.
+function toolActivitySummary(names) {
+  const grouped = new Map();
+  for (const name of names) {
+    const action = toolActivityAction(name).action;
+    grouped.set(action, (grouped.get(action) || 0) + 1);
+  }
+  return [...grouped].map(([action, count]) => `${action} ${count}`).join(" · ");
+}
+
 function toolActivityAction(name) {
   const action = {
-    read: "Read",
-    bash: "Ran",
-    write: "Edited",
-    edit: "Edited",
-    find: "Searched",
-    grep: "Searched",
-    ls: "Listed",
-    web_search: "Searched web",
-    web_fetch: "Fetched",
-    webfetch: "Fetched",
+    read: t("ui.toolAction.read", "Read"),
+    bash: t("ui.toolAction.ran", "Ran"),
+    write: t("ui.toolAction.edited", "Edited"),
+    edit: t("ui.toolAction.edited", "Edited"),
+    find: t("ui.toolAction.searched", "Searched"),
+    grep: t("ui.toolAction.searched", "Searched"),
+    ls: t("ui.toolAction.listed", "Listed"),
+    web_search: t("ui.toolAction.searchedWeb", "Searched web"),
+    web_fetch: t("ui.toolAction.fetched", "Fetched"),
+    webfetch: t("ui.toolAction.fetched", "Fetched"),
   }[name] || toolDisplayName(name);
   return { action, icon: toolDisplayIcon(name) };
 }
@@ -5622,13 +5686,10 @@ function paintToolActivity(activity) {
   const failed = activity.tools.filter((tool) => tool.isError).length;
   const runningTool = [...activity.tools].reverse().find((tool) => !tool.done);
   const current = runningTool || activity.tools.at(-1);
-  const unresolved = failed > 0 && !runningTool && Boolean(activity.tools.at(-1)?.isError);
-  const recovered = failed > 0 && !runningTool && !unresolved;
+  const unresolved = failed > 0;
   let summary = t("ui.toolCalls", "{count} tool calls", { count });
   if (failed) {
-    summary += ` · ${recovered
-      ? t("ui.recoveredToolCalls", "{count} recovered", { count: failed })
-      : t("ui.failedToolCalls", "{count} failed", { count: failed })}`;
+    summary += ` · ${t("ui.failedToolCalls", "{count} failed", { count: failed })}`;
   }
   activity.block.classList.toggle("single", count === 1);
   activity.block.classList.toggle("multi", count > 1);
@@ -5643,34 +5704,12 @@ function paintToolActivity(activity) {
     activity.head.removeAttribute("role");
     activity.head.removeAttribute("aria-expanded");
   }
-  activity.label.textContent = t("ui.toolActivity", "Tool activity");
+  activity.label.textContent = toolActivitySummary(activity.tools.map((tool) => tool.name));
   activity.label.hidden = count <= 1;
   activity.mark.innerHTML = current ? toolDisplayIcon(current.name) : ICONS.power;
-  activity.mark.hidden = count > 1;
-  activity.kinds.hidden = count <= 1;
-  if (count > 1 && current) {
-    const item = toolActivityAction(current.name);
-    const same = activity.tools.filter((tool) => toolActivityAction(tool.name).action === item.action).length;
-    activity.kinds.replaceChildren();
-    const kind = document.createElement("span");
-    kind.className = "ta-kind";
-    const icon = document.createElement("span");
-    icon.className = "ta-kind-icon";
-    icon.innerHTML = item.icon;
-    const text = document.createElement("span");
-    text.textContent = item.action;
-    kind.title = item.action;
-    kind.append(icon, text);
-    if (same > 1) {
-      const count = document.createElement("span");
-      count.className = "ta-kind-count";
-      count.textContent = String(same);
-      kind.appendChild(count);
-    }
-    activity.kinds.appendChild(kind);
-  } else {
-    activity.kinds.replaceChildren();
-  }
+  activity.mark.hidden = false;
+  activity.kinds.hidden = true;
+  activity.kinds.replaceChildren();
   activity.detail.textContent = current ? toolSummary(current.name, current.args).text : "";
   activity.status.innerHTML = runningTool
     ? `<span class="spinner"></span>${t("ui.running", "Running")}`
@@ -5837,6 +5876,7 @@ function startTool(name, args) {
   // instead of merging into the previous step's narration.
   flushAssistant(state.currentAssistant);
   state.currentAssistant = null;
+  state.assistantPhase = "commentary";
   state.currentThinking = null;
   const tool = createToolCard(name, args);
   const transcript = runTranscript();
@@ -6043,13 +6083,6 @@ function renderStoredTranscript(container, messages) {
       state.currentActivity = null;
       container.appendChild(bubble("user", message.content, message.attachments || []));
     } else if (message.role === "assistant") {
-      if (typeof message.thinking === "string" && message.thinking.trim()) {
-        state.currentActivity = null;
-        const thinking = document.createElement("div");
-        thinking.className = "thinking";
-        thinking.textContent = `✦ ${message.thinking}`;
-        container.appendChild(thinking);
-      }
       if (message.content) {
         state.currentActivity = null;
         const phase = Array.isArray(message.toolCalls) && message.toolCalls.length
@@ -6626,6 +6659,7 @@ function paintDockToggles() {
   const panel = el("details-panel");
   const chat = hasChat();
   document.body.classList.toggle("chat-open", chat);
+  paintNavigation();
   const project = runFolder();
   el("topbar-home").hidden = chat;
   el("topbar-home").textContent = t("topbar.home", "Home");
@@ -6994,6 +7028,7 @@ function handleEvent(event) {
       // own attempt instead of a previous step's reply.
       if (flushAssistant(state.currentAssistant)) scrollDown(runTranscript());
       state.currentAssistant = null;
+      state.assistantPhase = "commentary";
       state.currentThinking = null;
       break;
     case "auto_retry_start":
@@ -7292,7 +7327,17 @@ const OVERLAYS = [
   "file-modal",
 ];
 
+let overlayEpoch = 0;
+function overlayReadGuard(id) {
+  const epoch = overlayEpoch;
+  const project = state.project;
+  return () => epoch === overlayEpoch && project === state.project && !el(id).hidden;
+}
+
 function closeOverlays(except) {
+  overlayEpoch++;
+  if (except !== "confirm-modal" && confirmResolution) resolveConfirm(false);
+  if (except !== "rename-modal" && renameResolution) resolveRename(null);
   el("composer-tools").open = false;
   for (const id of OVERLAYS) {
     if (id !== except) el(id).hidden = true;
@@ -7384,6 +7429,7 @@ let confirmAlt = null;
 let renameResolution = null;
 
 function confirmDialog(title, message, confirmLabel = t("dialog.confirm.ok", "Confirm"), alt = null) {
+  if (confirmResolution) resolveConfirm(false);
   el("confirm-title").textContent = title;
   el("confirm-message").textContent = message;
   el("confirm-ok").textContent = confirmLabel;
@@ -7408,6 +7454,7 @@ function resolveConfirm(value) {
 }
 
 function promptDialog(value, title = t("dialog.rename.title", "Rename thread")) {
+  if (renameResolution) resolveRename(null);
   el("rename-title").textContent = title;
   el("rename-input").value = value || "";
   closeOverlays("rename-modal");
@@ -7427,19 +7474,31 @@ function resolveRename(value) {
 }
 
 async function openConnect() {
-  state.providers = await invoke("list_providers");
-  // The provider already in use is the one to open on, then a stored one, then
-  // the first row — never a search that was left over from last time.
-  const preferred =
-    state.providers.find((provider) => provider.active) ??
-    state.providers.find((provider) => provider.stored) ??
-    state.providers[0];
-  state.providerName = preferred ? preferred.name : "";
-  el("provider-filter").value = "";
-  el("login-key").value = "";
-  renderProviders();
   closeOverlays("connect-modal");
   el("connect-modal").hidden = false;
+  const current = overlayReadGuard("connect-modal");
+  el("provider-filter").value = "";
+  el("login-key").value = "";
+  state.providers = [];
+  state.providerName = "";
+  renderLoginFields();
+  el("provider-list").textContent = t("ui.loading", "Loading…");
+  el("provider-filter").focus();
+  try {
+    const providers = await invoke("list_providers");
+    if (!current()) return false;
+    state.providers = providers;
+    const preferred = providers.find((provider) => provider.active)
+      ?? providers.find((provider) => provider.stored) ?? providers[0];
+    state.providerName = preferred ? preferred.name : "";
+    renderProviders();
+    return true;
+  } catch (error) {
+    if (!current()) return false;
+    el("provider-list").textContent = String(error);
+    setStatus(String(error), "error");
+    return false;
+  }
 }
 
 /// Picks the provider the dialog is on. A key typed for the provider before it
@@ -7500,8 +7559,10 @@ function renderProviders() {
 /// asks for no key at all — a server on this machine, or one that authorizes
 /// with a credential the machine already holds, which is read where it lives and
 /// is not the key this box would collect.
+let connectingProvider = false;
 function renderLoginFields() {
   const provider = state.providers.find((one) => one.name === state.providerName);
+  el("login-save").disabled = !provider || connectingProvider;
   const field = el("login-key-field");
   const note = el("login-key-note");
   const keyless = Boolean(provider && (provider.local || provider.credential === "external"));
@@ -7522,6 +7583,7 @@ function renderLoginFields() {
 }
 
 async function saveConnect() {
+  if (connectingProvider) return;
   const provider = state.providers.find((one) => one.name === state.providerName);
   if (!provider) {
     showToast(t("ui.chooseAProviderFirst", "Choose a provider first."));
@@ -7530,6 +7592,9 @@ async function saveConnect() {
   // A login reads the provider's own catalog before it answers, so the model the
   // chip names is one that account really serves — which is a round trip, and
   // this dialog waits on it.
+  const current = overlayReadGuard("connect-modal");
+  connectingProvider = true;
+  renderLoginFields();
   const dismissConnecting = showToast(t("ui.connecting", "Connecting {value0}…", { value0: provider.label }));
   try {
     const outcome = await invoke("login", {
@@ -7538,19 +7603,23 @@ async function saveConnect() {
       model: el("login-model").value || null,
       baseUrl: el("login-url").value || null,
     });
-    el("connect-modal").hidden = true;
-    el("login-key").value = "";
-    if (state.project) await loadInfo();
-    else if (outcome?.model) {
-      // No folder to read a window off, so the chip names the model alone.
-      labelControl("model", t("model.label", "model: {value0}", { value0: outcome.model }), t("ui.switchModel", "Switch model"));
-      state.currentModel = outcome.model;
-      el("model-value").textContent = modelDisplayName(outcome.model);
+    if (current() && state.providerName === provider.name) {
+      el("connect-modal").hidden = true;
+      el("login-key").value = "";
+      if (state.project) await loadInfo();
+      else if (outcome?.model) {
+        // No folder to read a window off, so the chip names the model alone.
+        labelControl("model", t("model.label", "model: {value0}", { value0: outcome.model }), t("ui.switchModel", "Switch model"));
+        state.currentModel = outcome.model;
+        el("model-value").textContent = modelDisplayName(outcome.model);
+      }
     }
     showToast(t("provider.connected", "Connected {value0}", { value0: provider.label }));
   } catch (error) {
     showToast(t("ui.loginFailed", "Login failed: {value0}", { value0: error }), "error");
   } finally {
+    connectingProvider = false;
+    if (!el("connect-modal").hidden) renderLoginFields();
     dismissConnecting();
   }
 }
@@ -7574,6 +7643,7 @@ let effortDragging = false;
 // project or model moved on is dropped rather than painting its levels over the
 // new selection's.
 let reasoningEpoch = 0;
+let reasoningChoiceRevision = 0;
 
 const MODEL_WORDS = {
   gpt: "GPT",
@@ -7907,23 +7977,28 @@ async function openThemes() {
   closeSettings();
   closeOverlays("themes-modal");
   el("themes-modal").hidden = false;
+  el("themes-close").focus();
+  const current = overlayReadGuard("themes-modal");
+  const project = themeProject();
   const box = el("theme-list");
   box.innerHTML = `<div class="theme-empty">${escapeHtml(t("desktop.empty.loadingThemes", "Loading themes\u2026"))}</div>`;
   try {
-    const themes = await invoke("list_themes", { project: themeProject() });
+    const themes = await invoke("list_themes", { project });
+    if (!current()) return;
     const names = themes.names || [];
     const entries = await Promise.all(
       names.map(async (name) => {
         try {
-          const { colors } = await invoke("theme_colors", { project: themeProject(), name });
+          const { colors } = await invoke("theme_colors", { project, name });
           return { name, colors };
         } catch {
           return { name, colors: null };
         }
       }),
     );
-    renderThemes(entries, themes.current);
+    if (current()) renderThemes(entries, themes.current);
   } catch (error) {
+    if (!current()) return;
     box.innerHTML = "";
     showToast(t("ui.themesFailed", "Themes failed: {value0}", { value0: error }), "error");
   }
@@ -7994,10 +8069,15 @@ function renderThemes(entries, current, box = el("theme-list")) {
   }
 }
 
+let themeRead = 0;
 async function selectTheme(name, row, box = el("theme-list")) {
-  for (const node of box.children) node.disabled = true;
+  const project = themeProject();
+  const read = ++themeRead;
+  const rows = [...box.children];
+  for (const node of rows) node.disabled = true;
   try {
-    const result = await invoke("set_theme", { project: themeProject(), name });
+    const result = await invoke("set_theme", { project, name });
+    if (read !== themeRead || project !== themeProject()) return;
     applyTheme(result.colors);
     for (const node of box.querySelectorAll(".theme-option")) {
       const isActive = node === row;
@@ -8007,9 +8087,10 @@ async function selectTheme(name, row, box = el("theme-list")) {
       if (check) setCheck(check, isActive);
     }
   } catch (error) {
+    if (read !== themeRead || project !== themeProject()) return;
     showToast(t("ui.themeFailed", "Theme failed: {value0}", { value0: error }), "error");
   } finally {
-    for (const node of box.children) node.disabled = false;
+    if (read === themeRead) for (const node of rows) node.disabled = false;
   }
 }
 
@@ -8042,11 +8123,15 @@ function applyTheme(colors) {
 }
 
 async function loadTheme() {
+  const project = themeProject();
+  const read = ++themeRead;
+  const current = () => read === themeRead && project === themeProject();
   try {
-    const themes = await invoke("list_themes", { project: themeProject() });
+    const themes = await invoke("list_themes", { project });
+    if (!current()) return;
     const name = themes.current || "dark";
-    const colors = await invoke("theme_colors", { project: themeProject(), name });
-    applyTheme(colors.colors);
+    const colors = await invoke("theme_colors", { project, name });
+    if (current()) applyTheme(colors.colors);
   } catch (error) {
     // Keep the default palette.
   }
@@ -8055,36 +8140,54 @@ async function loadTheme() {
 // ---------- permissions ----------
 
 async function openPermissions() {
-  // The approvals are per-project, so with nothing selected the dialog itself
-  // explains what to do instead of leaving a one-off line in the status bar.
+  const project = state.project;
   const box = el("approval-list");
   closeOverlays("permissions-modal");
   el("permissions-modal").hidden = false;
-  if (!state.project) {
-    el("permissions-clear").disabled = true;
+  el("permissions-close").focus();
+  const current = overlayReadGuard("permissions-modal");
+  el("permissions-clear").disabled = true;
+  if (!project) {
     box.innerHTML =
       `<div class="empty" style="margin:6px">${escapeHtml(t("desktop.empty.selectApprovals", "Select a project to review its tool approvals."))}</div>`;
     return;
   }
-  el("permissions-clear").disabled = false;
-  const list = await invoke("list_approvals", { project: state.project });
-  box.innerHTML = "";
-  if (!list.length) {
-    box.innerHTML = `<div class="empty" style="margin:6px">${escapeHtml(t("desktop.empty.approvals", "No saved approvals."))}</div>`;
-  } else {
-    for (const tool of list) {
-      const row = document.createElement("div");
-      row.className = "theme";
-      row.textContent = tool;
-      box.appendChild(row);
+  box.textContent = t("ui.loading", "Loading…");
+  try {
+    const list = await invoke("list_approvals", { project });
+    if (!current()) return;
+    box.replaceChildren();
+    el("permissions-clear").disabled = false;
+    if (!list.length) {
+      box.innerHTML = `<div class="empty" style="margin:6px">${escapeHtml(t("desktop.empty.approvals", "No saved approvals."))}</div>`;
+    } else {
+      for (const tool of list) {
+        const row = document.createElement("div");
+        row.className = "theme";
+        row.textContent = tool;
+        box.appendChild(row);
+      }
     }
+  } catch (error) {
+    if (current()) box.textContent = String(error);
   }
 }
 
 async function clearApprovals() {
-  if (!state.project) return;
-  await invoke("clear_approvals", { project: state.project });
-  openPermissions();
+  const project = state.project;
+  const button = el("permissions-clear");
+  if (!project || button.disabled) return;
+  const current = overlayReadGuard("permissions-modal");
+  button.disabled = true;
+  try {
+    await invoke("clear_approvals", { project });
+    if (current()) await openPermissions();
+  } catch (error) {
+    if (current()) {
+      el("approval-list").textContent = String(error);
+      button.disabled = false;
+    }
+  }
 }
 
 // ---------- updates ----------
@@ -8777,8 +8880,6 @@ function closeCustomize() {
   el("customize-sidebar").hidden = true;
   el("customize-page").hidden = true;
   el("mcps-modal").hidden = true;
-  el("rail-customize").removeAttribute("aria-current");
-  el("rail-home").setAttribute("aria-current", "page");
   paintNavigation();
 }
 
@@ -8795,8 +8896,6 @@ async function openCustomize(view = "plugins") {
     el(id).hidden = name !== view;
     el(`customize-${name}`).setAttribute("aria-current", name === view ? "page" : "false");
   }
-  el("rail-home").removeAttribute("aria-current");
-  el("rail-customize").setAttribute("aria-current", "page");
   paintNavigation();
   el(view === "mcps" ? "mcps-title" : `${view}-title`).focus();
   const catalog = loadPluginCatalog();
@@ -9465,9 +9564,12 @@ function sessionMessages(count) {
 /// Reads the catalog for the project on screen: the rows the `/` menu draws.
 /// The catalog holds one spelling per command, so there is nothing here to
 /// resolve a typed name through — the name is the name.
+let commandsRead = 0;
 async function loadCommands() {
-  const entries = await invoke("list_commands", { project: state.project || "" });
-  state.palette = entries || [];
+  const project = state.project || "";
+  const read = ++commandsRead;
+  const entries = await invoke("list_commands", { project });
+  if (read === commandsRead && project === (state.project || "")) state.palette = entries || [];
   return state.palette;
 }
 
@@ -9543,7 +9645,7 @@ async function runSlashCommand(text) {
       else showToast(t("ui.nothingToDecideThisProjectNeedsNoTrustDecision", "Nothing to decide — this project needs no trust decision."));
       return true;
     case "connect":
-      await openConnect();
+      if (!(await openConnect())) return true;
       if (args) {
         const wanted = args.toLowerCase();
         const match = state.providers.find(
@@ -10434,7 +10536,16 @@ function pushNav(session) {
 }
 
 function paintNavigation() {
-  el("nav-back").disabled = !customizeView && el("settings-modal").hidden && state.navIndex <= 0;
+  const projects = !el("projects-page").hidden;
+  const settings = !el("settings-modal").hidden;
+  const customizing = !el("customize-page").hidden;
+  const page = settings ? "settings" : customizing ? "rail-customize" : projects ? "rail-projects"
+    : view.project && (view.session || visibleThread().busy) ? null : "rail-home";
+  for (const id of ["rail-home", "rail-projects", "rail-customize", "settings"]) {
+    if (id === page) el(id).setAttribute("aria-current", "page");
+    else el(id).removeAttribute("aria-current");
+  }
+  el("nav-back").disabled = !projects && !settings && !customizing && state.navIndex <= 0;
   el("nav-forward").disabled = state.navIndex >= state.navStack.length - 1;
 }
 
@@ -10514,8 +10625,6 @@ function openSettings(section = "general") {
   el("settings-search").value = "";
   filterSettingsSections("");
   document.body.classList.add("settings-open");
-  el("rail-home").removeAttribute("aria-current");
-  el("settings").setAttribute("aria-current", "page");
   el("settings-modal").hidden = false;
   el("settings").setAttribute("aria-expanded", "true");
   showSettingsSection(section);
@@ -10530,8 +10639,6 @@ function closeSettings() {
   state.shortcutRecording = null;
   el("settings-modal").hidden = true;
   document.body.classList.remove("settings-open");
-  el("settings").removeAttribute("aria-current");
-  el("rail-home").setAttribute("aria-current", "page");
   paintNavigation();
   el("settings").setAttribute("aria-expanded", "false");
   el("settings").focus();
@@ -10738,14 +10845,19 @@ function recordShortcut(event) {
 
 /// The memories page: what the agent was told to keep, read from the store the
 /// memory tool writes, with the one action a reader has over an entry.
+let memoriesRead = 0;
 async function renderMemories() {
+  const project = state.project || null;
+  const read = ++memoriesRead;
+  const current = () => read === memoriesRead && project === (state.project || null);
   const list = el("memory-list");
   if (!list) return;
   list.replaceChildren();
   let entries = [];
   try {
-    entries = (await invoke("memories", { project: state.project || null })) || [];
+    entries = (await invoke("memories", { project })) || [];
   } catch (error) {
+    if (!current()) return;
     const failed = document.createElement("div");
     failed.className = "dialog-empty";
     failed.textContent = t("memories.failed", "Could not read the memories: {value0}", {
@@ -10754,6 +10866,7 @@ async function renderMemories() {
     list.appendChild(failed);
     return;
   }
+  if (!current()) return;
   if (!entries.length) {
     const empty = document.createElement("div");
     empty.className = "dialog-empty";
@@ -10784,10 +10897,14 @@ async function renderMemories() {
     forget.dataset.forget = entry.id;
     forget.textContent = t("memories.forget", "Forget");
     forget.onclick = async () => {
+      if (!current() || forget.disabled) return;
+      forget.disabled = true;
       try {
-        await invoke("forget_memory", { id: entry.id, project: state.project || null });
-        await renderMemories();
+        await invoke("forget_memory", { id: entry.id, project });
+        if (current()) await renderMemories();
       } catch (error) {
+        if (!current()) return;
+        forget.disabled = false;
         showToast(t("memories.failedToForget", "Could not forget that: {value0}", {
           value0: error,
         }), "error");
@@ -11253,11 +11370,15 @@ function closeActivity() {
   el("sidebar-projects").hidden = false;
 }
 
+let activityPaintKey = "";
 function renderActivity() {
   const body = el("activity-body");
   if (!body) return;
-  body.replaceChildren();
   const groups = activityGroups();
+  const key = JSON.stringify(groups);
+  if (key === activityPaintKey && body.children.length) return;
+  activityPaintKey = key;
+  body.replaceChildren();
   if (!groups.length) {
     const quiet = document.createElement("p");
     quiet.className = "dialog-sub";
@@ -13352,6 +13473,7 @@ let reasoningSave = Promise.resolve();
 function setReasoning(level) {
   const levels = reasoningChoices();
   if (!levels.includes(level)) return;
+  reasoningChoiceRevision++;
   state.reasoning = level;
   state.reasoningPicked = true;
   reasoningSave = reasoningSave.then(() => invoke("set_reasoning", { reasoning: level })).catch(async (error) => {
@@ -14623,6 +14745,14 @@ function init() {
   // that was withheld, and never a second one.
   // Question choices use labels around their native controls and need the same
   // treatment. Keyboard focus and activation remain untouched.
+  const pointerInput = () => document.body.classList.add("pointer-input");
+  document.addEventListener("pointerdown", pointerInput, true);
+  document.addEventListener("mousedown", pointerInput, true);
+  document.addEventListener("keydown", (event) => {
+    if (!["Meta", "Control", "Alt", "Shift"].includes(event.key)) {
+      document.body.classList.remove("pointer-input");
+    }
+  }, true);
   document.addEventListener("focusout", rememberBlurredEditor, true);
   document.addEventListener("pointerdown", noteFirstPressPointer, true);
   document.addEventListener("pointerdown", activateFirstPress, true);
@@ -14941,7 +15071,7 @@ function init() {
       return;
     }
     if (event.key === "Tab" && event.shiftKey) {
-      if (event.target?.closest?.(".changes-pane, .details-pane")) return;
+      if (!el("prompt").contains(event.target)) return;
       // Shift+Tab navigates the open menu instead of cycling effort.
       if (modelMenuOpen()) return;
       event.preventDefault();
@@ -15809,10 +15939,20 @@ function setProjectsCollapsed(collapsed) {
   el("projects-collapse").setAttribute("aria-expanded", String(!collapsed));
 }
 
+let sidebarTreePaintKey = "";
 async function renderProjectsTree() {
   if (!el("projects-page").hidden) renderProjectDirectory();
   const container = el("projects-tree");
   if (!container) return;
+  const sessions = listedSessions();
+  const key = JSON.stringify([state.language, state.projects, state.project, state.session,
+    sessions.map((session) => session.unstored
+      ? { ...session, created_at: 0, modified_at: 0 } : session),
+    sessions.map((session) => Boolean(turnInThread(session.id))),
+    state.chatSort, state.chatFilter, state.manualChatOrder, state.sidebarView,
+    [...state.collapsedSidebarProjects], [...state.expandedSidebarProjects]]);
+  if (key === sidebarTreePaintKey && container.children.length) return;
+  sidebarTreePaintKey = key;
   closeSidebarCards();
   if (!el("activity-panel").hidden) renderActivity();
   

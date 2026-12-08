@@ -1767,7 +1767,7 @@ fn handle_key(
             app.busy = true;
             app.busy_since = Some(std::time::Instant::now());
             app.auto_scroll = true;
-            app.assistant_open = false;
+            app.close_assistant();
             app.notify_on_finish = true;
             app.status = app.t("tui.status.Thinking").to_string();
 
@@ -4500,7 +4500,7 @@ fn switch_session(
             app.queued_attachments.clear();
             app.steering = crate::agent::Steering::new();
             app.follow_ups = crate::agent::Steering::new();
-            app.assistant_open = false;
+            app.close_assistant();
             let count = messages.len();
             restore_history(
                 app,
@@ -5731,7 +5731,7 @@ fn handle_agent_event(event: AgentEvent, app: &mut App) {
         }
         AgentEvent::MessagePhase(phase) => app.set_assistant_phase(phase),
         AgentEvent::ThinkingDelta(delta) => {
-            app.assistant_open = false;
+            app.close_assistant();
             app.push_thinking_delta(delta);
             app.status = app.t("tui.status.Thinking").to_string();
         }
@@ -5739,7 +5739,7 @@ fn handle_agent_event(event: AgentEvent, app: &mut App) {
         AgentEvent::ThoughtDone { .. } => {
             // The step's text is committed: a later step (or a retry's discard)
             // must not merge into or remove this step's bubble.
-            app.assistant_open = false;
+            app.close_assistant();
         }
         AgentEvent::Retrying {
             attempt,
@@ -5766,7 +5766,7 @@ fn handle_agent_event(event: AgentEvent, app: &mut App) {
             });
         }
         AgentEvent::ToolCall { name, args } => {
-            app.assistant_open = false;
+            app.close_assistant();
             app.running_tool = Some((name.clone(), std::time::Instant::now()));
             app.items.push(ChatItem::Tool { name, args });
             app.status = app.t("tui.status.RunningTool").to_string();
@@ -5867,7 +5867,7 @@ fn handle_agent_event(event: AgentEvent, app: &mut App) {
             app.busy = false;
             app.busy_since = None;
             app.pending_approval = None;
-            app.assistant_open = false;
+            app.close_assistant();
             app.status = app.t("tui.status.Ready").to_string();
             app.auto_scroll = true;
             app.reset_history(history);
@@ -5896,7 +5896,7 @@ fn handle_agent_event(event: AgentEvent, app: &mut App) {
             app.busy = false;
             app.busy_since = None;
             app.pending_approval = None;
-            app.assistant_open = false;
+            app.close_assistant();
             app.status = app.t("tui.status.Ready").to_string();
         }
     }

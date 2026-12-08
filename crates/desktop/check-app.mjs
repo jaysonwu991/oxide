@@ -608,6 +608,7 @@ const existing = [
 // answering nothing at all.
 let threads = existing;
 let threadsError = null;
+const threadReplyGates = [];
 
 const providerRows = [
   {
@@ -822,8 +823,18 @@ const projectFacts = (contextWindow) => ({
 });
 
 let sendPromptGate = null;
+const delayedInvokes = new Map();
+function delayInvoke(command) {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  const queue = delayedInvokes.get(command) || [];
+  queue.push(promise);
+  delayedInvokes.set(command, queue);
+  return { resolve, reject };
+}
 const invoke = async (command, args = {}) => {
   calls.push([command, args]);
+  if (delayedInvokes.get(command)?.length) return delayedInvokes.get(command).shift();
   switch (command) {
     case "list_projects":
       return projectRows.map((row) => ({ ...row }));
@@ -874,6 +885,7 @@ const invoke = async (command, args = {}) => {
         added: "/tmp/oxide",
       };
     case "all_sessions":
+      if (threadReplyGates.length) return threadReplyGates.shift();
       if (threadsError) throw threadsError;
       return threads.map((session) => ({ ...session }));
     case "send_prompt":
@@ -1342,9 +1354,9 @@ const source = readFileSync(`${here}app.js`, "utf8");
 vm.runInThisContext(
   source +
     "\nglobalThis.__app = { send, stop, startPrompt, firstPressControl, runSlashCommand, state, createProjectState, ICONS, GLYPHS," +
-    " newChatFromSidebar, openProjects, closeOverlays, renderProjects, pickProject, updateProjectChip, renderWelcome, recentThreads, loadProjects," +
+    " paintChatTabs, paintNavigation, openProjectDirectory, closeProjectDirectory, newChatFromSidebar, openProjects, closeOverlays, renderProjects, pickProject, updateProjectChip, renderWelcome, recentThreads, loadProjects," +
     " openEditProject, projectActivity, formatTime, openCreateProject, addCreateProjectTypedPath, saveCreateProject, openModels," +
-    " openConnect, renderProviders, saveConnect, renderLoginFields," +
+    " openAgents, openThemes, selectTheme, loadTheme, openPermissions, clearApprovals, loadCommands, openConnect, renderProviders, saveConnect, renderLoginFields," +
     " refreshPaletteEntries, paletteMatches, renderPalette, runPaletteEntry," +
     " addAttachment, addAttachmentFiles, el, showQuestion, showQuestionStep, questionNext," +
     " answerQuestion, collectAnswers, requestAt, acceptAt, moveAt, closeAt, atKey," +
@@ -1360,7 +1372,7 @@ vm.runInThisContext(
     " startTool, finishTool, toggleTool, renderStoredTranscript, openUpdate, installUpdate, cancelUpdate," +
     " installedUpdate, catchUpOnLaunchUpdate, handleUpdateProgress, handleUpdateReady, handleUpdateFailed," +
     " paintJumpLatest, scrollDown, chatTabs, activeChatTab, newChatTab, activateChatTab, closeChatTab, renderMessageNavigator, paintDockToggles," +
-    " bubble, renderMarkdown, markdownToText, readMarkdown, SCROLLBAR_LINGER, setUsage, setReasoning, setStatus, showToast, answerTrust, paintStatus, confirmDialog," +
+    " bubble, renderMarkdown, markdownToText, readMarkdown, SCROLLBAR_LINGER, setUsage, setReasoning, setStatus, showToast, answerTrust, paintStatus, confirmDialog, promptDialog," +
     " openSettings, closeSettings, showSettingsSection, paintSettingsControls, renderShortcuts," +
     " filterSettingsSections," +
     " openCommandMenu, closeCommandMenu, renderCommandMenu, runCommand, commandMatches, commandActions," +
@@ -5070,8 +5082,8 @@ app.renderStoredTranscript(replayScreen, [
   { role: "tool", toolCallId: "shot", content: "Captured screenshot",
     attachments: [{ name: "Edge", dataUrl: toolShot }] },
 ]);
-check("restored stored thinking before the assistant step",
-  replayScreen.querySelector(".thinking")?.textContent === "✦ Capture the app before deciding.");
+check("kept provider reasoning out of reopened transcripts as in live turns",
+  replayScreen.querySelector(".thinking") === null);
 check("restored MCP screenshot previews from session history", Boolean(replayScreen.querySelector(".att-open")));
 const replayActivity = document.createElement("div");
 app.renderStoredTranscript(replayActivity, [
@@ -5093,9 +5105,8 @@ check(
   replayActivities.length === 2 &&
     replayActivities[0].querySelector(".tahead").hidden === false &&
     replayActivities[0].querySelector(".tabody").hidden === true &&
-    replayActivities[0].querySelector(".ta-label").textContent === "Tool activity" &&
+    replayActivities[0].querySelector(".ta-label").textContent === "Read 2" &&
     replayActivities[0].querySelector(".tahead").getAttribute("aria-label").startsWith("2 tool calls") &&
-    replayActivities[0].querySelectorAll(".ta-kind").some((node) => node.children[1]?.textContent === "Read") &&
     String(replayActivities[1].className).includes("single"),
   String(replayActivities.length),
 );
@@ -5125,12 +5136,10 @@ check(
   "showed only the activity row while its calls run",
   activity.head.hidden === false &&
     activity.body.hidden === true &&
-    activity.label.textContent === "Tool activity" &&
+    activity.label.textContent === "Read 1 · Searched 1" &&
     activity.label.hidden === false &&
-    activity.mark.hidden === true &&
-    activity.kinds.hidden === false &&
-    activity.kinds.querySelectorAll(".ta-kind").map((node) => node.children[1]?.textContent).join(",") === "Searched" &&
-    activity.kinds.querySelectorAll(".ta-kind-icon").length === 1 &&
+    activity.mark.hidden === false &&
+    activity.kinds.hidden === true &&
     activity.status.innerHTML.includes("Running") &&
     activity.head.getAttribute("aria-label").startsWith("2 tool calls") &&
     activity.head.getAttribute("role") === "button" &&
@@ -5161,9 +5170,10 @@ check(
 const activityRecovery = app.startTool("read", JSON.stringify({ path: "src/two.rs" }));
 app.finishTool(activityRecovery, "corrected", { elapsed: 3 });
 check(
-  "quieted a failure once a later call recovered the activity",
-  activity.head.getAttribute("aria-label").startsWith("4 tool calls · 1 recovered") &&
-    !String(activity.block.className).includes("failed"),
+  "kept failed edits visible after an unrelated successful read",
+  activity.head.getAttribute("aria-label").startsWith("4 tool calls · 1 failed") &&
+    String(activity.block.className).includes("failed") &&
+    activity.label.textContent === "Read 2 · Searched 1 · Edited 1",
   `${activity.head.getAttribute("aria-label")} / ${activity.block.className}`,
 );
 activity.head.onclick();
@@ -6606,9 +6616,9 @@ check(
 );
 app.state.reasoning = "medium";
 app.updateChips();
-document.fire("keydown", { key: "Tab", shiftKey: true, preventDefault() {} });
+document.fire("keydown", { key: "Tab", shiftKey: true, target: elementFor("prompt"), preventDefault() {} });
 check(
-  "walked the levels on Shift+Tab when no menu is up",
+  "walked the levels on Shift+Tab in the composer when no menu is up",
   app.state.reasoning === "high" && elementFor("model").getAttribute("aria-label").endsWith("thinking: high"),
   `${app.state.reasoning} / ${elementFor("model").getAttribute("aria-label")}`,
 );
@@ -7753,6 +7763,21 @@ check(
     app.state.currentAssistant?.wrap.classList.contains("final_answer"),
   el("transcript").outline(),
 );
+app.handleEvent({ type: "thinking_done", runId: 61 });
+const phaseChildren = el("transcript").children.length;
+app.handleEvent({ type: "message_phase", runId: 61, phase: "final_answer" });
+check("held an early phase without an empty assistant bubble",
+  app.state.currentAssistant === null && el("transcript").children.length === phaseChildren);
+app.handleEvent({ type: "message_update", runId: 61,
+  assistantMessageEvent: { type: "text_delta", delta: "A buffered final answer." } });
+check("applied a phase received before the first text delta",
+  app.state.currentAssistant?.phase === "final_answer" &&
+  app.state.currentAssistant?.wrap.classList.contains("final_answer"));
+app.handleEvent({ type: "thinking_done", runId: 61 });
+app.handleEvent({ type: "message_update", runId: 61,
+  assistantMessageEvent: { type: "text_delta", delta: "A new step's progress." } });
+check("reset the phase at the next step boundary",
+  app.state.currentAssistant?.phase === "commentary");
 app.handleEvent({ type: "thinking_done", runId: 61 });
 app.setIdle();
 app.setStatus("Ready");
@@ -9548,6 +9573,8 @@ check(
 // connects before picking a folder is not left with the previous model on it.
 const openProject = app.state.project;
 app.state.project = null;
+await app.openConnect();
+searchProviders("claude models");
 el("login-key").value = "sk-ant-test";
 el("login-model").value = "";
 await app.saveConnect();
@@ -10336,6 +10363,15 @@ const functionCode = (code, name) => {
   }
   return "";
 };
+check("kept Desktop and Extension activity summaries identical",
+  functionCode(source, "toolActivitySummary") === functionCode(extensionIcons, "toolActivitySummary"));
+const actionContract = readFileSync(join(root, "crates/core/src/tools.rs"), "utf8");
+const actionKeys = [...actionContract.slice(actionContract.indexOf("pub fn activity_action("),
+  actionContract.indexOf("pub fn search_tool_summary(")).matchAll(/"(ui\.toolAction\.[^"]+)"/g)].map((match) => match[1]);
+check("used the shared terminal action vocabulary in both graphical transcripts",
+  actionKeys.length === 7 && actionKeys.every((key) =>
+    functionCode(source, "toolActivityAction").includes(`"${key}"`) &&
+    functionCode(extensionIcons, "toolActivityAction").includes(`"${key}"`)));
 const constCode = (code, name) => stripIndent((code.match(new RegExp(`^ *const ${name} = .*$`, "m")) || [""])[0]);
 const markdownPieces = ["markdownToText", "readMarkdown", "anchor", "autolink", "inlineDestination", "inlineLinks", "decodeEntities", "inline",
   "splitRow", "isTableSeparator", "tableAligns", "tableHtml", "startsTable", "isFenceEnd", "listItem", "stripIndent", "renderList",
@@ -10591,6 +10627,21 @@ await app.activateChatTab(firstTab);
 check("restored the first tab's draft, attachments and reading position", elementFor("prompt").value === "unfinished draft" && app.state.attachments[0]?.name === "note.txt" && elementFor("transcript").children[0] === firstMessage && elementFor("transcript").scrollTop === 120);
 check("restored the tab's composer selection and scroll", elementFor("prompt").selectionStart === 2 && elementFor("prompt").selectionEnd === 7 && elementFor("prompt").scrollTop === 18);
 check("placed tabs in the header above the transcript", shell.indexOf('id="chat-tabs"') > shell.indexOf('<header class="topbar">') && shell.indexOf('id="chat-tabs"') < shell.indexOf('</header>'));
+const stableTabList = elementFor("chat-tabs");
+const stableTabNodes = [...stableTabList.children];
+const focusedTabButton = stableTabList.querySelector(".chat-tab-select");
+focusedTabButton.focus();
+stableTabList.scrollLeft = 37;
+for (let delta = 0; delta < 30; delta++) app.paintChatTabs();
+check("kept tab nodes, keyboard focus and horizontal position through streaming refreshes",
+  stableTabNodes.every((row, index) => row === stableTabList.children[index]) &&
+  document.activeElement === focusedTabButton && stableTabList.scrollLeft === 37);
+const focusedTabId = focusedTabButton.id;
+const changingTab = app.chatTabs.find((tab) => `chat-tab-${tab.id}` === focusedTabId);
+changingTab.title += " updated";
+app.paintChatTabs();
+check("restored keyboard focus after a real tab title change",
+  document.activeElement?.id === focusedTabId && stableTabList.scrollLeft === 37);
 app.renderMessageNavigator();
 check("listed one jump marker per user message", elementFor("message-nav").children.length === 2 && !elementFor("message-nav").hidden);
 elementFor("message-nav").children[0].onmouseenter();
@@ -12486,6 +12537,279 @@ check(
 );
 elementFor("sidebar-resizer").fire("pointerup", { pointerId: 1 });
 document.querySelector = originalQuerySelector;
+
+document.fire("pointerdown", press({target: elementFor("settings")}));
+check("tracked pointer activation separately from a selected page",
+  document.body.classList.contains("pointer-input") &&
+  /body\.pointer-input :focus-visible \{ outline: none; \}/.test(sheet));
+document.fire("keydown", {key: "Tab"});
+check("restored keyboard focus indicators on Tab",
+  !document.body.classList.contains("pointer-input"));
+console.log("stable desktop navigation and refreshes");
+app.closeCustomize();
+app.state.project = "/tmp/sidebar-0";
+app.state.session = "interaction-chat";
+app.state.busy = false;
+app.state.navStack = [];
+app.state.navIndex = -1;
+app.paintNavigation();
+check("did not mark New Chat selected while reading a conversation",
+  elementFor("rail-home").getAttribute("aria-current") === null);
+app.openProjectDirectory();
+check("selected Projects alone and enabled Back without chat history",
+  elementFor("rail-projects").getAttribute("aria-current") === "page" &&
+  elementFor("rail-home").getAttribute("aria-current") === null &&
+  !elementFor("nav-back").disabled);
+app.openSettings();
+check("selected Settings without leaving Projects selected",
+  elementFor("settings").getAttribute("aria-current") === "page" &&
+  elementFor("rail-projects").getAttribute("aria-current") === null);
+app.closeSettings();
+check("returned to the chat without a stale rail highlight",
+  ["rail-home", "rail-projects", "rail-customize", "settings"].every((id) =>
+    elementFor(id).getAttribute("aria-current") === null));
+app.state.session = null;
+app.paintNavigation();
+check("selected Home only on the welcome view",
+  elementFor("rail-home").getAttribute("aria-current") === "page");
+app.state.projects = [{ id: "/tmp/sidebar-0", path: "/tmp/sidebar-0", name: "stable", registered: true }];
+app.state.sessions = [];
+await app.renderProjectsTree();
+const stableSidebar = elementFor("projects-tree");
+const stableProjectNode = stableSidebar.children[0];
+const stableProjectMore = stableSidebar.querySelector(".row-more");
+stableProjectMore.onclick({stopPropagation() {}});
+const stableMenu = document.body.querySelector(".sidebar-floating-card");
+await app.renderProjectsTree();
+check("kept a sidebar menu and its trigger alive through an unchanged refresh",
+  Boolean(stableMenu) && stableSidebar.children[0] === stableProjectNode &&
+  document.body.querySelector(".sidebar-floating-card") === stableMenu &&
+  stableProjectMore.getAttribute("aria-expanded") === "true");
+app.closeOverlays();
+let releaseOldListing;
+let releaseNewListing;
+threadReplyGates.push(new Promise((resolve) => { releaseOldListing = resolve; }),
+  new Promise((resolve) => { releaseNewListing = resolve; }));
+const oldListing = app.loadSessions();
+const newListing = app.loadSessions();
+releaseNewListing([{ id: "fresh-listing", cwd: "/tmp/sidebar-0", name: "Latest" }]);
+await newListing;
+releaseOldListing([{ id: "old-listing", cwd: "/tmp/sidebar-0", name: "Stale" }]);
+await oldListing;
+check("ignored an older session response that finished after the newer one",
+  app.state.sessions[0]?.id === "fresh-listing");
+
+console.log("late responses and project ownership");
+app.closeCustomize();
+app.state.project = "/audit/a";
+app.state.session = null;
+const lateProviders = delayInvoke("list_providers");
+const pendingConnect = app.openConnect();
+check("showed the connection dialog immediately while its catalog loads",
+  !elementFor("connect-modal").hidden && elementFor("provider-list").textContent === "Loading…" &&
+  document.activeElement === elementFor("provider-filter"));
+app.openProjects();
+lateProviders.resolve(providerRows);
+await pendingConnect;
+check("did not resurrect a dismissed connection dialog over a newer picker",
+  elementFor("connect-modal").hidden && !elementFor("projects-modal").hidden);
+const failedProviders = delayInvoke("list_providers");
+const failingConnect = app.openConnect();
+failedProviders.reject(new Error("catalog unavailable"));
+await failingConnect;
+check("reported a provider catalog failure inside its dialog",
+  elementFor("provider-list").textContent.includes("catalog unavailable"));
+const lateAgents = delayInvoke("project_info");
+const pendingAgents = app.openAgents();
+app.closeOverlays();
+lateAgents.resolve({...projectFacts(128000), agents:[{name:"stale"}]});
+await pendingAgents;
+check("did not reopen Agents or steal focus after dismissal", elementFor("agents-modal").hidden);
+const infoOld = delayInvoke("project_info");
+const infoNew = delayInvoke("project_info");
+const oldInfoRead = app.loadInfo();
+const newInfoRead = app.loadInfo();
+infoNew.resolve({...projectFacts(128000), model:"new-model"});
+await newInfoRead;
+infoOld.resolve({...projectFacts(32000), model:"old-model", trust:{awaiting:true}});
+await oldInfoRead;
+check("kept the latest model and trust state when same-project reads arrived out of order",
+  app.state.currentModel === "new-model" && !app.state.trust?.awaiting);
+app.closeOverlays();
+const lateThemeNames = delayInvoke("list_themes");
+const pendingThemes = app.openThemes();
+app.state.project = "/audit/b";
+const beforeColorReads = calls.filter(([name])=> name === "theme_colors").length;
+lateThemeNames.resolve({current:"dark",names:["dark"]});
+await pendingThemes;
+check("did not fetch another project's colors for an obsolete theme picker",
+  calls.filter(([name])=> name === "theme_colors").length === beforeColorReads);
+const oldThemeColors = delayInvoke("theme_colors");
+const oldThemeLoad = app.loadTheme();
+await nextTick();
+await app.openThemes();
+const lightOption = elementFor("theme-list").querySelectorAll(".theme-option").find((row)=>row.dataset.theme === "light");
+await app.selectTheme("light",lightOption);
+oldThemeColors.resolve({colors:{background:"#ff0000"}});
+await oldThemeLoad;
+check("kept an explicit theme selection when an older background theme read finished",
+  document.documentElement.style.getPropertyValue("--bg") === "#fafafa");
+const approvalsOld = delayInvoke("list_approvals");
+const oldApprovalsRead = app.openPermissions();
+app.state.project = "/audit/c";
+await app.openPermissions();
+const newestApprovals = elementFor("approval-list").outline();
+approvalsOld.resolve(["stale-approval"]);
+await oldApprovalsRead;
+check("did not mix approval listings from different projects",
+  elementFor("approval-list").outline() === newestApprovals);
+const delayedClear = delayInvoke("clear_approvals");
+const pendingClear = app.clearApprovals();
+app.closeOverlays();
+delayedClear.resolve({});
+await pendingClear;
+check("did not reopen approvals after a dismissed clear operation",
+  elementFor("permissions-modal").hidden);
+const commandsOld = delayInvoke("list_commands");
+const oldCommandsRead = app.loadCommands();
+app.state.project = "/audit/d";
+const commandsNew = delayInvoke("list_commands");
+const newCommandsRead = app.loadCommands();
+commandsNew.resolve([{name:"new-command"}]);
+await newCommandsRead;
+commandsOld.resolve([{name:"old-command"}]);
+await oldCommandsRead;
+check("kept the current project's command catalog",
+  app.state.palette[0]?.name === "new-command");
+memoryRows = [{id:"scoped-memory",scope:"project",content:"Remember A",tags:[]}];
+await app.renderMemories();
+const staleForget = elementFor("memory-list").querySelector(".memory-forget");
+app.state.project = "/audit/e";
+const beforeForget = calls.filter(([name])=>name === "forget_memory").length;
+await staleForget.onclick();
+check("never applied a stale memory action to the newly selected project",
+  calls.filter(([name])=>name === "forget_memory").length === beforeForget);
+const memoryOld = delayInvoke("memories");
+const oldMemoriesRead = app.renderMemories();
+const memoryNew = delayInvoke("memories");
+const newMemoriesRead = app.renderMemories();
+memoryNew.resolve([{id:"new-memory",scope:"project",content:"Latest evidence",tags:[]}]);
+await newMemoriesRead;
+memoryOld.resolve([{id:"old-memory",scope:"project",content:"Old evidence",tags:[]}]);
+await oldMemoriesRead;
+check("kept only the latest memory listing",
+  elementFor("memory-list").outline().includes("Latest evidence") &&
+  !elementFor("memory-list").outline().includes("Old evidence"));
+app.state.sessions=[{id:"activity-stable",cwd:"/audit/e",name:"Stable activity",preview:"unchanged"}];
+app.renderActivity();
+const activityNodes = [...elementFor("activity-body").children];
+const activityButton = elementFor("activity-body").querySelector("button");
+activityButton.focus();
+for(let frame=0;frame<30;frame++) app.paintActivityDot();
+app.renderActivity();
+check("kept activity rows and focus stable during repeated streaming updates",
+  activityNodes.every((node,index)=>elementFor("activity-body").children[index]===node) &&
+  document.activeElement===activityButton);
+
+console.log("dialog cancellation boundaries");
+const settledDialog = (promise) => Promise.race([promise,
+  new Promise((resolve)=>setTimeout(()=>resolve("still pending"),50))]);
+const firstConfirmation = app.confirmDialog("First", "Old question");
+const replacementConfirmation = app.confirmDialog("Second", "New question", "Continue", {label:"Alternative",value:"alternate"});
+check("cancelled a replaced confirmation instead of orphaning its awaiting operation",
+  await settledDialog(firstConfirmation) === false && !elementFor("confirm-alt").hidden);
+elementFor("confirm-alt").onclick();
+check("kept the replacement confirmation's own alternative",
+  await settledDialog(replacementConfirmation) === "alternate");
+const dismissedConfirmation = app.confirmDialog("Dismiss", "Cancelled by another view");
+app.openProjects();
+check("settled a confirmation as cancelled when another dialog took its place",
+  await settledDialog(dismissedConfirmation) === false);
+const firstRename = app.promptDialog("old");
+const replacementRename = app.promptDialog("new");
+check("cancelled a replaced rename without leaving its first operation pending",
+  await settledDialog(firstRename) === null);
+elementFor("rename-input").value = "chosen";
+elementFor("rename-save").onclick();
+check("resolved the new rename independently",
+  await settledDialog(replacementRename) === "chosen");
+const dismissedRename = app.promptDialog("cancel me");
+app.closeOverlays();
+check("settled rename cancellation through the common close path",
+  await settledDialog(dismissedRename) === null);
+
+console.log("keyboard scope and explicit choices");
+app.closeOverlays();
+const previousEffort = app.state.reasoning;
+let trappedBackTab = false;
+document.fire("keydown", {key:"Tab",shiftKey:true,target:elementFor("rename-input"),
+  preventDefault(){trappedBackTab=true;}});
+check("left Shift+Tab native outside the composer instead of changing reasoning",
+  !trappedBackTab && app.state.reasoning===previousEffort);
+app.state.project="/audit/reasoning";
+projectInfo={...projectFacts(128000),model:"same-model",reasoning:"high",supportsReasoning:true,reasoningLevels:["low","high"]};
+await app.loadInfo();
+const delayedReasoningConfig=delayInvoke("project_info");
+const pendingReasoningConfig=app.loadInfo();
+app.setReasoning("low");
+delayedReasoningConfig.resolve({...projectInfo});
+await pendingReasoningConfig;
+check("kept a reasoning choice made after a background config read started",
+  app.state.reasoning==="low" && app.state.reasoningPicked);
+const cancelledNamedProvider=delayInvoke("list_providers");
+const pendingNamedProvider=app.runSlashCommand("/connect missing-provider");
+app.closeOverlays();
+elementFor("prompt").focus();
+cancelledNamedProvider.resolve(providerRows);
+await pendingNamedProvider;
+check("did not focus a hidden key field after a named connect command was dismissed",
+  document.activeElement===elementFor("prompt") && elementFor("connect-modal").hidden);
+
+const staleContextInfo=delayInvoke("project_info");
+const pendingContextInfo=app.refreshContextWindow();
+projectInfo={...projectInfo,model:"selected-after-refresh",contextWindow:256000};
+await app.loadInfo();
+staleContextInfo.resolve({...projectInfo,model:"previous-model",contextWindow:32000});
+await pendingContextInfo;
+check("did not roll the selected model back through an old context-window refresh",
+  app.state.currentModel==="selected-after-refresh" && app.state.catalogWindow===256000);
+
+const pendingComposerCatalog=delayInvoke("list_providers");
+el("prompt").value="/connect";
+const pendingComposerCommand=app.send();
+app.closeOverlays();
+el("prompt").value="My next message must stay here";
+pendingComposerCatalog.resolve(providerRows);
+await pendingComposerCommand;
+check("kept a new draft typed while a slash command was still awaiting its catalog",
+  el("prompt").value==="My next message must stay here");
+const ordinaryComposerCatalog=delayInvoke("list_providers");
+el("prompt").value="/connect";
+const ordinaryComposerCommand=app.send();
+ordinaryComposerCatalog.resolve(providerRows);
+await ordinaryComposerCommand;
+check("still consumed the original slash command when its composer was unchanged",
+  el("prompt").value==="");
+app.closeOverlays();
+
+providersAnswer=providerRows;
+await app.openConnect();
+el("login-key").value="first-attempt";
+const delayedLogin=delayInvoke("login");
+const beforeLogin=calls.filter(([name])=>name==="login").length;
+const pendingLogin=app.saveConnect();
+await app.saveConnect();
+check("submitted a pending connection only once and disabled Save",
+  calls.filter(([name])=>name==="login").length===beforeLogin+1 && elementFor("login-save").disabled);
+app.closeOverlays();
+await app.openConnect();
+el("login-key").value="new-dialog-draft";
+delayedLogin.resolve({model:"previous-request-model"});
+await pendingLogin;
+check("did not close a reopened connection dialog or clear its new key draft",
+  !elementFor("connect-modal").hidden && el("login-key").value==="new-dialog-draft" &&
+  !elementFor("login-save").disabled);
+app.closeOverlays();
 
 console.log(failures.length ? `\n${failures.length} failed` : "\nall checks passed");
 process.exit(failures.length ? 1 : 0);
