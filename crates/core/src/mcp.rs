@@ -1264,7 +1264,13 @@ impl McpConnection {
                 "tools/call",
                 json!({ "name": name, "arguments": arguments }),
             )
-            .await?;
+            .await
+            .with_context(|| {
+                format!(
+                    "MCP tool `{name}` failed; inspect target state before retrying: \
+                     side effects may already have occurred"
+                )
+            })?;
         Ok(mcp_tool_result(&result))
     }
 
@@ -1401,11 +1407,9 @@ impl McpConnection {
                 oauth,
                 session_id,
             } => {
-                // A transient status is the transport failing, not the call:
-                // replay it without touching a tool invocation's side effects,
-                // and once only when the call may have run. A timeout is never
-                // replayed, because it cannot say whether the server acted.
-                let retries = if method == "tools/call" { 1 } else { 2 };
+                // A transport error or 5xx can arrive after a tool committed its
+                // side effects. Only discovery/read requests are safe to replay.
+                let retries = if method == "tools/call" { 0 } else { 2 };
                 let mut attempt = 0;
                 let mut response = loop {
                     let headers = remote_headers(oauth, headers, session_id.as_ref()).await?;
@@ -1490,8 +1494,7 @@ impl McpConnection {
     }
 }
 
-/// Statuses that report the transport failing rather than the call: a replay
-/// does not assume the server dispatched anything.
+/// Transient statuses eligible for retry on requests other than tool calls.
 fn transient_status(status: reqwest::StatusCode) -> bool {
     matches!(status.as_u16(), 408 | 429 | 500 | 502 | 503 | 504)
 }
@@ -3274,6 +3277,74 @@ done
         assert!(image.text.contains("is an image"));
 
         server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn tool_transport_failures_are_not_replayed() {
+        for status in [
+            "408 Request Timeout",
+            "429 Too Many Requests",
+            "500 Internal Server Error",
+            "502 Bad Gateway",
+            "503 Service Unavailable",
+            "504 Gateway Timeout",
+            "disconnect",
+            "timeout",
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let calls = Arc::new(AtomicU64::new(0));
+            let observed = Arc::clone(&calls);
+            let server_task = tokio::spawn(async move {
+                loop {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let (_, request) = read_http_request(&mut socket).await;
+                    assert_eq!(request["method"], "tools/call");
+                    observed.fetch_add(1, Ordering::SeqCst);
+                    match status {
+                        "disconnect" => {}
+                        "timeout" => std::future::pending::<()>().await,
+                        _ => send_http_response(&mut socket, status, "unavailable", None).await,
+                    }
+                }
+            });
+            let mut connection = McpConnection {
+                name: "no-replay".into(),
+                next_id: 1,
+                instructions: None,
+                resources: false,
+                authorization_blocked: false,
+                session_expired: false,
+                timeout: if status == "timeout" {
+                    Duration::from_millis(50)
+                } else {
+                    Duration::from_secs(2)
+                },
+                transport: Transport::Remote {
+                    client: reqwest::Client::new(),
+                    url: format!("http://{address}/mcp"),
+                    headers: HeaderMap::new(),
+                    oauth: None,
+                    session_id: None,
+                },
+            };
+            let result = tokio::time::timeout(
+                Duration::from_secs(3),
+                connection.call_tool("send_message", json!({"text":"hello"})),
+            )
+            .await;
+            server_task.abort();
+            let error = format!("{:#}", result.unwrap().unwrap_err());
+            assert_eq!(calls.load(Ordering::SeqCst), 1, "{status}: {error}");
+            assert!(
+                error.contains("inspect target state before retrying"),
+                "{error}"
+            );
+            if status.contains(' ') {
+                assert!(error.contains(status), "{error}");
+                assert!(error.contains("unavailable"), "{error}");
+            }
+        }
     }
 
     #[tokio::test]

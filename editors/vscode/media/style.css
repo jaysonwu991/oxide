@@ -2550,29 +2550,18 @@ button.dialog-row:focus-visible {
   width: 100%;
   min-width: 0;
   margin-bottom: 8px;
-  padding: 3px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  padding: 0;
 }
 
-.tool-activity:not(.single) {
-  background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 62%, transparent);
-}
-
-.tool-activity:not(.single):hover,
-.tool-activity:not(.single):focus-within {
-  border-color: var(--vscode-panel-border, rgba(128, 128, 128, 0.28));
-  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
-}
+.tool-activity [hidden] { display: none !important; }
 
 .tool-activity .tahead {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 5px 8px;
-  border-radius: 9px;
+  min-height: 28px;
+  padding: 3px 0;
+  border-radius: 4px;
 }
 
 .tool-activity .tahead[role="button"] {
@@ -2603,10 +2592,14 @@ button.dialog-row:focus-visible {
 }
 
 .tool-activity .ta-label {
-  flex: none;
-  color: var(--vscode-foreground);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
   font-size: 0.91em;
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .tool-activity.failed .ta-label,

@@ -661,6 +661,7 @@ export class Transcript {
   sessionId: string | null = null;
 
   private currentAssistant: AssistantItem | null = null;
+  private assistantPhase: AssistantPhase = "commentary";
   private currentThinking: ThinkingItem | null = null;
   private nextId = 1;
 
@@ -709,6 +710,7 @@ export class Transcript {
     this.busy = false;
     this.sessionId = null;
     this.currentAssistant = null;
+    this.assistantPhase = "commentary";
     this.currentThinking = null;
   }
 
@@ -731,6 +733,7 @@ export class Transcript {
 
   pushUser(text: string, labels: SentChip[]): ViewMessage[] {
     this.currentAssistant = null;
+    this.assistantPhase = "commentary";
     this.currentThinking = null;
     const item: UserItem = {
       id: this.nextId++,
@@ -855,9 +858,10 @@ export class Transcript {
       case "message_update":
         return this.applyDelta(obj(event.assistantMessageEvent));
       case "message_phase": {
-        if (!this.currentAssistant) return [];
         const phase: AssistantPhase =
           str(event.phase) === "final_answer" ? "final_answer" : "commentary";
+        this.assistantPhase = phase;
+        if (!this.currentAssistant) return [];
         this.currentAssistant.phase = phase;
         return [{ k: "phase", id: this.currentAssistant.id, phase }];
       }
@@ -1152,6 +1156,7 @@ export class Transcript {
       messages.push({ k: "remove", id: item.id });
     }
     this.currentAssistant = null;
+    this.assistantPhase = "commentary";
     this.currentThinking = null;
     return messages;
   }
@@ -1202,7 +1207,7 @@ export class Transcript {
       id: this.nextId++,
       kind: "assistant",
       text: "",
-      phase: "commentary",
+      phase: this.assistantPhase,
     };
     this.items.push(item);
     this.currentAssistant = item;
@@ -1220,6 +1225,7 @@ export class Transcript {
   /// A tool call ends the current step: text after it starts a new bubble.
   private closeAssistant(): void {
     this.currentAssistant = null;
+    this.assistantPhase = "commentary";
   }
 
   private closeThinking(): void {

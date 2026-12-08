@@ -752,9 +752,10 @@ results.
 Once history reaches `pruneAboveTokens` and `pruneAboveWindowPercent` of the
 usable context window (the window minus the compaction reserve; whichever is
 larger), large tool results older than the last `keepRecent` results are
-shortened to a head/tail excerpt. A pointer lets the
-model retrieve the full saved evidence. User requests, assistant decisions,
-documents and recent results remain intact. Older failures keep an explicit
+shortened to a head/tail excerpt, including text parts in results that also
+carry images or documents. Media parts are preserved by text shortening.
+A pointer lets the model retrieve the full saved evidence. User requests,
+assistant decisions, documents and recent results remain intact. Older failures keep an explicit
 failure label and their head/tail diagnostics, including the shell exit status;
 the full output is saved before shortening. Session storage retains
 the original transcript. This reduces context without another summarizer call.

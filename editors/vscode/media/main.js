@@ -1710,19 +1710,29 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     return TOOL_ICONS.tool;
   }
 
+  function toolActivitySummary(names) {
+    const grouped = new Map();
+    for (const name of names) {
+      const action = toolActivityAction(name).action;
+      grouped.set(action, (grouped.get(action) || 0) + 1);
+    }
+    return [...grouped].map(([action, count]) => `${action} ${count}`).join(" · ");
+  }
+
   function toolActivityAction(name) {
-    return {
-      read: "Read",
-      bash: "Ran",
-      write: "Edited",
-      edit: "Edited",
-      find: "Searched",
-      grep: "Searched",
-      ls: "Listed",
-      web_search: "Searched web",
-      web_fetch: "Fetched",
-      webfetch: "Fetched",
+    const action = {
+      read: t("ui.toolAction.read", "Read"),
+      bash: t("ui.toolAction.ran", "Ran"),
+      write: t("ui.toolAction.edited", "Edited"),
+      edit: t("ui.toolAction.edited", "Edited"),
+      find: t("ui.toolAction.searched", "Searched"),
+      grep: t("ui.toolAction.searched", "Searched"),
+      ls: t("ui.toolAction.listed", "Listed"),
+      web_search: t("ui.toolAction.searchedWeb", "Searched web"),
+      web_fetch: t("ui.toolAction.fetched", "Fetched"),
+      webfetch: t("ui.toolAction.fetched", "Fetched"),
     }[name] || toolDisplayName(name);
+    return { action, icon: toolIcon(name) };
   }
 
   const PULL_REQUEST_URL =
@@ -2863,13 +2873,10 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     const failed = activity.tools.filter((entry) => entry.item.isError).length;
     const running = activity.tools.slice().reverse().find((entry) => entry.item.running);
     const current = running || activity.tools.at(-1);
-    const unresolved = failed > 0 && !running && Boolean(activity.tools.at(-1)?.item.isError);
-    const recovered = failed > 0 && !running && !unresolved;
+    const unresolved = failed > 0;
     let summary = t("ui.toolCalls", "{count} tool calls", { count });
     if (failed) {
-      summary += ` \u00b7 ${recovered
-        ? t("ui.recoveredToolCalls", "{count} recovered", { count: failed })
-        : t("ui.failedToolCalls", "{count} failed", { count: failed })}`;
+      summary += ` \u00b7 ${t("ui.failedToolCalls", "{count} failed", { count: failed })}`;
     }
     activity.wrap.classList.toggle("single", count === 1);
     activity.wrap.classList.toggle("failed", unresolved);
@@ -2883,39 +2890,13 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
       activity.head.removeAttribute("role");
       activity.head.removeAttribute("aria-expanded");
     }
-    activity.label.textContent = t("ui.toolActivity", "Tool activity");
+    activity.label.textContent = toolActivitySummary(activity.tools.map((entry) => entry.item.name));
     activity.label.hidden = count <= 1;
     activity.mark.setAttribute("aria-hidden", "true");
     activity.mark.innerHTML = current ? toolIcon(current.item.name) : TOOL_ICONS.tool;
-    activity.mark.hidden = count > 1;
-    activity.kinds.hidden = count <= 1;
+    activity.mark.hidden = false;
+    activity.kinds.hidden = true;
     activity.kinds.textContent = "";
-    if (count > 1) {
-      const grouped = new Map();
-      for (const tool of activity.tools) {
-        const action = toolActivityAction(tool.item.name);
-        grouped.set(action, (grouped.get(action) || 0) + 1);
-      }
-      for (const [action, amount] of grouped) {
-        const kind = document.createElement("span");
-        kind.className = "ta-kind";
-        const icon = document.createElement("span");
-        icon.className = "ta-kind-icon";
-        icon.setAttribute("aria-hidden", "true");
-        const tool = activity.tools.find((item) => toolActivityAction(item.item.name) === action);
-        icon.innerHTML = toolIcon(tool?.item.name || "");
-        const text = document.createElement("span");
-        text.textContent = action;
-        kind.append(icon, text);
-        if (amount > 1) {
-          const number = document.createElement("span");
-          number.className = "ta-kind-count";
-          number.textContent = String(amount);
-          kind.appendChild(number);
-        }
-        activity.kinds.appendChild(kind);
-      }
-    }
     activity.detail.textContent = current
       ? toolSummary(current.item.name, current.item.args).text
       : "";

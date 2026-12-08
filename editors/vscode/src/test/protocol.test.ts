@@ -234,6 +234,26 @@ describe("Transcript", () => {
     );
   });
 
+  it("retains an early phase without changing committed messages or creating empty bubbles", () => {
+    const transcript = new Transcript();
+    const delta = (text: string) => transcript.apply({type: "message_update",
+      assistantMessageEvent: {type: "text_delta", delta: text}});
+    delta("progress");
+    transcript.apply({type: "thinking_done"});
+    assert.deepEqual(transcript.apply({type: "message_phase", phase: "final_answer"}), []);
+    assert.equal(transcript.items.length, 1);
+    assert.equal((transcript.items[0] as AssistantItem).phase, "commentary");
+    delta("answer");
+    assert.equal((transcript.items[1] as AssistantItem).phase, "final_answer");
+    transcript.apply({type: "thinking_done"});
+    delta("next step");
+    assert.equal((transcript.items[2] as AssistantItem).phase, "commentary");
+    transcript.apply({type: "message_phase", phase: "final_answer"});
+    transcript.apply({type: "auto_retry_start", attempt: 1, maxAttempts: 3});
+    delta("retry");
+    assert.equal((transcript.items.at(-1) as AssistantItem).phase, "commentary");
+  });
+
   it("builds a tool card from the call and finishes it with the result", () => {
     const transcript = new Transcript((name) => (name === "edit" ? "diff-text" : null));
     const pushed = transcript.apply({

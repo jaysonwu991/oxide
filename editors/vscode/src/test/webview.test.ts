@@ -4159,19 +4159,19 @@ describe("webview tool card", () => {
     assert.equal(activities.length, 1);
     assert.equal(head.hidden, false);
     assert.equal(activity.querySelector(".tabody")!.hidden, true);
-    assert.equal(activity.querySelector(".ta-label")!.textContent, "Tool activity");
+    assert.equal(activity.querySelector(".ta-label")!.textContent, "Read 1 · Searched 1 · Edited 1");
     assert.match(head.getAttribute("aria-label")!, /^3 tool calls · 1 failed/);
     assert.deepEqual(
       activity.querySelectorAll(".ta-kind").map((kind) => kind.children[1]?.textContent),
-      ["Read", "Searched", "Edited"],
+      [],
     );
     assert.equal(head.getAttribute("role"), "button");
     assert.equal(head.getAttribute("aria-expanded"), "false");
     assert.equal(activity.classList.contains("failed"), true);
 
     send({ k: "push", item: { id: 5, kind: "tool", name: "read", args: '{"path":"src/two.rs"}', output: "corrected", running: false } });
-    assert.match(head.getAttribute("aria-label")!, /^4 tool calls · 1 recovered/);
-    assert.equal(activity.classList.contains("failed"), false);
+    assert.match(head.getAttribute("aria-label")!, /^4 tool calls · 1 failed/);
+    assert.equal(activity.classList.contains("failed"), true);
 
     head.fire("click");
     assert.equal(activity.querySelector(".tabody")!.hidden, false);
@@ -4202,7 +4202,7 @@ describe("webview tool card", () => {
     }));
     const activities = byId.get("transcript")!.querySelectorAll(".tool-activity");
     assert.equal(activities.length, 2);
-    assert.equal(activities[0].querySelector(".ta-label")!.textContent, "Tool activity");
+    assert.equal(activities[0].querySelector(".ta-label")!.textContent, "Read 2");
     assert.match(activities[0].querySelector(".tahead")!.getAttribute("aria-label")!, /^2 tool calls/);
     assert.equal(activities[1].classList.contains("single"), true);
   });

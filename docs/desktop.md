@@ -68,6 +68,38 @@ node check-shell.mjs
 
 The page's behavior is covered by `node crates/desktop/check-app.mjs`.
 
+## Interaction state
+
+Rail selection follows the visible page. Reading a chat does not select the
+New Chat action, and closing Settings or Projects clears that page's selection.
+Back also returns from Projects when no chat history exists. New Chat has a
+neutral resting appearance. Pointer activation suppresses focus outlines left
+by scripted focus returns; keyboard input restores the normal focus indicators.
+
+Streaming events do not rebuild unchanged chat tabs or scroll their strip.
+Actual title/status changes retain the focused control and horizontal position.
+Unchanged sidebar refreshes retain their nodes and open menus. Overlapping
+session listings accept only the latest response, preventing an older result
+from rolling the sidebar back.
+
+Asynchronous dialogs open before loading and bind their responses to the current
+project and opening. Dismissal or a newer dialog invalidates pending reads, so
+late provider/Agent replies cannot reopen a dismissed view. Loading dialogs take
+keyboard focus immediately; connection submission is single-flight, and a late
+login response cannot close a newly opened dialog or clear its new key draft. Theme colors,
+approvals, command catalogs, project facts and memories retain their request's
+project; newer reads and explicit theme choices take precedence. Pending clear
+operations do not reopen approvals after dismissal, and memory actions reject
+rows from an obsolete project. Confirm and rename promises resolve as cancelled
+when replaced or closed, allowing the awaiting operation to finish. Activity
+rows retain their nodes and keyboard focus while their displayed content is
+unchanged. Background configuration reads also preserve reasoning choices made
+after the read started, and context-window refreshes cannot roll back a newer
+model selection. Shift+Tab cycles reasoning only inside the composer; other
+fields and dialogs retain native backward focus navigation. A slow slash command
+consumes only its original draft, preserving text or attachments added while it
+was waiting and avoiding writes into a different chat's composer.
+
 ## Tauri bridge
 
 `tauri.conf.json` enables the global Tauri API only so the local page can install

@@ -778,6 +778,7 @@ pub struct App {
     pub cwd: String,
     pub git_branch: Option<String>,
     pub assistant_open: bool,
+    assistant_phase: MessagePhase,
     pub pending_approval: Option<PendingApproval>,
     pub connect: Option<ConnectState>,
     /// A browser login the key handler asked for, started by the event loop
@@ -999,6 +1000,7 @@ impl App {
             cwd,
             git_branch,
             assistant_open: false,
+            assistant_phase: MessagePhase::Commentary,
             pending_approval: None,
             connect: None,
             pending_login: None,
@@ -1078,6 +1080,13 @@ impl App {
         if let Some(banner) = banner {
             self.items.push(banner);
         }
+        self.close_assistant();
+        let calls: std::collections::BTreeMap<_, _> = self
+            .history
+            .iter()
+            .flat_map(|message| message.tool_calls.iter().flatten())
+            .map(|call| (call.id.as_str(), &call.function))
+            .collect();
         for message in &self.history {
             match message.role.as_str() {
                 "user" => {
@@ -1104,9 +1113,12 @@ impl App {
                 "tool" => {
                     let output = message.display().unwrap_or_default();
                     let is_error = output.starts_with("error:");
+                    let call = message.tool_call_id.as_deref().and_then(|id| calls.get(id));
                     self.items.push(ChatItem::ToolResult {
-                        name: "tool".to_string(),
-                        args: "{}".to_string(),
+                        name: call.map_or("tool", |call| call.name.as_str()).to_string(),
+                        args: call
+                            .map_or("{}", |call| call.arguments.as_str())
+                            .to_string(),
                         output: output
                             .strip_prefix("error:")
                             .map(str::trim_start)
@@ -1262,7 +1274,7 @@ impl App {
         if !self.assistant_open {
             self.items.push(ChatItem::Assistant {
                 text: String::new(),
-                phase: MessagePhase::Commentary,
+                phase: self.assistant_phase,
             });
             self.assistant_open = true;
         }
@@ -1274,17 +1286,20 @@ impl App {
     }
 
     pub fn set_assistant_phase(&mut self, phase: MessagePhase) {
-        let Some(index) = self
-            .items
-            .iter()
-            .rposition(|item| matches!(item, ChatItem::Assistant { .. }))
-        else {
+        self.assistant_phase = phase;
+        if !self.assistant_open {
             return;
-        };
-        if let Some(ChatItem::Assistant { phase: current, .. }) = self.items.get_mut(index) {
+        }
+        let index = self.items.len().saturating_sub(1);
+        if let Some(ChatItem::Assistant { phase: current, .. }) = self.items.last_mut() {
             *current = phase;
             self.mark_render_dirty(index);
         }
+    }
+
+    pub fn close_assistant(&mut self) {
+        self.assistant_open = false;
+        self.assistant_phase = MessagePhase::Commentary;
     }
 
     /// Toggle whether long tool output is shown in full or collapsed, and
@@ -1363,9 +1378,9 @@ impl App {
     pub fn discard_assistant(&mut self) {
         if self.assistant_open {
             self.items.pop();
-            self.assistant_open = false;
             self.mark_render_dirty(self.items.len());
         }
+        self.close_assistant();
     }
 
     pub fn mark_render_dirty(&mut self, index: usize) {
@@ -1535,6 +1550,83 @@ mod tests {
 
     fn test_app() -> App {
         App::new("gpt-4o".into(), ".".into(), Reasoning::Auto)
+    }
+
+    #[test]
+    fn phases_can_arrive_before_text_without_relabeling_a_committed_reply() {
+        let mut app = test_app();
+        app.push_assistant_delta("progress".into());
+        app.close_assistant();
+        app.set_assistant_phase(MessagePhase::FinalAnswer);
+        assert_eq!(app.items.len(), 1);
+        assert!(matches!(
+            app.items[0],
+            ChatItem::Assistant {
+                phase: MessagePhase::Commentary,
+                ..
+            }
+        ));
+        app.push_assistant_delta("answer".into());
+        assert!(matches!(
+            app.items[1],
+            ChatItem::Assistant {
+                phase: MessagePhase::FinalAnswer,
+                ..
+            }
+        ));
+        app.close_assistant();
+        app.push_assistant_delta("next step".into());
+        assert!(matches!(
+            app.items[2],
+            ChatItem::Assistant {
+                phase: MessagePhase::Commentary,
+                ..
+            }
+        ));
+        app.set_assistant_phase(MessagePhase::FinalAnswer);
+        app.discard_assistant();
+        app.push_assistant_delta("retry".into());
+        assert!(matches!(
+            app.items[2],
+            ChatItem::Assistant {
+                phase: MessagePhase::Commentary,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn reopened_tool_results_keep_call_names_arguments_and_failures() {
+        let mut app = test_app();
+        let calls = serde_json::from_value(serde_json::json!([
+            {"id":"read-id","type":"function","function":{"name":"read","arguments":"{\"path\":\"a.rs\"}"}},
+            {"id":"edit-id","type":"function","function":{"name":"edit","arguments":"{\"path\":\"b.rs\"}"}}
+        ])).unwrap();
+        app.reset_history(vec![
+            Message::assistant("Inspecting the target", calls),
+            Message::tool("edit-id", "error: ambiguous edit"),
+            Message::tool("read-id", "source"),
+        ]);
+        let results: Vec<_> = app
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                ChatItem::ToolResult {
+                    name,
+                    args,
+                    is_error,
+                    ..
+                } => Some((name.as_str(), args.as_str(), *is_error)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            results,
+            vec![
+                ("edit", r#"{"path":"b.rs"}"#, true),
+                ("read", r#"{"path":"a.rs"}"#, false),
+            ]
+        );
     }
 
     #[test]
