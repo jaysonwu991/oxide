@@ -70,6 +70,11 @@ The page's behavior is covered by `node crates/desktop/check-app.mjs`.
 
 ## Interaction state
 
+Sidebar project names switch the composer to that project; the separate arrow
+folds its chats without switching. Right-click a project or saved chat to open
+its actions, including pin and archive. Hover previews never replace an actions
+menu opened by click or keyboard.
+
 Rail selection follows the visible page. Reading a chat does not select the
 New Chat action, and closing Settings or Projects clears that page's selection.
 Back also returns from Projects when no chat history exists. New Chat has a

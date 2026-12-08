@@ -15579,6 +15579,7 @@ function stopTitleMarquee(name) {
 }
 
 async function showThreadDetails(session, row) {
+  if (sidebarCardOrigin === "click") return;
   closeSidebarCards();
   const card = document.createElement("div");
   card.className = "sidebar-floating-card thread-details-card";
@@ -15992,17 +15993,21 @@ async function renderProjectsTree() {
     projectItem.setAttribute("role", "treeitem");
     projectItem.setAttribute("tabindex", "0");
     
-    const icon = document.createElement("div");
-    icon.className = "icon";
-    icon.innerHTML = ICONS.folder;
-
     const collapsed = state.collapsedSidebarProjects.has(project.id);
     projectItem.setAttribute("aria-expanded", String(!collapsed));
     projectItem.setAttribute(
       "aria-label",
-      t("ui.toggleProjectChats", "Expand or collapse chats in {value0}", { value0: project.name }),
+      t("ui.switchProject", "Switch to {value0}", { value0: project.name }),
     );
-    projectItem.appendChild(icon);
+    projectItem.title = project.path;
+    const disclosure = document.createElement("button");
+    disclosure.type = "button";
+    disclosure.className = "icon project-collapse";
+    disclosure.innerHTML = ICONS.caret;
+    disclosure.title = t("ui.toggleProjectChats", "Expand or collapse chats in {value0}", { value0: project.name });
+    disclosure.setAttribute("aria-label", disclosure.title);
+    disclosure.setAttribute("aria-expanded", String(!collapsed));
+    projectItem.appendChild(disclosure);
     
     const name = document.createElement("div");
     name.className = "name";
@@ -16043,6 +16048,10 @@ async function renderProjectsTree() {
       showProjectActions(project, sessionsForProject, projectItem, moreBtn);
     };
     projectItem.appendChild(moreBtn);
+    projectItem.oncontextmenu = (event) => {
+      event.preventDefault();
+      showProjectActions(project, sessionsForProject, projectItem, moreBtn);
+    };
 
     const newTaskBtn = document.createElement("button");
     newTaskBtn.type = "button";
@@ -16125,20 +16134,29 @@ async function renderProjectsTree() {
     sessionsContainer.setAttribute("role", "group");
     sessionsContainer.hidden = collapsed;
     projectItem.setAttribute("aria-controls", sessionsContainer.id);
+    disclosure.setAttribute("aria-controls", sessionsContainer.id);
     const toggleProject = () => {
       const folded = !state.collapsedSidebarProjects.has(project.id);
       if (folded) state.collapsedSidebarProjects.add(project.id);
       else state.collapsedSidebarProjects.delete(project.id);
       sessionsContainer.hidden = folded;
       projectItem.setAttribute("aria-expanded", String(!folded));
+      disclosure.setAttribute("aria-expanded", String(!folded));
     };
-    projectItem.onclick = toggleProject;
+    disclosure.onclick = (event) => {
+      event.stopPropagation();
+      toggleProject();
+    };
+    projectItem.onclick = () => {
+      closeSidebarCards();
+      if (project.path !== state.project) return selectProject(project);
+    };
     projectItem.onkeydown = (event) => {
       if (event.target !== projectItem) return;
       const folded = state.collapsedSidebarProjects.has(project.id);
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        toggleProject();
+        projectItem.onclick();
       } else if (event.key === "ArrowRight" && folded) {
         event.preventDefault();
         toggleProject();
@@ -16271,6 +16289,10 @@ async function renderProjectsTree() {
           showThreadActions(session, sessionItem, moreBtn);
         };
         actions.appendChild(moreBtn);
+        sessionItem.oncontextmenu = (event) => {
+          event.preventDefault();
+          showThreadActions(session, sessionItem, moreBtn);
+        };
       }
       if (pull && !running) actions.appendChild(pullButton(pull));
       if (actions.children.length) sessionItem.appendChild(actions);

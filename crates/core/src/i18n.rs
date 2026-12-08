@@ -859,6 +859,7 @@ pub const CATALOG: &[(&str, &str, &str)] = &[
     ("ui.couldNotRemoveProject", "Could not remove project: {value0}", "无法移除项目：{value0}"),
     ("ui.projectOptionsFor", "Project options for {value0}", "{value0} 的项目选项"),
     ("ui.newTaskIn", "New task in {value0}", "在 {value0} 中新建任务"),
+    ("ui.switchProject", "Switch to {value0}", "切换到 {value0}"),
     ("ui.toggleProjectChats", "Expand or collapse chats in {value0}", "展开或折叠 {value0} 中的聊天"),
     ("ui.runsInTheWorktree", "Runs in the worktree {value0}", "在工作树 {value0} 中运行"),
     ("ui.showMoreProjects", "Show {value0} more projects", "再显示 {value0} 个项目"),

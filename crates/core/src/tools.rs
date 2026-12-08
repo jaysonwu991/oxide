@@ -1648,9 +1648,19 @@ fn collect_edits_with_path(
 ) -> Result<()> {
     match value {
         Value::Array(items) => {
+            let mut errors = Vec::new();
             for (index, item) in items.iter().enumerate() {
-                collect_edits_with_path(item, out, inherited, &format!("{location}[{index}]"))?;
+                if let Err(error) =
+                    collect_edits_with_path(item, out, inherited, &format!("{location}[{index}]"))
+                {
+                    errors.push(error.to_string());
+                }
             }
+            anyhow::ensure!(
+                errors.is_empty(),
+                "{}\nNo edits were applied. Correct every invalid replacement before retrying the batch.",
+                errors.join("\n")
+            );
         }
         Value::Object(_) => {
             let path = edit_path_value(value).or(inherited);
@@ -5628,7 +5638,14 @@ async fn bash(cwd: &Path, args: &Value, progress: &Progress) -> Result<ToolOutpu
     let checks_pending = exit == GH_PENDING_EXIT && pending_pr_checks(command, &pipeline_status);
     #[cfg(not(unix))]
     let checks_pending = exit == GH_PENDING_EXIT && pending_pr_checks(command);
+    #[cfg(unix)]
+    let stderr_empty = stderr.tail_text().trim().is_empty();
     let mut output = finish_bash_output(stdout, stderr, if reader_closed { 0 } else { exit })?;
+    #[cfg(unix)]
+    let outdated =
+        exit == 1 && stderr_empty && outdated_packages(command, &pipeline_status, &output);
+    #[cfg(not(unix))]
+    let outdated = false;
     #[cfg(unix)]
     let checks_failed = exit == 1 && failed_pr_checks(command, &pipeline_status, &output);
     #[cfg(not(unix))]
@@ -5656,6 +5673,9 @@ async fn bash(cwd: &Path, args: &Value, progress: &Progress) -> Result<ToolOutpu
     }
     if no_matches {
         output.push_str(" (search returned no matches)");
+    }
+    if outdated {
+        output.push_str(" (outdated packages available)");
     }
     let status_note = (exit == 1)
         .then(|| status_only_exit_note(command))
@@ -5686,10 +5706,50 @@ async fn bash(cwd: &Path, args: &Value, progress: &Progress) -> Result<ToolOutpu
             && !checks_pending
             && !run_pending
             && !checks_failed
+            && !outdated
             && status_note.is_none()
             && !ref_not_found,
         ..ToolOutput::text(output)
     })
+}
+
+#[cfg(unix)]
+fn outdated_packages(command: &str, statuses: &str, output: &str) -> bool {
+    let Some(stages) = status_pipeline(command, 1) else {
+        return false;
+    };
+    let first = strip_redirections(stages[0]);
+    let words = grep_shell_words(&first);
+    let Some(index) = shell_command_index(&words) else {
+        return false;
+    };
+    if shell_word_name(words[index]) != "pnpm"
+        || words
+            .get(index + 1)
+            .map(|word| word.trim_matches(['\'', '"']))
+            != Some("outdated")
+        || !stages[1..].iter().all(|stage| text_filter_command(stage))
+    {
+        return false;
+    }
+    let Ok(statuses) = statuses
+        .lines()
+        .map(str::parse::<i32>)
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        return false;
+    };
+    statuses.len() == stages.len() + 1
+        && statuses[..2] == [1, 1]
+        && statuses[2..].iter().all(|status| *status == 0)
+        && !output.contains("ERR_PNPM")
+        && !output.to_ascii_lowercase().contains("error:")
+        && output.lines().any(|line| {
+            line.contains("Package") && line.contains("Current") && line.contains("Latest")
+        })
+        && output
+            .lines()
+            .any(|line| line.contains('│') && line.contains(|c: char| c.is_ascii_digit()))
 }
 
 /// Commands whose exit 1 is a result rather than a failed invocation. The
@@ -8201,6 +8261,29 @@ mod tests {
             missing_old.text
         );
 
+        let invalid_batch = execute(
+            &call(
+                "edit",
+                json!({"path": "f.rs", "edits": [
+                    {"oldText": "let x = 1;", "newText": "let x = 3;"},
+                    {"newText": "missing target"},
+                    {"oldText": "missing replacement"}
+                ]}),
+            ),
+            &dir,
+            &mcp,
+            &progress,
+        )
+        .await;
+        assert!(invalid_batch.is_error);
+        assert!(invalid_batch.text.contains("edits[1] is missing `oldText`"));
+        assert!(invalid_batch.text.contains("edits[2] is missing `newText`"));
+        assert!(invalid_batch.text.contains("No edits were applied"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("f.rs")).unwrap(),
+            "let x = 1;\n"
+        );
+
         let missing_new = execute(
             &call(
                 "edit",
@@ -9838,6 +9921,49 @@ mod tests {
         .await;
         assert!(!ok.is_error, "{}", ok.text);
         assert!(ok.text.ends_with("[exit: 0]"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn bash_outdated_status_requires_a_report_and_successful_filters() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("oxide_outdated_status_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let binary = dir.join("pnpm");
+        std::fs::write(&binary, "#!/bin/sh\nprintf '│ Package │ Current │ Latest │\\n│ example │ 1.0.0 │ 2.0.0 │\\n'\nif [ \"$2\" = '--broken' ]; then printf 'ERR_PNPM_FETCH: registry unavailable\\n'; fi\nif [ \"$2\" = '--stderr' ]; then printf 'registry unavailable\\n' >&2; fi\nexit 1\n").unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let binary = binary.display();
+        for (command, failed) in [
+            (format!("'{binary}' outdated"), false),
+            (
+                format!("printf 'version\\n'; '{binary}' outdated 2>&1 | tail -20"),
+                false,
+            ),
+            (
+                format!("'{binary}' outdated --broken 2>&1 | tail -20"),
+                true,
+            ),
+            (format!("'{binary}' outdated --stderr | tail -20"), true),
+            (format!("'{binary}' install"), true),
+            (format!("'{binary}' outdated | grep 'absent'"), true),
+        ] {
+            let output = execute(
+                &call("bash", json!({"command": command})),
+                &dir,
+                &McpRegistry::default(),
+                &Progress::default(),
+            )
+            .await;
+            assert_eq!(output.is_error, failed, "{command}: {}", output.text);
+            assert_eq!(
+                output.text.contains("outdated packages available"),
+                !failed,
+                "{}",
+                output.text
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A pipeline whose reader stops early is the command doing what it was

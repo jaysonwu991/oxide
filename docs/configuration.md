@@ -230,6 +230,7 @@ oxide clipboard --json
 | `OXIDE_EXPERIMENTAL` | Set to `1` to show Pi's `xp` marker in the footer. |
 | `OXIDE_COMPACTION_ENABLED` | Enable/disable automatic context compaction. |
 | `OXIDE_COMPACTION_RESERVE_TOKENS` | Tokens reserved for the response before compaction triggers. |
+| `OXIDE_COMPACTION_MAX_HISTORY_TOKENS` | Estimated history size that triggers earlier compaction; default 96000, 0 disables this extra threshold. |
 | `OXIDE_COMPACTION_KEEP_RECENT_TOKENS` | Recent tokens kept verbatim when compacting. |
 | `OXIDE_TRUNCATION_DIR` | Directory for saved truncated tool output (default `truncated/` in the config dir). |
 | `OXIDE_NOTIFY_ON_COMPLETE` / `OXIDE_NOTIFY_SOUND` | Override the desktop-notification flags (`/notify`). |
@@ -786,7 +787,10 @@ Selections, including an empty replacement, survive reopening the session.
 
 ### Context compaction
 
-Oxide compacts Pi-style once the outgoing context approaches the model window. It
+Oxide compacts Pi-style once the outgoing context approaches the model window or
+the estimated conversation history exceeds 96,000 tokens. History estimates
+include retained reasoning blocks and signatures. This keeps long runs from
+growing to a large model's full window before reclaiming older work. Oxide
 walks back from the newest message until `keepRecentTokens` is reached and
 summarizes the older span into a structured handoff (goal, progress, decisions,
 next steps, critical context, plus cumulative read/modified file lists), keeping
@@ -813,14 +817,18 @@ Settings live under `compaction` in `settings.json` (global) or
     "enabled": true,
     "reserveTokens": 16384,
     "keepRecentTokens": 20000,
+    "maxHistoryTokens": 96000,
     "modelOverrides": { "openai/gpt-4o": { "reserveTokens": 400000 } }
   }
 }
 ```
 
 Compaction triggers above `contextWindow - reserveTokens`, where the window is
-`OXIDE_CONTEXT_LIMIT` or the model default. `OXIDE_COMPACTION_ENABLED`,
-`OXIDE_COMPACTION_RESERVE_TOKENS`, and `OXIDE_COMPACTION_KEEP_RECENT_TOKENS`
+`OXIDE_CONTEXT_LIMIT` or the model default, or when estimated history exceeds
+`maxHistoryTokens`. The history threshold is at least twice `keepRecentTokens`
+to leave room for the retained tail; set it to `0` to use only the window limit.
+Like the other budgets, it supports per-model overrides. `OXIDE_COMPACTION_ENABLED`,
+`OXIDE_COMPACTION_RESERVE_TOKENS`, `OXIDE_COMPACTION_MAX_HISTORY_TOKENS`, and `OXIDE_COMPACTION_KEEP_RECENT_TOKENS`
 override the file settings. Each compaction is appended to the session log as a
 `compaction` entry anchored at `firstKeptEntryId` and replayed on resume, so the
 model sees the same compacted view. Manual compaction is `/compact [focus]` in
