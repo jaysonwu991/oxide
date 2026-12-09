@@ -148,7 +148,7 @@ const SUGGESTIONS = [
 
 // The sidebar follows Codex's disclosure model for a project's chats: enough
 // to be useful at a glance, with an explicit expansion instead of one
-// unbounded wall of chats. Expansions live only for this window; the
+// unbounded wall of chats. Disclosure choices persist across launches; the
 // underlying project order and complete session list are unchanged. The
 // project list itself is never capped: every registered project is shown.
 const SIDEBAR_THREAD_LIMIT = 5;
@@ -198,7 +198,7 @@ const GLYPHS = {
   download: '<path d="M12 4v10m-4-4 4 4 4-4M5 14v5h14v-5"/>',
   keyboard:
     '<rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9"/>',
-  pin: '<path d="m14 4 6 6-3 1-4 4-1 5-3-6-5-3 5-1 4-4Z"/>',
+  pin: '<path d="M9 3h6M10 3v6l-4 5v2h12v-2l-4-5V3M12 16v6"/>',
   "pull-request":
     '<circle cx="6" cy="5" r="2.4"/><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="19" r="2.4"/><path d="M6 7.4v9.2M18 16.6v-8a2 2 0 0 0-2-2H8"/>',
   archive: '<path d="M4 8h16M5 8v11h14V8M3 4h18v4H3ZM9 12h6"/>',
@@ -405,9 +405,9 @@ const state = {
   projects: [],
   projectName: "",
   sessions: [],
-  expandedSidebarProjects: new Set(),
-  collapsedSidebarProjects: new Set(),
-  projectsCollapsed: false,
+  expandedSidebarProjects: savedSidebarSet("expandedSidebarProjects"),
+  collapsedSidebarProjects: savedSidebarSet("collapsedSidebarProjects"),
+  projectsCollapsed: sidebarPref("projectsCollapsed", "false") === "true",
   chatSort: sidebarPref("chatSort", "updated") === "created"
     ? "updated"
     : sidebarPref("chatSort", "updated"),
@@ -7335,6 +7335,7 @@ function overlayReadGuard(id) {
 }
 
 function closeOverlays(except) {
+  closeSidebarCards();
   overlayEpoch++;
   if (except !== "confirm-modal" && confirmResolution) resolveConfirm(false);
   if (except !== "rename-modal" && renameResolution) resolveRename(null);
@@ -11514,7 +11515,7 @@ async function renderArchived() {
     restore.textContent = t("archived.unarchive", "Unarchive");
     restore.onclick = async () => {
       try {
-        state.sessions = await invoke("unarchive_session", { id: session.id, pinned: Boolean(session.pinned) });
+        if (!await mutateSession("unarchive_session", { id: session.id, pinned: Boolean(session.pinned) })) return;
         await loadSessions();
         await renderArchived();
       } catch (error) {
@@ -13863,6 +13864,7 @@ function initSidebarResize() {
   // Keep a comfortable reading column for the transcript.
   const maxWidth = () => Math.max(MIN, window.innerWidth - 475);
   const clamp = (width) => Math.max(MIN, Math.min(maxWidth(), Math.round(width)));
+  let preferredWidth;
   const apply = (width, persist) => {
     const next = clamp(width);
     chatSidebar.style.width = `${next}px`;
@@ -13872,12 +13874,16 @@ function initSidebarResize() {
     // for screen readers.
     handle.setAttribute("aria-valuenow", String(next));
     handle.setAttribute("aria-valuemax", String(maxWidth()));
-    if (persist) localStorage.setItem(STORAGE_KEY, String(next));
+    if (persist) {
+      preferredWidth = next;
+      localStorage.setItem(STORAGE_KEY, String(next));
+    }
     paintDockToggles();
   };
 
   const saved = Number(localStorage.getItem(STORAGE_KEY) || 0);
-  apply(saved > 0 ? saved : activeSidebar().getBoundingClientRect().width, false);
+  preferredWidth = saved > 0 ? saved : activeSidebar().getBoundingClientRect().width;
+  apply(preferredWidth, false);
 
   handle.addEventListener("pointerdown", (event) => {
     event.preventDefault();
@@ -13917,13 +13923,14 @@ function initSidebarResize() {
     customizeSidebar.style.width = "";
     document.body.style.removeProperty("--sidebar-width");
     const current = activeSidebar().getBoundingClientRect().width;
+    preferredWidth = current;
     paintDockToggles();
     handle.setAttribute("aria-valuenow", String(Math.round(current)));
     handle.setAttribute("aria-valuemax", String(maxWidth()));
   });
 
   window.addEventListener("resize", () => {
-    apply(activeSidebar().getBoundingClientRect().width, false);
+    apply(preferredWidth, false);
   });
 }
 
@@ -14374,6 +14381,7 @@ function init() {
   // anything of its own; the markup it was authored in stands until then.
   void loadLanguage();
   el("projects-collapse-icon").innerHTML = ICONS.caret;
+  setProjectsCollapsed(state.projectsCollapsed);
   el("projects-collapse").onclick = () => setProjectsCollapsed(!state.projectsCollapsed);
   el("projects-options").onclick = () => openOrganizeMenu(el("projects-options"));
   const focusButton = el("filter-chats");
@@ -15467,28 +15475,10 @@ function showThreadActions(session, row, trigger, focusMenu = true) {
     "aria-label",
     t("ui.threadActions", "{value0} thread actions", { value0: sessionLabel(session) }),
   );
-  const head = document.createElement("div");
-  head.className = "sidebar-card-head";
-  head.setAttribute("role", "presentation");
-  const heading = document.createElement("strong");
-  heading.textContent = sessionLabel(session);
-  const titleIcon = document.createElement("span");
-  titleIcon.className = "sidebar-card-icon";
-  titleIcon.innerHTML = ICONS.chat;
-  head.append(titleIcon, heading);
-  const meta = document.createElement("div");
-  meta.className = "sidebar-card-meta";
-  meta.setAttribute("role", "presentation");
-  const metaIcon = document.createElement("span");
-  metaIcon.innerHTML = ICONS.folder;
-  const metaText = document.createElement("span");
-  metaText.textContent = `${projectNameOf(sessionProject(session))} · ${sessionAge(session.modified_at || session.created_at)}`;
-  meta.append(metaIcon, metaText);
-
   const action = (className, drawing, label) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = `sidebar-card-row sidebar-card-action ${className}`;
+    button.className = `sidebar-menu-item ${className}`;
     button.setAttribute("role", "menuitem");
     const icon = document.createElement("span");
     icon.innerHTML = drawing;
@@ -15500,11 +15490,11 @@ function showThreadActions(session, row, trigger, focusMenu = true) {
   const pin = action(
     "thread-action-pin",
     ICONS.pin,
-    session.pinned ? t("ui.unpinThread", "Unpin thread") : t("ui.pinThread", "Pin thread"),
+    session.pinned ? t("sidebar.unpin", "Unpin") : t("sidebar.pin", "Pin"),
   );
   const archive = session.unstored
     ? null
-    : action("thread-action-archive", ICONS.archive, t("ui.archiveThread", "Archive thread"));
+    : action("thread-action-archive", ICONS.archive, t("sidebar.archive", "Archive"));
   if (archive && turnInThread(session.id)) {
     archive.disabled = true;
     archive.title = t(
@@ -15512,7 +15502,7 @@ function showThreadActions(session, row, trigger, focusMenu = true) {
       "Stop this thread's turn before archiving it",
     );
   }
-  card.append(head, meta, pin);
+  card.appendChild(pin);
   if (archive) card.appendChild(archive);
   const menuItems = [pin, ...(archive && !archive.disabled ? [archive] : [])];
   pin.onclick = async () => {
@@ -15546,7 +15536,13 @@ function showThreadActions(session, row, trigger, focusMenu = true) {
     event.preventDefault();
     next?.focus();
   });
-  placeSidebarCard(card, row);
+  document.body.appendChild(card);
+  const anchor = trigger.getBoundingClientRect();
+  const width = card.offsetWidth || 200;
+  const height = card.offsetHeight || 76;
+  card.style.left = `${Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8))}px`;
+  const top = anchor.bottom + 5;
+  card.style.top = `${Math.max(8, Math.min(top + height <= window.innerHeight - 8 ? top : anchor.top - height - 5, window.innerHeight - height - 8))}px`;
   if (focusMenu) pin.focus();
 }
 
@@ -15558,7 +15554,7 @@ function startTitleMarquee(row, name) {
   if (!visible || full <= visible) return;
   let reserve = 0;
   const nameRight = name.getBoundingClientRect?.().right;
-  for (const action of row.querySelectorAll(".row-thread-more, .session-run, .session-pull")) {
+  for (const action of row.querySelectorAll(".row-thread-action, .session-run, .session-pull")) {
     const left = action.getBoundingClientRect?.().left;
     if (Number.isFinite(left) && Number.isFinite(nameRight) && left < nameRight) {
       // A running row's strip fades in ahead of its mark, so the title's end
@@ -15633,9 +15629,27 @@ async function showThreadDetails(session, row) {
   }
 }
 
+const sessionMutations = new Set();
+
+async function mutateSession(command, args) {
+  if (sessionMutations.has(args.id)) return false;
+  sessionMutations.add(args.id);
+  ++sessionsLoad;
+  try {
+    const sessions = await invoke(command, args);
+    const updated = sessions.find((session) => session.id === args.id);
+    state.sessions = state.sessions.filter((session) => session.id !== args.id);
+    if (updated) state.sessions.push(updated);
+    return true;
+  } finally {
+    ++sessionsLoad;
+    sessionMutations.delete(args.id);
+  }
+}
+
 async function pinSession(session) {
   try {
-    state.sessions = await invoke("set_session_pinned", { id: session.id, pinned: !session.pinned });
+    if (!await mutateSession("set_session_pinned", { id: session.id, pinned: !session.pinned })) return;
     renderProjectsTree();
     repaintWelcome();
   } catch (error) {
@@ -15652,12 +15666,15 @@ async function archiveSession(session) {
     return;
   }
   try {
-    state.sessions = await invoke("archive_session", { id: session.id });
+    if (!await mutateSession("archive_session", { id: session.id })) return;
     for (let index = chatTabs.length - 1; index >= 0; index--) {
       if (chatTabs[index].id !== activeTabId && chatTabs[index].session === session.id) chatTabs.splice(index, 1);
     }
     paintChatTabs();
     if (state.session === session.id) resetTranscript();
+    for (const [key, record] of threads) {
+      if (record.session === session.id && !record.busy) threads.delete(key);
+    }
     updateRunBanner();
     closeSidebarCards();
     renderProjectsTree();
@@ -15665,7 +15682,7 @@ async function archiveSession(session) {
     showToast(t("ui.chatArchived", "Chat archived"), "info", {
       label: t("ui.undo", "Undo"),
       run: async () => {
-        state.sessions = await invoke("unarchive_session", { id: session.id, pinned: Boolean(session.pinned) });
+        if (!await mutateSession("unarchive_session", { id: session.id, pinned: Boolean(session.pinned) })) return;
         renderProjectsTree();
         repaintWelcome();
       },
@@ -15680,6 +15697,21 @@ function sidebarPref(key, fallback) {
     return localStorage.getItem(`oxide.sidebar.${key}`) || fallback;
   } catch {
     return fallback;
+  }
+}
+
+function savedSidebarSet(key) {
+  try {
+    const value = JSON.parse(sidebarPref(key, "[]"));
+    return new Set(Array.isArray(value) ? value.filter((id) => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSidebarDisclosure() {
+  for (const key of ["expandedSidebarProjects", "collapsedSidebarProjects"]) {
+    try { localStorage.setItem(`oxide.sidebar.${key}`, JSON.stringify([...state[key]])); } catch {}
   }
 }
 
@@ -15725,7 +15757,8 @@ function arrangedSessions(sessions) {
   else if (state.chatFilter === "pulls") rows = rows.filter((session) => pullOf(session));
   if (state.chatSort === "manual") return manualOrderFor(rows);
   const field = state.chatSort === "created" ? "created_at" : "modified_at";
-  return [...rows].sort((a, b) => Number(b[field] || 0) - Number(a[field] || 0));
+  return [...rows].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+    Number(b[field] || b.created_at || 0) - Number(a[field] || a.created_at || 0));
 }
 
 function sidebarMenuItem(
@@ -15851,6 +15884,7 @@ function openOrganizeMenu(trigger) {
       sidebarMenuItem(t("sidebar.expandAll", "Expand all projects"), {
         onclick: () => {
           state.collapsedSidebarProjects.clear();
+          saveSidebarDisclosure();
           close();
           renderProjectsTree();
         },
@@ -15858,6 +15892,7 @@ function openOrganizeMenu(trigger) {
       sidebarMenuItem(t("sidebar.collapseAll", "Collapse all projects"), {
         onclick: () => {
           for (const project of state.projects || []) state.collapsedSidebarProjects.add(project.id);
+          saveSidebarDisclosure();
           close();
           renderProjectsTree();
         },
@@ -15935,9 +15970,51 @@ function showFocusTip(button) {
 }
 
 function setProjectsCollapsed(collapsed) {
+  setSidebarPref("projectsCollapsed", String(collapsed));
   state.projectsCollapsed = collapsed;
   el("sidebar-projects").classList.toggle("projects-collapsed", collapsed);
   el("projects-collapse").setAttribute("aria-expanded", String(!collapsed));
+}
+
+function appendThreadControls(actions, session, row) {
+  if (session.unstored) return;
+  const pin = document.createElement("button");
+  pin.type = "button";
+  pin.className = "row-pin row-thread-action";
+  pin.innerHTML = ICONS.pin;
+  pin.setAttribute("aria-label", session.pinned ? t("ui.unpinThread", "Unpin thread") : t("ui.pinThread", "Pin thread"));
+  pin.setAttribute("aria-pressed", String(Boolean(session.pinned)));
+  pin.onclick = async (event) => {
+    event.stopPropagation();
+    closeSidebarCards();
+    await pinSession(session);
+  };
+  const archive = document.createElement("button");
+  archive.type = "button";
+  archive.className = "row-archive row-thread-action";
+  archive.innerHTML = ICONS.archive;
+  archive.setAttribute("aria-label", t("ui.archiveThread", "Archive thread"));
+  archive.disabled = Boolean(turnInThread(session.id));
+  archive.onclick = async (event) => {
+    event.stopPropagation();
+    closeSidebarCards();
+    await archiveSession(session);
+  };
+  actions.append(pin, archive);
+  row.oncontextmenu = (event) => {
+    event.preventDefault();
+    showThreadActions(session, row, pin);
+  };
+}
+
+function appendSidebarPin(row, session) {
+  if (!session.pinned) return;
+  const pin = document.createElement("span");
+  pin.className = "session-pin";
+  pin.innerHTML = ICONS.pin;
+  pin.setAttribute("role", "img");
+  pin.setAttribute("aria-label", t("sidebar.pinned", "Pinned"));
+  row.appendChild(pin);
 }
 
 let sidebarTreePaintKey = "";
@@ -15954,6 +16031,16 @@ async function renderProjectsTree() {
     [...state.collapsedSidebarProjects], [...state.expandedSidebarProjects]]);
   if (key === sidebarTreePaintKey && container.children.length) return;
   sidebarTreePaintKey = key;
+  const scrollTop = container.scrollTop;
+  const focused = document.activeElement;
+  const focusedRow = focused?.closest?.(".project-item, .session-item, .recent-session-item, .project-show-more");
+  const focusTarget = focusedRow && isInside(focusedRow, container) ? {
+    session: focusedRow.dataset.session,
+    project: focusedRow.dataset.project,
+    recent: focusedRow.classList.contains("recent-session-item"),
+    more: focusedRow.classList.contains("project-show-more"),
+    control: focused === focusedRow ? null : focused.className,
+  } : null;
   closeSidebarCards();
   if (!el("activity-panel").hidden) renderActivity();
   
@@ -15990,7 +16077,7 @@ async function renderProjectsTree() {
     // Project header/button
     const projectItem = document.createElement("div");
     projectItem.className = "project-item" + (project.path === state.project ? " active" : "");
-    projectItem.setAttribute("role", "treeitem");
+    projectItem.setAttribute("role", "button");
     projectItem.setAttribute("tabindex", "0");
     
     const collapsed = state.collapsedSidebarProjects.has(project.id);
@@ -16139,6 +16226,7 @@ async function renderProjectsTree() {
       const folded = !state.collapsedSidebarProjects.has(project.id);
       if (folded) state.collapsedSidebarProjects.add(project.id);
       else state.collapsedSidebarProjects.delete(project.id);
+      saveSidebarDisclosure();
       sessionsContainer.hidden = folded;
       projectItem.setAttribute("aria-expanded", String(!folded));
       disclosure.setAttribute("aria-expanded", String(!folded));
@@ -16188,6 +16276,9 @@ async function renderProjectsTree() {
         "session-item" +
         (session.id === state.session ? " active" : "") +
         (running ? " running" : "");
+      sessionItem.setAttribute("role", "button");
+      sessionItem.setAttribute("tabindex", "0");
+      sessionItem.setAttribute("aria-current", session.id === state.session ? "page" : "false");
       sessionItem.dataset.session = session.id;
       sessionItem.dataset.project = project.path;
       sessionItem.draggable = state.chatSort === "manual";
@@ -16236,19 +16327,19 @@ async function renderProjectsTree() {
         checkout.innerHTML = ICONS.worktree;
         sessionItem.appendChild(checkout);
       }
+      appendSidebarPin(sessionItem, session);
       const sessionName = document.createElement("div");
       sessionName.className = "name";
       sessionName.textContent = label;
       // The hover card already names the thread; a native tooltip would be drawn
       // over it, so the row's extra context is only its accessible description.
+      sessionItem.setAttribute("aria-label", label);
       sessionItem.setAttribute("aria-description", `${
         session.worktree ? `${label} — worktree ${session.worktree}` : label
       }${running ? " — a turn is running" : ""}`);
       sessionItem.appendChild(sessionName);
 
-      // The request is a status at rest; one menu button takes its place while
-      // the row is pointed at, matching Codex Desktop instead of showing pin
-      // and archive as separate controls.
+      // Inline actions overlay the title's tail without changing its width.
       const actions = document.createElement("span");
       actions.className = "session-actions";
       const pull = pullOf(session);
@@ -16266,34 +16357,7 @@ async function renderProjectsTree() {
         actions.classList.add("has-run");
       }
 
-      // A thread the store has not written has no file to remove, so its row
-      // carries no menu: leaving it is what starting a new thread does.
-      if (!session.unstored) {
-        const moreBtn = document.createElement("button");
-        moreBtn.type = "button";
-        moreBtn.className = "row-thread-more";
-        moreBtn.title = t("ui.threadActions", "Thread actions for {value0}", {
-          value0: label,
-        });
-        moreBtn.setAttribute("aria-label", moreBtn.title);
-        moreBtn.setAttribute("aria-haspopup", "menu");
-        moreBtn.setAttribute("aria-controls", "thread-actions-menu");
-        moreBtn.setAttribute("aria-expanded", "false");
-        moreBtn.innerHTML = ICONS.more;
-        moreBtn.onclick = (event) => {
-          event.stopPropagation();
-          if (moreBtn.getAttribute("aria-expanded") === "true") {
-            closeSidebarCards();
-            return;
-          }
-          showThreadActions(session, sessionItem, moreBtn);
-        };
-        actions.appendChild(moreBtn);
-        sessionItem.oncontextmenu = (event) => {
-          event.preventDefault();
-          showThreadActions(session, sessionItem, moreBtn);
-        };
-      }
+      appendThreadControls(actions, session, sessionItem);
       if (pull && !running) actions.appendChild(pullButton(pull));
       if (actions.children.length) sessionItem.appendChild(actions);
 
@@ -16301,23 +16365,39 @@ async function renderProjectsTree() {
         if (event?.metaKey || event?.ctrlKey) openSessionTab(session);
         else selectSessionFromTree(session);
       };
+      sessionItem.onkeydown = (event) => {
+        if (event.target !== sessionItem) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          sessionItem.onclick(event);
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          projectItem.focus();
+        }
+      };
       sessionItem.onauxclick = (event) => {
         if (event.button === 1) { event.preventDefault(); openSessionTab(session); }
       };
       sessionItem.addEventListener("mouseenter", () => {
         startTitleMarquee(sessionItem, sessionName);
-        showThreadDetails(session, sessionItem);
+        cancelSidebarCardHover();
+        if (draggedSessionId || draggedProjectId || sidebarCardOrigin === "click") return;
+        sidebarCardHoverTimer = setTimeout(() => showThreadDetails(session, sessionItem), 500);
       });
       sessionItem.addEventListener("mouseleave", () => {
         stopTitleMarquee(sessionName);
+        cancelSidebarCardHover();
         if (sidebarCardOrigin === "click") return;
         closeSidebarCards();
       });
-      sessionItem.addEventListener("focusin", () => {
+      sessionItem.addEventListener("focusin", (event) => {
         startTitleMarquee(sessionItem, sessionName);
-        showThreadDetails(session, sessionItem);
+        if (event.target === sessionItem && !document.body.classList.contains("pointer-input")) {
+          showThreadDetails(session, sessionItem);
+        }
       });
       sessionItem.addEventListener("focusout", (event) => {
+        if (isInside(event.relatedTarget, sessionItem)) return;
         stopTitleMarquee(sessionName);
         const menu = document.body.querySelector(".thread-actions-card");
         if (menu && event.relatedTarget && isInside(event.relatedTarget, menu)) return;
@@ -16327,15 +16407,20 @@ async function renderProjectsTree() {
       sessionsContainer.appendChild(sessionItem);
     }
 
-    if (!expanded && sessionsForProject.length > SIDEBAR_THREAD_LIMIT) {
+    if (sessionsForProject.length > SIDEBAR_THREAD_LIMIT) {
       const more = document.createElement("button");
       more.type = "button";
       more.className = "sidebar-show-more project-show-more";
-      more.textContent = t("sidebar.showMore", "Show more");
-      more.title = t("ui.showMoreChatsIn", "Show {value0} more chats in {value1}", { value0: sessionsForProject.length - SIDEBAR_THREAD_LIMIT, value1: project.name });
+      more.dataset.project = project.id;
+      more.textContent = expanded ? t("sidebar.showLess", "Show less") : t("sidebar.showMore", "Show more");
+      more.setAttribute("aria-expanded", String(expanded));
+      more.setAttribute("aria-controls", sessionsContainer.id);
+      more.title = expanded ? t("sidebar.showLess", "Show less") : t("ui.showMoreChatsIn", "Show {value0} more chats in {value1}", { value0: sessionsForProject.length - SIDEBAR_THREAD_LIMIT, value1: project.name });
       more.onclick = (event) => {
         event.stopPropagation();
-        state.expandedSidebarProjects.add(project.id);
+        if (expanded) state.expandedSidebarProjects.delete(project.id);
+        else state.expandedSidebarProjects.add(project.id);
+        saveSidebarDisclosure();
         renderProjectsTree();
       };
       sessionsContainer.appendChild(more);
@@ -16358,12 +16443,15 @@ async function renderProjectsTree() {
 
   const recentSessions = state.sidebarView === "list"
     ? arrangedSessions(listedSessions())
-    : [...listedSessions()]
+    : arrangedSessions(listedSessions())
       .sort((a, b) => (b.modified_at || b.created_at || 0) - (a.modified_at || a.created_at || 0))
       .slice(0, SIDEBAR_RECENT_LIMIT);
   for (const session of recentSessions) {
-    const row = document.createElement("button");
-    row.type = "button";
+    const row = document.createElement("div");
+    row.setAttribute("role", "button");
+    row.setAttribute("tabindex", "0");
+    row.setAttribute("aria-label", sessionLabel(session));
+    row.setAttribute("aria-current", session.id === state.session ? "page" : "false");
     row.className =
       "recent-session-item" +
       (session.id === state.session ? " active" : "") +
@@ -16406,9 +16494,8 @@ async function renderProjectsTree() {
     const name = document.createElement("div");
     name.className = "name";
     name.textContent = sessionLabel(session);
-    row.title = `${sessionLabel(session)} — ${
-      session.worktree ? `worktree ${session.worktree}` : projectNameOf(sessionProject(session))
-    }`;
+    row.setAttribute("aria-description", session.worktree ? `worktree ${session.worktree}` : projectNameOf(sessionProject(session)));
+    appendSidebarPin(row, session);
     row.appendChild(name);
     const pull = pullOf(session);
     if (pull) {
@@ -16425,10 +16512,30 @@ async function renderProjectsTree() {
       spinner.setAttribute("aria-hidden", "true");
       row.appendChild(spinner);
     }
-    row.onclick = () => selectSessionFromTree(session);
+    const actions = document.createElement("span");
+    actions.className = "recent-session-actions";
+    appendThreadControls(actions, session, row);
+    if (actions.children.length) row.appendChild(actions);
+    row.onclick = (event) => event?.metaKey || event?.ctrlKey ? openSessionTab(session) : selectSessionFromTree(session);
+    row.onkeydown = (event) => {
+      if (event.target !== row || (event.key !== "Enter" && event.key !== " ")) return;
+      event.preventDefault();
+      row.onclick(event);
+    };
+    row.onauxclick = (event) => {
+      if (event.button === 1) { event.preventDefault(); openSessionTab(session); }
+    };
     recentSection.appendChild(row);
   }
   container.appendChild(recentSection);
+  if (focusTarget) {
+    const rows = container.querySelectorAll(focusTarget.more ? ".project-show-more" : focusTarget.recent ? ".recent-session-item" : focusTarget.session ? ".session-item" : ".project-item");
+    const row = [...rows].find((node) => node.dataset.session === focusTarget.session && node.dataset.project === focusTarget.project);
+    const control = focusTarget.control && row
+      ? [...row.querySelectorAll("button")].find((node) => node.className === focusTarget.control) : null;
+    (control || row)?.focus({ preventScroll: true });
+  }
+  container.scrollTop = scrollTop;
 }
 
 async function openSessionTab(session) {
@@ -16447,11 +16554,13 @@ async function selectSessionFromTree(session) {
   const existing = chatTabs.find((tab) => tab.session === session.id && tab.id !== activeTabId);
   if (existing) return activateChatTab(existing.id);
 
-  const projectSessions = listedSessions().filter((candidate) => sessionProject(candidate) === project);
+  const projectSessions = arrangedSessions(listedSessions().filter((candidate) => sessionProject(candidate) === project));
   if (projectSessions.findIndex((candidate) => candidate.id === session.id) >= SIDEBAR_THREAD_LIMIT) {
     const owner = state.projects.find((candidate) => candidate.path === project);
     if (owner) state.expandedSidebarProjects.add(owner.id);
   }
+
+  saveSidebarDisclosure();
 
   // The thread on screen whose store entry has not been written yet is the one
   // already being shown, with its title already in the header: there is no file
