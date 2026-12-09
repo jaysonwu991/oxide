@@ -2017,7 +2017,7 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 
 /* The scrollbar already owns its lane; keep the rows close to that edge. */
 .projects-tree { flex: 1; overflow-y: auto; padding: 4px 4px 14px 4px; display: flex; flex-direction: column; gap: 2px; }
-.project-group { display: flex; flex-direction: column; gap: 0; margin-bottom: 6px; }
+.project-group { flex: none; display: flex; flex-direction: column; gap: 0; margin-bottom: 6px; }
 /* A project's row is what the arrangement is dragged by: the row takes the grab
    cursor, the row being moved in the air says so, and the row under the pointer
    wears the line the project would land on. The line is drawn inside the row's
@@ -2049,7 +2049,7 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 .project-item .count { display: none; }
 .project-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-.project-collapse {
+.project-item button.project-collapse {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2062,7 +2062,7 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
   color: var(--dim);
   cursor: pointer;
 }
-.project-collapse svg { width: 14px; height: 14px; }
+.project-item .project-collapse svg { flex: none; width: 14px; height: 14px; }
 .project-collapse[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .project-collapse:hover { background: var(--panel-3); color: var(--text); }
 .project-collapse:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -2086,13 +2086,14 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
   color: var(--dim);
   transition: background 0.15s, color 0.15s;
 }
+.session-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .session-item:hover { background: var(--panel-2); color: var(--text); }
 .session-item.active { background: var(--panel-3); color: var(--text); }
 /* The thread a turn is running in says so on its own row: the reader may be
    looking at another one, so the sidebar is what names the working thread. */
 /* A thread's end-of-row controls share one strip: the request rests in the
-   first cell until the row is pointed at, then yields it to the thread menu.
-   The running mark keeps a cell of its own. */
+   first cell until the row is pointed at, then yields it to the inline actions.
+   Pin and Archive each have a cell; the running mark keeps its own. */
 .session-item .session-actions {
   position: absolute;
   right: 6px;
@@ -2106,8 +2107,9 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
   z-index: 1;
 }
 .session-actions > * { grid-row: 1; }
-.session-actions .row-thread-more,
-.session-actions .session-pull { grid-column: 2; }
+.session-actions .row-pin { grid-column: 2; }
+.session-actions .row-archive,
+.session-actions .session-pull { grid-column: 3; }
 .session-actions .session-run { grid-column: 1; }
 .session-item .session-run {
   width: 20px;
@@ -2219,6 +2221,8 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 .recent-session-item:hover { background: var(--panel-2); color: var(--text); }
 .recent-session-item.active { background: var(--panel-3); color: var(--text); }
 .recent-session-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-pin { display: flex; flex: none; color: var(--faint); }
+.session-pin svg { display: block; width: 12px; height: 12px; }
 .recent-pull { flex: none; display: flex; align-items: center; color: var(--faint); transition: opacity 0.12s; }
 .recent-pull svg { width: 14px; height: 14px; }
 .recent-pull.state-open { color: var(--success); }
@@ -2249,7 +2253,7 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 .row-add:hover { background: var(--panel-3); color: var(--accent); }
 
 .row-more,
-.row-thread-more {
+.row-thread-action {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2265,9 +2269,9 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 }
 .row-add { z-index: 1; }
 .row-more { position: absolute; top: 50%; right: 28px; transform: translateY(-50%); z-index: 1; color: var(--faint); }
-.session-item .row-thread-more { position: static; transform: none; }
-.row-more:hover, .row-thread-more:hover { background: var(--panel-3); color: var(--text); }
-.row-more svg, .row-thread-more svg, .row-add svg { width: 14px; height: 14px; }
+.session-item .row-thread-action { position: static; transform: none; }
+.row-more:hover, .row-thread-action:hover { background: var(--panel-3); color: var(--text); }
+.row-more svg, .row-thread-action svg, .row-add svg { width: 14px; height: 14px; }
 
 /* Codex shows a row's actions only while that row is pointed at or holds
    keyboard focus. The whole row is the hover target, so a press on a control
@@ -2275,15 +2279,15 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
    focus reveals the strip. A control whose menu is open stays drawn. */
 .row-add,
 .row-more,
-.row-thread-more { opacity: 0; transition: background 0.12s, color 0.12s, opacity 0.12s; }
+.row-thread-action { opacity: 0; transition: background 0.12s, color 0.12s, opacity 0.12s; }
 .project-item:hover .row-add,
 .project-item:hover .row-more,
 .project-item:focus-within .row-add,
 .project-item:focus-within .row-more,
-.session-item:hover .row-thread-more,
-.session-item:focus-within .row-thread-more,
+.session-item:hover .row-thread-action,
+.session-item:focus-within .row-thread-action,
 .row-more[aria-expanded="true"],
-.row-thread-more[aria-expanded="true"] { opacity: 1; }
+.row-thread-action[aria-expanded="true"] { opacity: 1; }
 
 .session-pull {
   display: flex;
@@ -2304,7 +2308,7 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 .session-item:focus-within { --session-control-bg: var(--panel-2); }
 .session-item.active { --session-control-bg: var(--panel-3); }
 .session-item .session-pull,
-.session-item .row-thread-more { background: var(--session-control-bg); }
+.session-item .row-thread-action { background: var(--session-control-bg); }
 .session-pull:hover { background: var(--panel-3); color: var(--text); }
 .session-pull svg { width: 14px; height: 14px; }
 .session-pull.state-open { color: var(--success); }
@@ -2312,7 +2316,6 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 .session-pull.state-closed { color: var(--error); }
 .session-item .session-pull:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .session-item:hover .session-pull { opacity: 0; pointer-events: none; }
-.thread-actions-card { width: 230px; }
 .thread-actions-card .thread-action-archive:disabled { opacity: .45; cursor: default; }
 
 /* A forge command's printed request is the result, so it stays a direct link
@@ -2342,6 +2345,21 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
   color: var(--text);
   font-size: 12.5px;
 }
+.recent-session-actions { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; }
+.recent-session-actions .row-thread-action { background: var(--panel-2); }
+.recent-session-item:hover .row-thread-action,
+.recent-session-item:focus-within .row-thread-action { opacity: 1; }
+.recent-session-item:has(.row-thread-action[aria-expanded="true"]) { background: var(--panel-2); }
+.recent-session-item.active .row-thread-action,
+.recent-session-item.active:has(.row-thread-action[aria-expanded="true"]) { background: var(--panel-3); }
+.sidebar-floating-card.thread-actions-card { width: 200px; padding: 5px; border-radius: 9px; }
+.thread-actions-card .sidebar-menu-item { min-height: 32px; padding: 6px 8px; border-radius: 5px; gap: 9px; }
+.thread-actions-card button:focus { outline: none; box-shadow: none; }
+.thread-actions-card .sidebar-menu-item:focus { background: var(--panel-3); }
+.thread-actions-card .sidebar-menu-item > span:first-child { display: flex; color: var(--dim); }
+.session-item:has(.row-thread-action[aria-expanded="true"]) { background: var(--panel-2); }
+.session-item:has(.row-thread-action[aria-expanded="true"])::after { opacity: 1; }
+.session-item.active:has(.row-thread-action[aria-expanded="true"]) { background: var(--panel-3); }
 .project-actions-card { width: 320px; padding: 9px 10px 7px; }
 .sidebar-floating-card svg { display: block; width: 16px; height: 16px; flex: none; }
 .sidebar-card-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-right: 28px; }
@@ -4051,10 +4069,10 @@ select:focus-visible {
 .recent-session-item,
 .activity-row { min-height: 32px; border-radius: 8px; font-size: 13.5px; }
 .project-item {
-  padding: 7px 8px 7px calc(var(--sidebar-title-indent) - 22px);
+  padding: 5px 8px 5px calc(var(--sidebar-title-indent) - 22px);
 }
 .project-item .name { font-size: 13.5px; font-weight: 500; }
-.session-item { padding: 6px 8px 6px var(--sidebar-title-indent); }
+.session-item { min-height: 32px; padding: 5px 8px 5px var(--sidebar-title-indent); }
 .session-item.active,
 .activity-row.active { background: var(--panel-3); }
 .sidebar-show-more { padding: 6px 8px 7px var(--sidebar-title-indent); font-size: 12.5px; }
@@ -4752,4 +4770,4 @@ body:not(.chat-open) .topbar-content { padding-left: 18px; }
 }
 
 /* Scripted focus returns follow pointer activation too; reserve rings for keyboard navigation. */
-body.pointer-input :focus-visible { outline: none; }
+body.pointer-input :focus-visible { outline: none; box-shadow: none; }

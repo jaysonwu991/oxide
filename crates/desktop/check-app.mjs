@@ -142,6 +142,7 @@ class StubElement {
   }
 
   appendChild(node) {
+    if (node.parentNode) node.remove();
     this.children.push(node);
     node.parentNode = this;
     // Browsers expose the form control wrapped by a label through `.control`.
@@ -1367,7 +1368,7 @@ vm.runInThisContext(
     " loadGit, openProjectDetails, refreshProjectDetails, openRepositoryChanges, changeReviewScope," +
     " loadMcps, openSessions, openCustomize, closeCustomize, mutatePlugin, renderPlugins," +
     " openWorktrees, renderWorktrees, selectWorktree, createWorktree, removeWorktree, createWorktreeBranch, handoffSession, loadWorktrees, runFolder, chatSources, paintProjectSources," +
-    " listedSessions, selectSessionFromTree, archiveSession," +
+    " listedSessions, selectSessionFromTree, archiveSession, pinSession, savedSidebarSet, arrangedSessions, setProjectsCollapsed," +
     " updateChips, openReasoning, loadInfo, refreshContextWindow, applyContextInfo, parkThread, restoreThread, captureChatTab, threads, visibleThread, withThread, turnInThread, backgroundRun, openThreadRecord, threadForRunId," +
     " startTool, finishTool, toggleTool, renderStoredTranscript, openUpdate, installUpdate, cancelUpdate," +
     " installedUpdate, catchUpOnLaunchUpdate, handleUpdateProgress, handleUpdateReady, handleUpdateFailed," +
@@ -1441,7 +1442,7 @@ const beforeFoldProject = app.state.project;
 check(
   "gave project switching and disclosure separate controls",
   firstProjectRow.querySelector(".project-collapse")?.getAttribute("aria-controls") === projectChats.id &&
-    firstProjectRow.getAttribute("role") === "treeitem" &&
+    firstProjectRow.getAttribute("role") === "button" &&
     firstProjectRow.getAttribute("tabindex") === "0" &&
     firstProjectRow.getAttribute("aria-controls") === projectChats.id,
   firstProjectRow.outline(),
@@ -1526,7 +1527,7 @@ check(
   "listed recent chats below the project tree",
   elementFor("projects-tree").querySelector(".sidebar-section-title")?.textContent === "Recents" &&
     sidebarRecentRows().length === existing.length &&
-    sidebarRecentRows().every((row) => row.tagName === "BUTTON" && row.type === "button"),
+    sidebarRecentRows().every((row) => row.getAttribute("role") === "button" && row.getAttribute("tabindex") === "0"),
   elementFor("projects-tree").outline(),
 );
 check(
@@ -3001,12 +3002,12 @@ const revealRule = sheetRules.find(([selectors, body]) =>
     ".project-item:hover .row-more",
     ".project-item:focus-within .row-add",
     ".project-item:focus-within .row-more",
-    ".session-item:hover .row-thread-more",
-    ".session-item:focus-within .row-thread-more",
+    ".session-item:hover .row-thread-action",
+    ".session-item:focus-within .row-thread-action",
   ].every((selector) => selectors.split(",").some((each) => each.trim() === selector)));
 const restRule = sheetRules.find(([selectors, body]) =>
   /(^|[;\s])opacity:\s*0(?:[;\s]|$)/.test(body) &&
-  [".row-add", ".row-more", ".row-thread-more"]
+  [".row-add", ".row-more", ".row-thread-action"]
     .every((selector) => selectors.split(",").some((each) => each.trim() === selector)));
 check(
   "revealed project and thread actions on their row's hover or focus, never removing them from Tab order",
@@ -3029,7 +3030,7 @@ const rowRule = (selector) => {
   const start = sheet.indexOf(`${selector} {`);
   return start < 0 ? "" : sheet.slice(start, sheet.indexOf("}", start));
 };
-const drawnOnTheRow = [".row-add", ".row-more", ".row-thread-more"];
+const drawnOnTheRow = [".row-add", ".row-more", ".row-thread-action"];
 check(
   drawnOnTheRow.every((selector) => {
     const rule = rowRule(selector);
@@ -3060,7 +3061,7 @@ check(
     !/\.session-item \.shortcut/.test(sheet) &&
     /\.session-item \.name \{ flex: 1/.test(sheet) &&
     /position: absolute/.test(rowRule(".session-item .session-actions")) &&
-    !/position: absolute/.test(rowRule(".session-item .row-thread-more")),
+    !/position: absolute/.test(rowRule(".session-item .row-thread-action")),
   `badge ${/"shortcut"/.test(source)} / rule ${
     /\.session-item \.shortcut/.test(sheet)
   } / ${rowRule(".session-item .name").replace(/\s+/g, " ")}`,
@@ -3108,18 +3109,19 @@ check(
 check(
   "aligned project names with the session titles beneath them",
   /--sidebar-title-indent:\s*28px;/.test(sheet) &&
-    /\.project-item \{\s*padding:\s*7px 8px 7px calc\(var\(--sidebar-title-indent\) - 22px\);/.test(
+    /\.project-item \{\s*padding:\s*5px 8px 5px calc\(var\(--sidebar-title-indent\) - 22px\);/.test(
       sheet,
     ) &&
-    /\.session-item \{ padding: 6px 8px 6px var\(--sidebar-title-indent\); \}/.test(sheet),
+    /\.session-item \{ min-height: 32px; padding: 5px 8px 5px var\(--sidebar-title-indent\); \}/.test(sheet),
   rowRule(".project-item"),
 );
 check(
-  "put the pull request and thread menu in one cell at the row's end",
+  "gave Pin and Archive separate cells while Archive overlays the resting pull status",
   /min-width: 0/.test(rowRule(".session-item .name")) &&
     lastPixels(rowBodies(".session-item .session-actions"), "right") === 6 &&
-    /grid-column: 2/.test(rowBodies(".session-actions .row-thread-more")) &&
-    /grid-column: 2/.test(rowBodies(".session-actions .session-pull")) &&
+    /grid-column: 2/.test(rowBodies(".session-actions .row-pin")) &&
+    /grid-column: 3/.test(rowBodies(".session-actions .row-archive")) &&
+    /grid-column: 3/.test(rowBodies(".session-actions .session-pull")) &&
     !/position:|right:/.test(rowRule(".session-pull")) &&
     !/\.session-item\.has-pull \.row-(?:pin|archive)/.test(sheet) &&
     /outline: 2px/.test(rowBodies(".session-item .session-pull:focus-visible")),
@@ -3147,7 +3149,7 @@ check(
 );
 check(
   "covered sidebar titles with opaque request and row-action backgrounds",
-  [".session-item .session-pull", ".session-item .row-thread-more"]
+  [".session-item .session-pull", ".session-item .row-thread-action"]
     .every((selector) => /background: var\(--session-control-bg\)/.test(rowBodies(selector))) &&
     /--session-control-bg: var\(--sidebar\)/.test(rowBodies(".session-item")) &&
     /--session-control-bg: var\(--panel-2\)/.test(rowBodies(".session-item:hover")) &&
@@ -6875,7 +6877,7 @@ for (const [, selector, body] of sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     .map((decl) => decl.trim())
     .filter(Boolean)
     .filter((decl) =>
-      keyboardOnly ? !/^outline(-offset)?:/.test(decl) : !/^outline:\s*none\b/.test(decl),
+      keyboardOnly ? !/^(?:outline(-offset)?:|box-shadow:\s*none\b)/.test(decl) : !/^outline:\s*none\b/.test(decl),
     );
   const composerHighlight =
     within === ".composer:focus-within" &&
@@ -8530,11 +8532,10 @@ await app.renderProjectsTree();
 actionGroup = elementFor("projects-tree").children[0];
 const threadRow = actionGroup.children[1].children[0];
 check(
-  "gave the thread one Codex-style actions control",
-  threadRow.querySelector(".row-thread-more").getAttribute("aria-label") ===
-    "Thread actions for Pinned work" &&
-    threadRow.querySelector(".row-pin") === null &&
-    threadRow.querySelector(".row-archive") === null,
+  "gave the thread inline Pin and Archive controls matching the reference",
+  threadRow.querySelector(".row-pin").getAttribute("aria-label") === "Pin thread" &&
+    threadRow.querySelector(".row-archive").getAttribute("aria-label") === "Archive thread" &&
+    threadRow.querySelectorAll(".row-thread-action").length === 2,
   threadRow.outline(),
 );
 gitAnswer = { repo: true, root: removeTarget.path, branch: "main", detached: "" };
@@ -8542,6 +8543,9 @@ const threadName = threadRow.querySelector(".name");
 threadName.clientWidth = 200;
 threadName.scrollWidth = 320;
 threadRow.fire("mouseenter", {});
+check("deferred hover previews while the pointer crosses chat rows", !document.body.querySelector(".thread-details-card"));
+document.body.classList.remove("pointer-input");
+threadRow.fire("focusin", { target: threadRow });
 await nextTick();
 const detailCard = document.body.children.at(-1);
 check(
@@ -8572,10 +8576,14 @@ threadRow.oncontextmenu({ preventDefault() {} });
 const threadActions = document.body.querySelector(".thread-actions-card");
 check(
   "opened the thread's Pin and Archive operations from one menu",
-  threadActions?.querySelector(".thread-action-pin")?.outline().includes("Pin thread") &&
-    threadActions?.querySelector(".thread-action-archive")?.outline().includes("Archive thread"),
+  threadActions?.querySelector(".thread-action-pin")?.outline().includes("Pin") &&
+    threadActions?.querySelector(".thread-action-archive")?.outline().includes("Archive"),
   threadActions?.outline() || "no thread menu",
 );
+check("used a compact actions-only thread menu without a covering native tooltip",
+  !threadActions.querySelector(".sidebar-card-head") && !threadActions.querySelector(".sidebar-card-meta") &&
+  !threadRow.querySelector(".row-thread-action").title &&
+  threadActions.querySelector(".thread-action-pin").classList.contains("sidebar-menu-item"));
 threadRow.fire("mouseenter", {});
 threadRow.fire("focusin", {});
 await nextTick();
@@ -8583,7 +8591,7 @@ check(
   "kept pin and archive reachable when the thread is hovered or focused",
   document.body.querySelector(".thread-actions-card") === threadActions,
 );
-threadActions.querySelector(".thread-action-pin").click();
+threadRow.querySelector(".row-pin").click();
 await nextTick();
 check(
   "persisted a thread pin",
@@ -8592,11 +8600,9 @@ check(
   JSON.stringify(calls),
 );
 const pinnedThread = elementFor("projects-tree").children[0].children[1].children[0];
+check("marked pinned chats visibly in the sidebar", Boolean(pinnedThread.querySelector(".session-pin")));
 calls.length = 0;
-pinnedThread.querySelector(".row-thread-more").click();
-const archiveButton = document.body
-  .querySelector(".thread-actions-card")
-  .querySelector(".thread-action-archive");
+const archiveButton = pinnedThread.querySelector(".row-archive");
 elementFor("prompt").focus();
 const archivePress = press({ target: archiveButton });
 document.fire("mousedown", archivePress);
@@ -9674,10 +9680,56 @@ check(
   elementFor("projects-tree").outline(),
 );
 
-// Opening from Recents crosses the chat cap even though the project itself is
-// always visible: the sixth project's chat is sixth in its structural list but
-// most recent chronologically. The pick must reveal that row before marking
-// the chat active.
+const expandedMore = elementFor("projects-tree").querySelector(".project-show-more");
+expandedMore.focus();
+expandedMore.onclick(press());
+const foldedMore = elementFor("projects-tree").querySelector(".project-show-more");
+check("collapsed an expanded chat list and kept keyboard focus on its disclosure",
+  elementFor("projects-tree").querySelector(".project-sessions").querySelectorAll(".session-item").length === 5 &&
+  foldedMore.getAttribute("aria-expanded") === "false" && document.activeElement === foldedMore);
+const sidebarStorage = new Map();
+const oldSidebarRead = localStorage.getItem;
+const oldSidebarWrite = localStorage.setItem;
+localStorage.getItem = (key) => sidebarStorage.get(key) ?? null;
+localStorage.setItem = (key, value) => sidebarStorage.set(key, value);
+foldedMore.onclick(press());
+const savedDisclosureRow = elementFor("projects-tree").querySelector(".project-item");
+savedDisclosureRow.querySelector(".project-collapse").onclick(press());
+check("saved project folding and chat expansion for the next launch",
+  app.savedSidebarSet("expandedSidebarProjects").has(app.state.projects[0].id) &&
+  app.savedSidebarSet("collapsedSidebarProjects").has(app.state.projects[0].id));
+savedDisclosureRow.querySelector(".project-collapse").onclick(press());
+app.setProjectsCollapsed(true);
+check("saved the Projects section disclosure", sidebarStorage.get("oxide.sidebar.projectsCollapsed") === "true");
+app.setProjectsCollapsed(false);
+sidebarStorage.set("oxide.sidebar.expandedSidebarProjects", "bad json");
+check("recovered safely from a malformed saved disclosure", app.savedSidebarSet("expandedSidebarProjects").size === 0);
+localStorage.getItem = oldSidebarRead;
+localStorage.setItem = oldSidebarWrite;
+const keyboardChat = elementFor("projects-tree").querySelector(".session-item");
+check("made chat rows keyboard reachable", keyboardChat.getAttribute("tabindex") === "0" && keyboardChat.getAttribute("role") === "button");
+keyboardChat.onkeydown({key: "ArrowLeft", target: keyboardChat, preventDefault() {}});
+check("returned from a chat to its project with Left", document.activeElement === savedDisclosureRow);
+const focusChat = elementFor("projects-tree").querySelectorAll(".session-item")[1];
+focusChat.querySelector(".row-pin").focus();
+elementFor("projects-tree").scrollTop = 137;
+app.state.sessions[0].name = "Updated in background";
+await app.renderProjectsTree();
+check("retained the focused chat action and scroll when a background title changed",
+  document.activeElement?.classList.contains("row-pin") &&
+  document.activeElement?.closest(".session-item")?.dataset.session === focusChat.dataset.session &&
+  elementFor("projects-tree").scrollTop === 137);
+check("kept pinned chats ahead of newer unpinned chats",
+  app.arrangedSessions([{id:"new", modified_at:20}, {id:"pin", pinned:true, modified_at:1}])[0].id === "pin");
+app.state.chatFilter = "running";
+await app.renderProjectsTree();
+check("applied active focus to Recents as well as project chats",
+  elementFor("projects-tree").querySelectorAll(".recent-session-item").length === 0 &&
+  elementFor("projects-tree").querySelectorAll(".session-item").length === 0);
+app.state.chatFilter = "all";
+
+// Recents and the project use the displayed sort position, even when the
+// source listing arrives in another order.
 const hiddenProject = app.state.projects[5];
 const hiddenProjectSessions = Array.from({ length: 6 }, (_, index) => ({
   id: `hidden-thread-${index}`,
@@ -9707,8 +9759,8 @@ const revealedSession = revealedProject
   ?.querySelectorAll(".session-item")
   .find((row) => row.children[0].textContent === "Hidden thread 5");
 check(
-  "revealed a capped chat opened from Recents",
-  app.state.expandedSidebarProjects.has(hiddenProject.id) &&
+  "revealed a recent chat using its displayed sort position without needless expansion",
+  !app.state.expandedSidebarProjects.has(hiddenProject.id) &&
     !app.state.collapsedSidebarProjects.has(hiddenProject.id) &&
     revealedProject?.children[0].classList.contains("active") === true &&
     revealedSession?.classList.contains("active") === true,
@@ -9904,7 +9956,7 @@ check(
   "put the request and the thread menu in one strip, sharing its cell",
   Boolean(pullStrip) &&
     pullStrip.children.map((child) => String(child.className).split(" ")[0]).join(",") ===
-      "row-thread-more,session-pull",
+      "row-pin,row-archive,session-pull",
   pullStrip?.outline() || pullRow?.outline(),
 );
 calls.length = 0;
@@ -12553,12 +12605,21 @@ check(
   String(elementFor("sidebar-resizer").getAttribute("aria-valuenow")),
 );
 elementFor("sidebar-resizer").fire("pointerup", { pointerId: 1 });
+const preferredSidebarWidth = elementFor("sidebar-resizer").getAttribute("aria-valuenow");
+const wideWindow = window.innerWidth;
+window.innerWidth = 600;
+window.fire("resize", {});
+check("clamped the sidebar in a narrow window", elementFor("sidebar-resizer").getAttribute("aria-valuenow") === "160");
+window.innerWidth = wideWindow;
+window.fire("resize", {});
+check("restored the preferred sidebar width when the window grew again",
+  elementFor("sidebar-resizer").getAttribute("aria-valuenow") === preferredSidebarWidth);
 document.querySelector = originalQuerySelector;
 
 document.fire("pointerdown", press({target: elementFor("settings")}));
 check("tracked pointer activation separately from a selected page",
   document.body.classList.contains("pointer-input") &&
-  /body\.pointer-input :focus-visible \{ outline: none; \}/.test(sheet));
+  /body\.pointer-input :focus-visible \{ outline: none; box-shadow: none; \}/.test(sheet));
 document.fire("keydown", {key: "Tab"});
 check("restored keyboard focus indicators on Tab",
   !document.body.classList.contains("pointer-input"));
@@ -12826,6 +12887,54 @@ await pendingLogin;
 check("did not close a reopened connection dialog or clear its new key draft",
   !elementFor("connect-modal").hidden && el("login-key").value==="new-dialog-draft" &&
   !elementFor("login-save").disabled);
+app.closeOverlays();
+
+console.log("sidebar mutation ordering and action focus");
+app.closeOverlays();
+app.state.session = null;
+app.state.projects = [{id:"/audit/sidebar",path:"/audit/sidebar",name:"sidebar",registered:true}];
+const mutationA = {id:"mutation-a",cwd:"/audit/sidebar",name:"A",modified_at:2};
+const mutationB = {id:"mutation-b",cwd:"/audit/sidebar",name:"B",modified_at:1};
+app.state.sessions = [mutationA, mutationB];
+const delayedPinA = delayInvoke("set_session_pinned");
+const pendingPinA = app.pinSession(mutationA);
+const delayedPinB = delayInvoke("set_session_pinned");
+const pendingPinB = app.pinSession(mutationB);
+delayedPinB.resolve([mutationA, {...mutationB,pinned:true}]);
+await pendingPinB;
+delayedPinA.resolve([{...mutationA,pinned:true}, mutationB]);
+await pendingPinA;
+check("kept independent pins when mutation replies completed out of order",
+  app.state.sessions.length === 2 && app.state.sessions.every((row) => row.pinned));
+const staleBeforeArchive = delayInvoke("all_sessions");
+const pendingStaleArchive = app.loadSessions();
+const delayedArchive = delayInvoke("archive_session");
+const pendingArchive = app.archiveSession({...mutationA,pinned:true});
+const archiveCount = calls.filter(([name]) => name === "archive_session").length;
+await app.archiveSession({...mutationA,pinned:true});
+check("submitted an archive only once while it was pending",
+  calls.filter(([name]) => name === "archive_session").length === archiveCount);
+delayedArchive.resolve([{...mutationB,pinned:true}]);
+await pendingArchive;
+staleBeforeArchive.resolve([mutationA,mutationB]);
+await pendingStaleArchive;
+check("did not resurrect an archived chat from a pre-archive listing",
+  !app.state.sessions.some((row) => row.id === mutationA.id));
+await app.renderProjectsTree();
+const activeTestRow = elementFor("projects-tree").querySelector(".session-item");
+const activeTestMore = activeTestRow.querySelector(".row-pin");
+activeTestRow.fire("focusin", {target:activeTestMore});
+check("did not open a details preview when an inline action received focus",
+  !document.body.querySelector(".thread-details-card"));
+threads = app.state.sessions.map((session) => ({...session}));
+await activeTestMore.onclick(press());
+check("pinning inline left the chat selection unchanged and opened no menu",
+  app.state.session === null && !activeTestRow.classList.contains("active") &&
+  document.body.querySelector(".thread-actions-card") === null);
+app.closeOverlays();
+const recentActionRow = elementFor("projects-tree").querySelectorAll(".recent-session-item").find((row) => row.dataset.session === mutationB.id);
+check("exposed inline Pin and Archive controls in Recents",
+  recentActionRow.querySelector(".row-pin") && recentActionRow.querySelector(".row-archive"));
 app.closeOverlays();
 
 console.log(failures.length ? `\n${failures.length} failed` : "\nall checks passed");

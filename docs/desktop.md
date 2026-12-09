@@ -72,8 +72,19 @@ The page's behavior is covered by `node crates/desktop/check-app.mjs`.
 
 Sidebar project names switch the composer to that project; the separate arrow
 folds its chats without switching. Right-click a project or saved chat to open
-its actions, including pin and archive. Hover previews never replace an actions
-menu opened by click or keyboard.
+its actions, including pin and archive. Pin/Unpin and Archive appear directly on hovered or keyboard-focused chat rows
+in both project groups and Recents. Right-click also offers these actions. The details preview is separate,
+appears after a short hover delay, and never opens when an action button receives
+focus. Using these controls does not select the chat. Pinning keeps a chat ahead of
+unpinned chats in date order (manual ordering remains explicit); archiving removes
+it without deleting its session file, and Undo restores its previous pin. Concurrent
+mutations merge only their own chat, and invalidate older session listings.
+
+Project folding, the Projects section, and Show more/Show less survive relaunches.
+Chat rows support keyboard activation; changed listings retain the focused row or
+action and the sidebar scroll position. Temporarily narrowing the window clamps
+the sidebar without losing its preferred width. The project disclosure button
+resets generic icon padding so its SVG retains its full width.
 
 Rail selection follows the visible page. Reading a chat does not select the
 New Chat action, and closing Settings or Projects clears that page's selection.
