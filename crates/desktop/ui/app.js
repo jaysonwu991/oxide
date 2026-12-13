@@ -177,14 +177,16 @@ const GLYPHS = {
   forward: '<path d="M9 6l6 6-6 6M3 12h12"/>',
   sidebar: '<path d="M4 4h16v16H4ZM9 4v16"/>',
   home: '<path d="M3 11l9-8 9 8M5 10v11h5v-7h4v7h5V10"/>',
-  folder: '<path d="M3 6h7l2 3h9v11H3ZM3 9h18"/>',
+  folder:
+    '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   pencil:
-    '<path d="M16.5 3.75 20.25 7.5M7.5 16.5 4.5 17.25 5.25 14.25 18 1.5 21.75 5.25ZM10.5 4.5H3v16.5h16.5V13.5"/>',
+    '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
   plus: '<path d="M12 5v14M5 12h14" stroke-width="1.8"/>',
-  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.4"/>',
+  more:
+    '<circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 4.6 4.6"/>',
   settings:
-    '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
+    '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   customize:
     '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="17" r="2" fill="currentColor"/>',
   chat: '<path d="M21 15a4 4 0 0 1-4 4H8l-5 3 1.5-5A7 7 0 0 1 3 13V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z"/>',
@@ -204,8 +206,8 @@ const GLYPHS = {
   "pull-request":
     '<circle cx="6" cy="5" r="2.4"/><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="19" r="2.4"/><path d="M6 7.4v9.2M18 16.6v-8a2 2 0 0 0-2-2H8"/>',
   archive: '<path d="M4 8h16M5 8v11h14V8M3 4h18v4H3ZM9 12h6"/>',
-  "chevron-down": '<path d="M5.5 8.6 12 14.8l6.5-6.2"/>',
-  "chevron-right": '<path d="m8.6 5.5 6.2 6.5-6.2 6.5"/>',
+  "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  "chevron-right": '<path d="m9 18 6-6-6-6"/>',
   copy:
     '<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   paperclip:
@@ -215,11 +217,11 @@ const GLYPHS = {
   "arrow-down": '<path d="M12 4v15M5.5 12.5 12 19l6.5-6.5" stroke-width="1.8"/>',
   square: '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
   branch:
-    '<circle cx="6.5" cy="5.5" r="2.2"/><circle cx="6.5" cy="18.5" r="2.2"/><circle cx="17.5" cy="8.5" r="2.2"/><path d="M6.5 7.7v8.6M8.7 16.4c5.2 0 8.8-2.6 8.8-5.7"/>',
+    '<line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
   "code-review":
     '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17v-5a7 7 0 0 0-7-7h-1M13 2l-3 3 3 3"/>',
   worktree:
-    '<rect x="2.5" y="4" width="9.5" height="11" rx="2"/><path d="M7.2 8h4.6M7.2 11.5h3.2"/><rect x="15" y="6" width="6.5" height="12" rx="2"/>',
+    '<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/>',
   details:
     '<circle cx="5" cy="6" r="1.8" stroke-width="1.8"/><circle cx="5" cy="18" r="1.8" stroke-width="1.8"/><path d="M10.5 6H21M10.5 12H21M10.5 18H21M3 12h4" stroke-width="1.8"/>',
   close: '<path d="M18 6 6 18M6 6l12 12" stroke-width="1.8"/>',
@@ -8357,8 +8359,8 @@ const THEME_SWATCH_SLOTS = ["background", "panel", "accent", "text", "success", 
 
 function themeDisplayName(name) {
   return {
-    dark: "Atom One Dark",
-    light: "Atom One Light",
+    dark: "Dark",
+    light: "Light",
     "atom-one-dark": "Atom One Dark",
     "atom-one-light": "Atom One Light",
   }[name] || name;
@@ -14925,8 +14927,10 @@ function init() {
       terminal_font_size: clampTerminalFontSize(el("settings-terminal-size").value),
     });
   };
-  el("settings-sidebar").onchange = (event) =>
-    savePrefs({ sidebar_visible: Boolean(event.target?.checked) });
+  el("settings-sidebar").onclick = (event) => {
+    event.preventDefault();
+    void savePrefs({ sidebar_visible: !state.prefs.sidebar_visible });
+  };
   el("settings-predictions").onchange = (event) => {
     void savePrefs({ predictions: Boolean(event.target?.checked) });
     if (!event.target?.checked) clearPrediction();

@@ -2654,9 +2654,9 @@ check(
     !shell.includes("Back to chat"),
 );
 check(
-  "kept the rail, sidebar and workspace free of divider lines",
+  "separated the rail from the sidebar without splitting the workspace",
   /\.sidebar-resizer \{[^}]*border: 0;/.test(sheet) &&
-    /\.navigation-rail \{[^}]*border-right: 0;/.test(
+    /\.navigation-rail \{[^}]*border-right: 1px solid var\(--border\);/.test(
       sheet.slice(sheet.lastIndexOf(".navigation-rail {")),
     ) &&
     /\.topbar-content \{[^}]*border-left: 0;/.test(sheet),
@@ -2767,7 +2767,7 @@ const shellGlyphs = {
   "nav-back": "back",
   "nav-forward": "forward",
   "sidebar-toggle": "sidebar",
-  "rail-home": "plus",
+  "rail-home": "pencil",
   "rail-projects": "folder",
   "rail-update": "update",
   settings: "settings",
@@ -2777,7 +2777,7 @@ const shellGlyphs = {
   "details-toggle": "details",
   "new-tab": "plus",
   "search-chats": "search",
-  "new-chat": "plus",
+  "new-chat": "pencil",
   "create-project-btn-tree": "plus",
   "find-prev": "arrow-up",
   "find-next": "arrow-down",
@@ -2854,9 +2854,10 @@ for (const suggestion of SUGGESTIONS) {
   );
 }
 const windowGlyphs = {
-  folder: "M3 6h7l2 3h9v11H3ZM3 9h18",
+  folder:
+    "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
   file: "M14 3H7a2 2 0 0 0-2 2v14",
-  caret: "M5.5 8.6 12 14.8l6.5-6.2",
+  caret: "m6 9 6 6 6-6",
   check: "m5.5 12.5 4.2 4.2 8.8-9",
   plus: "M12 5v14M5 12h14",
   close: sharedGlyphs.close,
@@ -3451,6 +3452,12 @@ check("showed theme choices and language directly in Appearance",
   appearanceSettings.includes('<select id="settings-language"') &&
   !appearanceSettings.includes('aria-controls="themes-modal"'));
 check("kept update checks out of General settings", !generalSettings.includes('id="update"'));
+check(
+  "stacked settings copy above its controls in a narrow pane",
+  /@container \(max-width: 680px\) \{\s*\.settings-page \.settings-field:has\(> \.settings-copy\) \{ grid-template-columns: minmax\(0, 1fr\);/.test(
+    sheet,
+  ),
+);
 check(
   "put the dialog among the overlays Escape closes",
   /<div id="update-modal" class="overlay" role="dialog" aria-modal="true" aria-labelledby="update-title" hidden>/.test(
@@ -11218,9 +11225,9 @@ await nextTick();
 const themeCards = elementFor("settings-theme-list").children;
 check("showed theme previews inline", themeCards.length === 3 && themeCards[0].getAttribute("aria-pressed") === "true");
 check(
-  "named the built-in themes after Atom One",
-  themeCards[0].querySelector(".theme-option-name").textContent === "Atom One Dark" &&
-    themeCards[1].querySelector(".theme-option-name").textContent === "Atom One Light",
+  "named the built-in themes for the palettes they now use",
+  themeCards[0].querySelector(".theme-option-name").textContent === "Dark" &&
+    themeCards[1].querySelector(".theme-option-name").textContent === "Light",
   `${themeCards[0].querySelector(".theme-option-name").textContent} / ${themeCards[1].querySelector(".theme-option-name").textContent}`,
 );
 await themeCards[1].onclick();
@@ -11253,14 +11260,27 @@ check(
     document.body.style.getPropertyValue("--terminal-font-size") === "15.5px",
   `${storedPrefs.terminal_font} / ${storedPrefs.terminal_font_size} / ${document.body.style.getPropertyValue("--terminal-font-size")}`,
 );
-elementFor("settings-sidebar").onchange({ target: { checked: false } });
+elementFor("settings-sidebar").click();
 await new Promise((resolve) => setTimeout(resolve, 0));
 check(
-  "kept the sidebar's own switch in the store",
+  "showed the sidebar's own switch on the first click",
+  !document.body.classList.contains("sidebar-hidden") && storedPrefs.sidebar_visible === true,
+  `${document.body.classList.contains("sidebar-hidden")} / ${storedPrefs.sidebar_visible}`,
+);
+elementFor("settings-sidebar").click();
+await new Promise((resolve) => setTimeout(resolve, 0));
+check(
+  "hid the sidebar's own switch on the next click",
   document.body.classList.contains("sidebar-hidden") && storedPrefs.sidebar_visible === false,
   `${document.body.classList.contains("sidebar-hidden")} / ${storedPrefs.sidebar_visible}`,
 );
-elementFor("settings-sidebar").onchange({ target: { checked: true } });
+elementFor("settings-sidebar").click();
+await new Promise((resolve) => setTimeout(resolve, 0));
+check(
+  "restored the sidebar's own switch on the third click",
+  !document.body.classList.contains("sidebar-hidden") && storedPrefs.sidebar_visible === true,
+  `${document.body.classList.contains("sidebar-hidden")} / ${storedPrefs.sidebar_visible}`,
+);
 elementFor("settings-tab-general").onclick();
 elementFor("settings-follow-steer").onclick();
 await new Promise((resolve) => setTimeout(resolve, 0));
