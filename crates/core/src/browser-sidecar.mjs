@@ -11,6 +11,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 
 const token = randomBytes(24).toString("hex");
+const ACTION_SETTLE_MS = 250;
 let chrome = null;
 let socket = null;
 let sessionId = null;
@@ -160,6 +161,10 @@ function selector(input) {
   return JSON.stringify(String(input));
 }
 
+function settle() {
+  return new Promise((resolve) => setTimeout(resolve, ACTION_SETTLE_MS));
+}
+
 async function action(name, input = {}) {
   await startChrome();
   switch (name) {
@@ -194,7 +199,7 @@ async function action(name, input = {}) {
         return true;
       })()`);
       if (!result) throw new Error(`no element matches ${input.selector}`);
-      await new Promise((resolve) => setTimeout(resolve, Number(input.wait_ms) || 250));
+      await settle();
       return { clicked: input.selector, url: await evaluate("location.href") };
     }
     case "type": {
@@ -213,7 +218,7 @@ async function action(name, input = {}) {
         return true;
       })()`);
       if (!result) throw new Error(`no element matches ${input.selector}`);
-      await new Promise((resolve) => setTimeout(resolve, Number(input.wait_ms) || 250));
+      await settle();
       return { typed: input.selector, submitted: Boolean(input.submit), url: await evaluate("location.href") };
     }
     case "screenshot": {
@@ -266,7 +271,8 @@ const server = http.createServer(async (request, response) => {
       response.end(JSON.stringify({ ok: true, result }));
     } catch (error) {
       response.statusCode = 400;
-      response.end(JSON.stringify({ ok: false, error: error.message || String(error) }));
+      console.error("[oxide-browser] action failed:", error?.stack || error);
+      response.end(JSON.stringify({ ok: false, error: "browser action failed" }));
     }
   });
 });

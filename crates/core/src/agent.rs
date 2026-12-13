@@ -4972,8 +4972,7 @@ fn browser_spec() -> ToolSpec {
                     "submit": {"type": "boolean"},
                     "full_page": {"type": "boolean"},
                     "path": {"type": "string", "description": "PNG destination for a screenshot"},
-                    "limit": {"type": "integer", "minimum": 1000, "maximum": 60000},
-                    "wait_ms": {"type": "integer", "minimum": 0, "maximum": 10000}
+                  "limit": {"type": "integer", "minimum": 1000, "maximum": 60000}
                 },
                 "required": ["action"]
             }),
