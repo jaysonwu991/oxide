@@ -24,17 +24,17 @@ const iconFile = path.join(root, icon);
 const mark = path.join(root, "media", "oxide.svg");
 
 /// The desktop app's mark: the diamond split into the two parts of the name — a
-/// rust `Ox` half (`#d9643a`, the language it is written in) and a cyan `IDE`
-/// half (`#5fd7ff`, the tool it is used as) — both held by the ink rim
-/// (`#2d2d3a`). The container icon carries its own colours because VS Code
+/// coral `Ox` half (`#cb7c5e`, the language it is written in) and a periwinkle
+/// `IDE` half (`#7775e0`, the tool it is used as) — both held by the ink rim
+/// (`#1b1b1b`). The container icon carries its own colours because VS Code
 /// draws a contributed icon as a plain background image, where `currentColor`
 /// in a standalone SVG is black — invisible on a dark side bar.
-const MARK_COLORS = ["#5fd7ff", "#d9643a", "#2d2d3a"];
+const MARK_COLORS = ["#7775e0", "#cb7c5e", "#1b1b1b"];
 
 /// The two halves are drawn as an ink shape behind each coloured one, so the
 /// mark is four polygons: two rims and one fill per half. A mark merged back
 /// into a single diamond would paint the same colours and lose the split.
-const MARK_SHAPES: Record<string, number> = { "#2d2d3a": 2, "#d9643a": 1, "#5fd7ff": 1 };
+const MARK_SHAPES: Record<string, number> = { "#1b1b1b": 2, "#cb7c5e": 1, "#7775e0": 1 };
 
 /// The first bytes of a PNG, followed by the IHDR width and height the icon must
 /// have (square, at least the 128x128 VS Code asks for).

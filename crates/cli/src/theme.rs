@@ -267,17 +267,17 @@ mod tests {
         // The CLI built-ins are built from the shared `theme_view` palettes, so
         // the CLI and desktop use identical dark/light colors.
         let dark = Theme::dark();
-        assert_eq!(dark.accent, Color::Rgb(0x61, 0xaf, 0xef));
-        assert_eq!(dark.user, dark.accent);
-        assert_eq!(dark.assistant, Color::Rgb(0xab, 0xb2, 0xbf));
-        assert_eq!(dark.tool_pending_bg, Color::Rgb(0x2c, 0x31, 0x3a));
+        assert_eq!(dark.accent, Color::Rgb(0xcb, 0x7c, 0x5e));
+        assert_eq!(dark.user, Color::Rgb(0xe8, 0xe6, 0xe2));
+        assert_eq!(dark.assistant, Color::Rgb(0xe8, 0xe6, 0xe2));
+        assert_eq!(dark.tool_pending_bg, Color::Rgb(0x29, 0x29, 0x29));
         let light = Theme::light();
         assert_eq!(light.accent, Color::Rgb(0x40, 0x78, 0xf2));
         assert_eq!(light.assistant, Color::Rgb(0x38, 0x3a, 0x42));
         assert_ne!(dark.accent, light.accent);
         // And they agree with the shared source of truth.
         let slots = oxide_core::theme_view::builtin("dark").colors;
-        assert_eq!(slots.get("accent").map(String::as_str), Some("#61afef"));
+        assert_eq!(slots.get("accent").map(String::as_str), Some("#cb7c5e"));
     }
 
     #[test]

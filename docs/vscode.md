@@ -175,10 +175,10 @@ closes the completion list or stops a turn.
 ## Brand assets
 
 Both icons are the desktop app's. The mark is the diamond the app has always
-worn, cut into the two parts of its name: the left half is rust (`#d9643a`) —
-`Ox`, the language the agent is written in, rust being iron oxide — and the
-right half is cyan (`#5fd7ff`) — `IDE`, the tool it is used as, a code bracket
-either side of a caret. The ink rim (`#2d2d3a`) holds both halves and the seam
+worn, cut into the two parts of its name: the left half is warm coral (`#cb7c5e`)
+— `Ox`, the language the agent is written in — and the right half is soft
+periwinkle (`#7775e0`) — `IDE`, the tool it is used as, a code bracket either
+side of a caret. The ink rim (`#1b1b1b`) holds both halves and the seam
 between them is a caret's width, so the halves read as brackets and the whole
 still reads as the diamond. `media/oxide.svg` redraws it on a 24-unit box — the
 fills span 62.5% of the box, the ink 71.875%, the seam 1.4 units — and

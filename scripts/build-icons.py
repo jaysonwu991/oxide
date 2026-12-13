@@ -2,10 +2,10 @@
 """Draw Oxide's mark and write every icon the app and the extension ship.
 
 The mark is a diamond cut into two halves by a caret-wide seam: the left half is
-rust (`#d9643a`) and the right half is cyan (`#5fd7ff`), each held by the ink rim
-(`#2d2d3a`) the mark has always worn. The halves read as the two parts of the
-name — `Ox`, the language it is written in (rust is iron oxide), and `IDE`, the
-tool it is used as, a code bracket either side of a cursor.
+warm coral (`#cb7c5e`) and the right half soft periwinkle (`#7775e0`), each held
+by the ink rim (`#1b1b1b`) the mark has always worn. The geometry keeps the two
+parts of the name — `Ox`, the language it is written in, and `IDE`, the tool it
+is used as — while matching the warmer, quieter desktop palette.
 
 Geometry, in a 24-unit box centred on (12, 12):
 
@@ -36,10 +36,10 @@ ROOT = Path(__file__).resolve().parent.parent
 ICONS = ROOT / "crates" / "desktop" / "icons"
 VSCODE = ROOT / "editors" / "vscode" / "media"
 
-RUST = "#d9643a"
-CYAN = "#5fd7ff"
-INK = "#2d2d3a"
-TILE = "#14141a"
+CORAL = "#cb7c5e"
+VIOLET = "#7775e0"
+INK = "#1b1b1b"
+TILE = "#171717"
 
 C = 12.0
 F = 7.5
@@ -95,9 +95,9 @@ def mark() -> str:
     return "".join(
         [
             polygon(left_half(RI), INK),
-            polygon(left_half(F), RUST),
+            polygon(left_half(F), CORAL),
             polygon(right_half(RI), INK),
-            polygon(right_half(F), CYAN),
+            polygon(right_half(F), VIOLET),
         ]
     )
 
@@ -153,7 +153,7 @@ def preview(out: Path) -> None:
         )
 
     body = [
-        '<rect width="880" height="660" fill="#101015"/>',
+        '<rect width="880" height="660" fill="#181818"/>',
         placed(16, 16, 512 / 24, tile() + mark()),
         placed(560, 24, 128 / 24, tile() + mark()),
         placed(560, 192, 128 / 24, tile("#f3f3f3") + mark()),
@@ -167,9 +167,9 @@ def preview(out: Path) -> None:
         caption(560, 176, "128, dark and light tile"),
         caption(728, 176, "32 / 16 tiled"),
         caption(728, 316, "32 / 16 bare"),
-        caption(16, 564, "Ox = rust (#d9643a): the language it is written in, iron oxide"),
-        caption(16, 588, "IDE = cyan (#5fd7ff): a code bracket either side of the caret"),
-        caption(16, 612, "the ink rim (#2d2d3a) holds both halves, and the diamond is the same one"),
+        caption(16, 564, "Ox = coral (#cb7c5e): the language it is written in"),
+        caption(16, 588, "IDE = periwinkle (#7775e0): a code bracket either side of the caret"),
+        caption(16, 612, "the ink rim (#1b1b1b) holds both halves, and the diamond is the same one"),
         f'<text x="560" y="420" font-family="-apple-system, Helvetica, sans-serif" font-size="13" '
         f'fill="#8b95a5">bare mark: 128, 32, 16</text>',
     ]
