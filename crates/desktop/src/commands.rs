@@ -7,6 +7,7 @@ use crate::bridge::{EventSink, Host};
 use crate::editor;
 use crate::manager::{expand_project_path, DesktopManager, ProjectView, SessionView};
 use crate::prefs::Prefs;
+use crate::scheduler::RunScheduler;
 use crate::turn::{notify_finished, open_session, start_turn, Turn};
 use crate::update;
 use anyhow::Context;
@@ -23,6 +24,7 @@ use oxide_core::snapshots::Snapshots;
 use oxide_core::theme_view;
 use oxide_core::update_notice;
 use oxide_core::updates::Component;
+use oxide_core::work_items::{self, ExecutionProfile, WorkItemStatus};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -47,6 +49,8 @@ struct RunHandle {
     /// The project the run was started in, so a message steered into it reads
     /// its own `@path` references against the same directory.
     cwd: PathBuf,
+    profile: Option<ExecutionProfile>,
+    work_item: Option<String>,
 }
 
 pub struct DesktopState {
@@ -60,6 +64,7 @@ pub struct DesktopState {
     /// it would have heard. See `LaunchUpdate`.
     pub launch_update: std::sync::Mutex<Option<LaunchUpdate>>,
     runs: Arc<Mutex<HashMap<u64, RunHandle>>>,
+    scheduler: Arc<RunScheduler>,
     /// The MCP servers and plugin host each project's last turn used, so the
     /// next turn reuses them instead of starting them again.
     environments: Arc<Mutex<HashMap<PathBuf, oxide_core::runner::TurnEnvironment>>>,
@@ -74,6 +79,7 @@ pub struct DesktopState {
 
 impl DesktopState {
     pub fn new(manager: DesktopManager, events: EventSink) -> Self {
+        let max_runs = Prefs::load().unwrap_or_default().max_concurrent_runs as usize;
         Self {
             manager: Mutex::new(manager),
             approvals: Arc::new(ApprovalBroker::new(events.clone())),
@@ -81,6 +87,7 @@ impl DesktopState {
             at: PathCache::default(),
             launch_update: std::sync::Mutex::new(None),
             runs: Arc::new(Mutex::new(HashMap::new())),
+            scheduler: RunScheduler::new(max_runs),
             environments: Arc::new(Mutex::new(HashMap::new())),
             terminals: Arc::new(Mutex::new(HashMap::new())),
             next_terminal: AtomicU64::new(1),
@@ -816,6 +823,286 @@ pub async fn rename_session(project: String, id: String, name: String) -> CmdRes
     SessionLog::rename(&PathBuf::from(project), &id, &name).map_err(err)
 }
 
+/// The exact execution route stored on a thread, or `None` for a thread that
+/// predates execution profiles.
+pub async fn thread_profile(project: String, id: String) -> CmdResult<Option<ExecutionProfile>> {
+    let log = SessionLog::open_id(&PathBuf::from(project), &id).map_err(err)?;
+    Ok(log.execution_profile())
+}
+
+/// Stores a thread-local route without changing the shared default in
+/// `config.json`. The next run merges explicit fields from its composer over
+/// this stored profile.
+pub async fn set_thread_profile(
+    project: String,
+    id: String,
+    profile: ExecutionProfile,
+) -> CmdResult<ExecutionProfile> {
+    let log = SessionLog::open_id(&PathBuf::from(project), &id).map_err(err)?;
+    let merged = merge_execution_profile(log.execution_profile().unwrap_or_default(), profile);
+    log.append_execution_profile(&merged).map_err(err)?;
+    Ok(merged)
+}
+
+fn merge_execution_profile(
+    stored: ExecutionProfile,
+    requested: ExecutionProfile,
+) -> ExecutionProfile {
+    ExecutionProfile {
+        provider: requested.provider.or(stored.provider),
+        model: requested.model.or(stored.model),
+        reasoning: requested.reasoning.or(stored.reasoning),
+        agent: requested.agent.or(stored.agent),
+    }
+}
+
+// ---------- work items ----------
+
+pub fn list_work_items(project: Option<String>) -> CmdResult<Vec<work_items::WorkItem>> {
+    match project {
+        Some(project) => work_items::list(&PathBuf::from(project)).map_err(err),
+        None => work_items::list_all().map_err(err),
+    }
+}
+
+pub fn create_work_item(
+    project: String,
+    title: String,
+    brief: Option<String>,
+    acceptance: Option<Vec<String>>,
+) -> CmdResult<work_items::WorkItem> {
+    work_items::create(
+        &PathBuf::from(project),
+        &title,
+        brief.as_deref().unwrap_or_default(),
+        acceptance.unwrap_or_default(),
+    )
+    .map_err(err)
+}
+
+pub fn update_work_item(id: String, patch: Value) -> CmdResult<work_items::WorkItem> {
+    work_items::update_item(&id, |item| {
+        if let Some(value) = patch.get("title").and_then(Value::as_str) {
+            item.title = value.trim().to_string();
+        }
+        if let Some(value) = patch.get("brief").and_then(Value::as_str) {
+            item.brief = value.trim().to_string();
+        }
+        if let Some(values) = patch.get("acceptance") {
+            item.acceptance = parse_string_list(values)?;
+        }
+        if let Some(values) = patch.get("dependencies") {
+            item.dependencies = parse_string_list(values)?;
+        }
+        if let Some(value) = patch.get("status").and_then(Value::as_str) {
+            item.status = WorkItemStatus::parse(value)
+                .with_context(|| format!("unknown work item status `{value}`"))?;
+        }
+        if let Some(value) = patch.get("sessionId").and_then(Value::as_str) {
+            item.session_id = Some(value.to_string());
+        }
+        if let Some(value) = patch.get("parentId").and_then(Value::as_str) {
+            item.parent_id = Some(value.to_string());
+        }
+        if let Some(value) = patch.get("checkout").and_then(Value::as_str) {
+            item.checkout = Some(PathBuf::from(value));
+        }
+        if let Some(value) = patch.get("branch").and_then(Value::as_str) {
+            item.branch = Some(value.to_string());
+        }
+        if let Some(value) = patch.get("pullRequest").and_then(Value::as_str) {
+            item.pull_request = Some(value.to_string());
+        }
+        item.touch();
+        Ok(())
+    })
+    .map_err(err)
+}
+
+pub fn delete_work_item(id: String) -> CmdResult<bool> {
+    work_items::remove(&id).map_err(err)
+}
+
+/// Starts a ready work item in an isolated managed checkout. The worktree is
+/// created before the turn is reserved, so a git failure leaves the item ready
+/// to retry rather than attaching a session to a checkout that does not exist.
+pub async fn dispatch_work_item(
+    project: String,
+    id: String,
+    state: Arc<DesktopState>,
+) -> CmdResult<Value> {
+    let root = PathBuf::from(&project);
+    let items = work_items::list(&root).map_err(err)?;
+    let item = items
+        .iter()
+        .find(|item| item.id == id)
+        .cloned()
+        .ok_or_else(|| format!("no work item `{id}` in {project}"))?;
+    if item.session_id.is_some() {
+        return Err("This work item already owns a worker session.".to_string());
+    }
+    if matches!(
+        item.status,
+        WorkItemStatus::Done | WorkItemStatus::Cancelled
+    ) {
+        return Err(format!(
+            "Work item `{}` is already {}.",
+            item.title,
+            item.status.as_str()
+        ));
+    }
+    for dependency in &item.dependencies {
+        let done = items
+            .iter()
+            .find(|candidate| &candidate.id == dependency)
+            .is_some_and(|candidate| candidate.status == WorkItemStatus::Done);
+        if !done {
+            return Err(format!(
+                "Work item `{}` is waiting for dependency `{dependency}`.",
+                item.title
+            ));
+        }
+    }
+    let name = oxide_core::worktree::slug(&item.title);
+    let checkout_root = root.clone();
+    let checkout = tokio::task::spawn_blocking(move || {
+        oxide_core::worktree::Worktrees::open().ensure(&checkout_root, Some(&name), None)
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)?;
+    let checkout_path = PathBuf::from(&checkout.path);
+    work_items::update_item(&id, |item| {
+        item.checkout = Some(checkout_path.clone());
+        item.branch = Some(checkout.branch.clone());
+        item.status = WorkItemStatus::Running;
+        item.touch();
+        Ok(())
+    })
+    .map_err(err)?;
+
+    let mut prompt = format!(
+        "Carry out this work item in the isolated checkout `{}`.\n\n# {}\n{}",
+        checkout.path, item.title, item.brief
+    );
+    if !item.acceptance.is_empty() {
+        prompt.push_str("\n\nBefore reporting completion, satisfy and verify:\n");
+        for check in &item.acceptance {
+            prompt.push_str(&format!("- {check}\n"));
+        }
+    }
+    prompt.push_str(
+        "\nUpdate the work item with `work_item` as the work changes state. Do not broaden the task beyond its brief and acceptance checks.",
+    );
+    let run_id = send_prompt(
+        state,
+        checkout.path.clone(),
+        prompt,
+        Some("new".to_string()),
+        item.execution.clone(),
+        Some(item.id.clone()),
+        None,
+    )
+    .await?;
+    Ok(json!({
+        "runId": run_id,
+        "workItem": item.id,
+        "checkout": checkout.path,
+        "branch": checkout.branch,
+    }))
+}
+
+/// Claims worker requests created by an agent's `worker create` call and starts
+/// each through the same bounded turn scheduler as a message from the composer.
+pub async fn watch_worker_requests(state: Arc<DesktopState>) {
+    loop {
+        let requests = tokio::task::spawn_blocking(oxide_core::workers::claim_worker_requests)
+            .await
+            .unwrap_or_else(|_| Ok(Vec::new()))
+            .unwrap_or_default();
+        for request in requests {
+            match dispatch_work_item(
+                request.project.to_string_lossy().into_owned(),
+                request.work_item_id.clone(),
+                state.clone(),
+            )
+            .await
+            {
+                Ok(value) => {
+                    let run_id = value.get("runId").and_then(Value::as_u64);
+                    let _ = oxide_core::workers::finish_worker_request(&request.id, run_id, None);
+                }
+                Err(error) => {
+                    let _ = work_items::set_status(&request.work_item_id, WorkItemStatus::Failed);
+                    let _ =
+                        oxide_core::workers::finish_worker_request(&request.id, None, Some(&error));
+                }
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+    }
+}
+
+fn parse_string_list(value: &Value) -> anyhow::Result<Vec<String>> {
+    match value {
+        Value::Array(values) => Ok(values
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .collect()),
+        Value::String(value) => Ok(value
+            .lines()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .collect()),
+        _ => anyhow::bail!("expected a string or a list of strings"),
+    }
+}
+
+// ---------- workers and delivery ----------
+
+pub fn list_workers(project: String) -> CmdResult<Vec<oxide_core::workers::WorkerView>> {
+    oxide_core::workers::list(&PathBuf::from(project)).map_err(err)
+}
+
+pub fn worker_messages(
+    session: String,
+    limit: Option<usize>,
+) -> CmdResult<Vec<oxide_core::workers::WorkerMessage>> {
+    oxide_core::workers::messages_for(&session, limit.unwrap_or(30)).map_err(err)
+}
+
+pub async fn deliver_change(
+    project: String,
+    title: String,
+    body: Option<String>,
+    branch: Option<String>,
+    draft: Option<bool>,
+    work_item: Option<String>,
+) -> CmdResult<crate::delivery::Delivery> {
+    let root = project_dir(&project)?;
+    let body = body.unwrap_or_default();
+    let delivery = tokio::task::spawn_blocking(move || {
+        crate::delivery::commit_push_and_open_draft(
+            &root,
+            &title,
+            &body,
+            branch.as_deref(),
+            draft.unwrap_or(true),
+        )
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)?;
+    if let (Some(id), Some(url)) = (work_item.as_deref(), delivery.pull_request.as_deref()) {
+        let _ = work_items::attach_pull_request(id, url);
+    }
+    Ok(delivery)
+}
+
 // ---------- providers ----------
 
 /// Known providers with their stored-credential state, as the core's own
@@ -860,8 +1147,8 @@ pub async fn send_prompt(
     project: String,
     prompt: String,
     session: Option<String>,
-    reasoning: Option<String>,
-    agent: Option<String>,
+    profile: Option<ExecutionProfile>,
+    work_item: Option<String>,
     attachments: Option<Vec<AttachmentInput>>,
 ) -> CmdResult<u64> {
     let run_id = state.next_run.fetch_add(1, Ordering::Relaxed);
@@ -875,24 +1162,78 @@ pub async fn send_prompt(
             steering: Steering::new(),
             follow_ups: Steering::new(),
             cwd: PathBuf::from(&project),
+            profile,
+            work_item,
         },
     );
     tokio::spawn(async move {
         let events = state.events.clone();
         let failed_project = project.clone();
         let run_state = state.clone();
-        if let Err(error) = drive_turn(
-            state,
+        let (profile, work_item, cancel) = {
+            let runs = state.runs.lock().await;
+            let Some(run) = runs.get(&run_id) else {
+                return;
+            };
+            (
+                run.profile.clone(),
+                run.work_item.clone(),
+                run.cancel.clone(),
+            )
+        };
+        let queued = state.scheduler.would_wait();
+        if queued {
+            let (active, waiting, limit) = state.scheduler.snapshot();
+            let _ = events.emit(
+                "run-queued",
+                json!({
+                    "runId": run_id,
+                    "active": active,
+                    "waiting": waiting + 1,
+                    "limit": limit
+                }),
+            );
+        }
+        let Some((lease, waited)) = cancel.until(Arc::clone(&state.scheduler).acquire()).await
+        else {
+            if let Some(id) = work_item.as_deref() {
+                let _ = work_items::set_status(id, WorkItemStatus::Cancelled);
+            }
+            let _ = events.emit(
+                "agent-end",
+                json!({ "runId": run_id, "project": failed_project }),
+            );
+            run_state.runs.lock().await.remove(&run_id);
+            return;
+        };
+        if waited || queued {
+            let (active, waiting, limit) = state.scheduler.snapshot();
+            let _ = events.emit(
+                "run-admitted",
+                json!({
+                    "runId": run_id,
+                    "active": active,
+                    "waiting": waiting,
+                    "limit": limit
+                }),
+            );
+        }
+        if let Some(id) = work_item.as_deref() {
+            let _ = work_items::set_status(id, WorkItemStatus::Running);
+        }
+        let outcome = drive_turn(
+            state.clone(),
             run_id,
             project,
             prompt,
             session,
-            reasoning,
-            agent,
+            profile,
+            work_item.clone(),
             attachments,
         )
-        .await
-        {
+        .await;
+        drop(lease);
+        if let Err(error) = outcome {
             let _ = events.emit(
                 "agent-event",
                 json!({
@@ -905,6 +1246,9 @@ pub async fn send_prompt(
                     "runId": run_id, "project": failed_project
                 }),
             );
+            if let Some(id) = work_item.as_deref() {
+                let _ = work_items::set_status(id, WorkItemStatus::Failed);
+            }
         }
         run_state.runs.lock().await.remove(&run_id);
     });
@@ -918,8 +1262,8 @@ async fn drive_turn(
     project: String,
     prompt: String,
     session: Option<String>,
-    reasoning: Option<String>,
-    agent: Option<String>,
+    profile: Option<ExecutionProfile>,
+    work_item: Option<String>,
     attachments: Vec<ContentPart>,
 ) -> anyhow::Result<()> {
     let cwd = PathBuf::from(project);
@@ -958,8 +1302,7 @@ async fn drive_turn(
                 log,
                 Some(approver),
                 Some(asker),
-                reasoning,
-                agent,
+                profile,
                 attachments,
                 environment,
                 (cancel.clone(), steering, follow_ups),
@@ -979,6 +1322,7 @@ async fn drive_turn(
     let Turn {
         session_id,
         title,
+        profile: resolved_profile,
         environment,
         mut events,
         handle,
@@ -997,10 +1341,27 @@ async fn drive_turn(
     }
     let _ = state.events.emit(
         "agent-start",
-        json!({ "runId": run_id, "sessionId": session_id, "title": title }),
+        json!({
+            "runId": run_id,
+            "sessionId": session_id,
+            "title": title,
+            "profile": resolved_profile
+        }),
     );
+    if let (Some(id), Some(session_id)) = (work_item.as_deref(), session_id.as_deref()) {
+        let _ = work_items::bind_session(id, &cwd, session_id);
+        let _ = work_items::set_status(id, WorkItemStatus::Running);
+    }
 
     while let Some(event) = events.recv().await {
+        if matches!(
+            &event,
+            AgentEvent::ApprovalRequest { .. } | AgentEvent::QuestionRequest { .. }
+        ) {
+            if let Some(id) = work_item.as_deref() {
+                let _ = work_items::set_status(id, WorkItemStatus::NeedsYou);
+            }
+        }
         if let Some(mut value) = event_json(&event) {
             if let AgentEvent::ToolResult {
                 diff: Some(diff), ..
@@ -1024,6 +1385,14 @@ async fn drive_turn(
         }
     }
     state.runs.lock().await.remove(&run_id);
+    if let Some(id) = work_item.as_deref() {
+        let status = if stopped.is_cancelled() {
+            WorkItemStatus::Cancelled
+        } else {
+            WorkItemStatus::Verifying
+        };
+        let _ = work_items::set_status(id, status);
+    }
     // The turn is over, so the files it wrote are on disk: drop the completion's
     // listing rather than offering paths from before the work. A question it
     // left waiting can never be answered either: drop it here rather than
@@ -2189,6 +2558,48 @@ pub async fn dispatch(
             )
             .await,
         ),
+        "thread_profile" => {
+            command_value(thread_profile(arg(&args, "project")?, arg(&args, "id")?).await)
+        }
+        "set_thread_profile" => command_value(
+            set_thread_profile(
+                arg(&args, "project")?,
+                arg(&args, "id")?,
+                arg(&args, "profile")?,
+            )
+            .await,
+        ),
+        "list_work_items" => command_value(list_work_items(optional_arg(&args, "project")?)),
+        "create_work_item" => command_value(create_work_item(
+            arg(&args, "project")?,
+            arg(&args, "title")?,
+            optional_arg(&args, "brief")?,
+            optional_arg(&args, "acceptance")?,
+        )),
+        "update_work_item" => command_value(update_work_item(
+            arg(&args, "id")?,
+            optional_arg(&args, "patch")?.unwrap_or_else(|| json!({})),
+        )),
+        "delete_work_item" => command_value(delete_work_item(arg(&args, "id")?)),
+        "dispatch_work_item" => command_value(
+            dispatch_work_item(arg(&args, "project")?, arg(&args, "id")?, state.clone()).await,
+        ),
+        "list_workers" => command_value(list_workers(arg(&args, "project")?)),
+        "worker_messages" => command_value(worker_messages(
+            arg(&args, "session")?,
+            optional_arg(&args, "limit")?,
+        )),
+        "deliver_change" => command_value(
+            deliver_change(
+                arg(&args, "project")?,
+                arg(&args, "title")?,
+                optional_arg(&args, "body")?,
+                optional_arg(&args, "branch")?,
+                optional_arg(&args, "draft")?,
+                optional_arg(&args, "workItem")?,
+            )
+            .await,
+        ),
         "list_providers" => command_value(list_providers().await),
         "login" => command_value(
             login(
@@ -2206,8 +2617,8 @@ pub async fn dispatch(
                 arg(&args, "project")?,
                 arg(&args, "prompt")?,
                 optional_arg(&args, "session")?,
-                optional_arg(&args, "reasoning")?,
-                optional_arg(&args, "agent")?,
+                optional_arg(&args, "profile")?,
+                optional_arg(&args, "workItem")?,
                 optional_arg(&args, "attachments")?,
             )
             .await,
@@ -2361,7 +2772,7 @@ pub async fn dispatch(
             &args, "project",
         )?))),
         "read_prefs" => command_value(read_prefs()),
-        "write_prefs" => command_value(write_prefs(arg(&args, "patch")?)),
+        "write_prefs" => command_value(write_prefs(arg(&args, "patch")?, &state)),
         "set_language" => command_value(set_language(
             optional_arg(&args, "project")?,
             arg(&args, "tag")?,
@@ -2412,13 +2823,16 @@ fn read_prefs() -> CmdResult<Value> {
 /// Takes the change a control in the settings sheet made and answers with the
 /// preferences as they now stand, so the window paints what was stored rather
 /// than the value it hoped to store.
-fn write_prefs(patch: Value) -> CmdResult<Value> {
+fn write_prefs(patch: Value, state: &DesktopState) -> CmdResult<Value> {
     let mut prefs = Prefs::load().unwrap_or_default();
     let patch = patch
         .as_object()
         .ok_or_else(|| "invalid `patch`: expected an object".to_string())?;
     prefs.apply(patch).map_err(err)?;
     prefs.save().map_err(err)?;
+    state
+        .scheduler
+        .set_limit(prefs.max_concurrent_runs as usize);
     Ok(crate::prefs::describe(&prefs))
 }
 
@@ -2928,6 +3342,7 @@ mod tests {
             worktree: None,
             project: None,
             pulls: Vec::new(),
+            execution: None,
         }];
 
         let hits = search_in(&views, "redirect").await.unwrap();

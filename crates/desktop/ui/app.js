@@ -406,6 +406,8 @@ const state = {
   projects: [],
   projectName: "",
   sessions: [],
+  workItems: [],
+  workItemsError: "",
   expandedSidebarProjects: savedSidebarSet("expandedSidebarProjects"),
   collapsedSidebarProjects: savedSidebarSet("collapsedSidebarProjects"),
   projectsCollapsed: sidebarPref("projectsCollapsed", "false") === "true",
@@ -518,6 +520,7 @@ function threadRecord(key) {
       busy: false,
       runId: null,
       stopRequested: false,
+      waitingForSlot: false,
       pendingSends: [],
       tools: [],
       currentAssistant: null,
@@ -539,6 +542,9 @@ function threadRecord(key) {
       runSession: null,
       runProject: null,
       runTitle: "",
+      workItem: null,
+      runWorkItem: null,
+      profileBound: false,
       clock: null,
       unread: false,
     };
@@ -630,6 +636,7 @@ for (const key of [
   "busy",
   "runId",
   "stopRequested",
+  "waitingForSlot",
   "pendingSends",
   "tools",
   "currentAssistant",
@@ -648,6 +655,9 @@ for (const key of [
   "runSession",
   "runProject",
   "runTitle",
+  "workItem",
+  "runWorkItem",
+  "profileBound",
 ]) {
   Object.defineProperty(state, key, {
     get: () => paintingThread()[key],
@@ -2846,7 +2856,7 @@ async function selectProject(project) {
   // beside the totals by the same read, and again when the folder's own window
   // arrives.
   loadGit();
-  await Promise.all([loadInfo(), loadSessions(), loadTheme(), loadWorktrees()]);
+  await Promise.all([loadInfo(), loadSessions(), loadTheme(), loadWorktrees(), loadWorkItems()]);
 }
 
 function correctionWindow(correction = state.contextCorrection) {
@@ -2876,17 +2886,27 @@ async function loadInfo() {
     if (read !== projectInfoRead || project !== state.project) return;
     // The project or model moved on, so a levels read still in flight is stale.
     reasoningEpoch += 1;
-    const identity = `${project}\n${info.provider}\n${info.model}`;
+    const threadOptions = visibleThread()?.profileBound ? (visibleThread()?.turnOptions || {}) : {};
+    const effectiveProvider = threadOptions.provider || info.provider;
+    const effectiveModel = threadOptions.model || info.model;
+    const identity = `${project}\n${effectiveProvider}\n${effectiveModel}`;
     const changedModel = state.reasoningIdentity && identity !== state.reasoningIdentity;
     state.reasoningIdentity = identity;
     if (choice === reasoningChoiceRevision || changedModel) {
       state.supportsReasoning = info.supportsReasoning !== false &&
         Array.isArray(info.reasoningLevels) && info.reasoningLevels.length > 0;
-      state.reasoning = info.reasoning || "auto";
+      state.reasoning = threadOptions.reasoning || info.reasoning || "auto";
       state.reasoningPicked = Boolean(changedModel);
       state.reasoningLevels = state.supportsReasoning ? ["auto", ...info.reasoningLevels] : null;
     }
     applyContextInfo(info);
+    if (threadOptions.provider) state.currentProvider = threadOptions.provider;
+    if (threadOptions.model) state.currentModel = threadOptions.model;
+    if (threadOptions.agent !== undefined) state.agent = threadOptions.agent || "";
+    if (threadOptions.reasoning) {
+      state.reasoning = threadOptions.reasoning;
+      state.reasoningPicked = true;
+    }
     // A plan rather than a metered key: the spend is what the plan would have
     // billed, and the usage line says so.
     state.subscription = Boolean(info.subscription);
@@ -2941,11 +2961,9 @@ async function refreshContextWindow() {
 /// provider is already that chip, so only what the user has to act on — a
 /// missing key, project resources left off — is written beside the title.
 function renderProjectMeta(info) {
-  state.currentModel = info.model || "";
-  state.currentProvider = info.provider || "";
   const window = state.contextWindow ? ` · ${formatTokens(state.contextWindow)}` : "";
-  labelControl("model", t("ui.model", "model: {value0}{value1}", { value0: info.model, value1: window }), t("ui.switchModel", "Switch model"));
-  el("model-value").textContent = modelDisplayName(info.model);
+  labelControl("model", t("ui.model", "model: {value0}{value1}", { value0: state.currentModel, value1: window }), t("ui.switchModel", "Switch model"));
+  el("model-value").textContent = modelDisplayName(state.currentModel);
   const notes = [];
   if (!info.hasKey) notes.push(t("ui.noAPIKey", "no API key"));
   if (info.trust && info.trust.required && !info.trust.trusted) {
@@ -2978,6 +2996,7 @@ async function openAgents() {
       row.onclick = () => {
         state.agent = agent.name;
         el("agents").title = t("ui.agents", "Agents: {value0}", { value0: agent.name || "Default" });
+        void persistVisibleThreadProfile().catch((error) => showToast(String(error), "error"));
         el("agents-modal").hidden = true;
         el("agents").focus();
       };
@@ -3036,6 +3055,27 @@ function reasoningLabel(level) {
   return t(`reasoning.${level}`, level.charAt(0).toUpperCase() + level.slice(1));
 }
 
+function applyThreadTurnOptions(record = visibleThread()) {
+  const options = record?.turnOptions || {};
+  if (options.provider) state.currentProvider = options.provider;
+  if (options.model) state.currentModel = options.model;
+  if (options.reasoning) {
+    state.reasoning = options.reasoning;
+    state.reasoningPicked = true;
+  }
+  if (options.agent !== undefined) state.agent = options.agent || "";
+  paintWorkItemChip();
+}
+
+function currentTurnProfile() {
+  return {
+    provider: state.currentProvider || null,
+    model: state.currentModel || null,
+    reasoning: state.reasoningPicked ? state.reasoning : null,
+    agent: state.agent || null,
+  };
+}
+
 /// The composer's one model control, `Model · Effort ⌄`, which the Tauri window
 /// draws from the same rules: the effort half is left off for a model that
 /// offers nothing but Auto.
@@ -3050,6 +3090,7 @@ function updateChips() {
   if (modelMenuOpen()) renderModelSummary();
   updateProjectChip();
   paintWorktreeChip();
+  paintWorkItemChip();
   // A folder switch resets the transcript, which is where the header's own
   // banner is decided.
   updateRunBanner();
@@ -3253,6 +3294,223 @@ function paintWorktreeChip() {
     : t("ui.worktreeRunAThreadInACopyOfTheProjectOnItsOwnBranch", "Worktree\nRun a thread in a copy of the project on its own branch");
   chip.setAttribute("aria-label", label);
   paintThreadWorktree();
+}
+
+// ---------- work items ----------
+
+function workItemById(id) {
+  return (state.workItems || []).find((item) => item.id === id) || null;
+}
+
+function workItemForThread(record = visibleThread()) {
+  if (!record) return null;
+  const byId = workItemById(record.workItem);
+  if (byId) return byId;
+  return (state.workItems || []).find((item) => item.session_id && item.session_id === record.session) || null;
+}
+
+async function loadWorkItems() {
+  if (!state.project) {
+    state.workItems = [];
+    state.workItemsError = "";
+    paintWorkItemChip();
+    return;
+  }
+  const project = state.project;
+  try {
+    const listed = await invoke("list_work_items", { project });
+    if (project !== state.project) return;
+    state.workItems = Array.isArray(listed) ? listed : [];
+    state.workItemsError = "";
+    for (const record of threads.values()) {
+      const item = (state.workItems || []).find((candidate) =>
+        candidate.id === record.workItem ||
+        (record.session && candidate.session_id === record.session)
+      );
+      if (item) record.workItem = item.id;
+    }
+  } catch (error) {
+    if (project !== state.project) return;
+    state.workItems = [];
+    state.workItemsError = String(error);
+  }
+  paintWorkItemChip();
+  if (!el("work-item-modal").hidden) renderWorkItems();
+}
+
+function paintWorkItemChip() {
+  const chip = el("work-item");
+  if (!chip) return;
+  chip.hidden = !state.project;
+  const item = workItemForThread();
+  chip.classList.toggle("active", Boolean(item));
+  const label = item ? item.title : t("ui.workItem", "Work item");
+  el("work-item-label").textContent = label;
+  chip.title = item
+    ? `${label}\n${item.status}${item.brief ? `\n${item.brief.split(/\r?\n/, 1)[0]}` : ""}`
+    : "Create or attach a durable work item to this thread";
+  chip.setAttribute("aria-label", item ? `Work item: ${label} (${item.status})` : "Work item");
+}
+
+function openWorkItems() {
+  if (!state.project) {
+    setStatus(t("composer.selectProject", "Select a project first."));
+    askForProject();
+    return;
+  }
+  closeOverlays("work-item-modal");
+  el("work-item-modal").hidden = false;
+  el("work-item-title").focus();
+  if (!el("work-item-name").value.trim()) {
+    const session = state.session ? sessionById(state.session) : null;
+    el("work-item-name").value = session ? sessionLabel(session) : el("prompt").value.trim().split(/\r?\n/, 1)[0];
+  }
+  renderWorkItems();
+  loadWorkItems();
+}
+
+function closeWorkItems() {
+  el("work-item-modal").hidden = true;
+  el("work-item").focus();
+}
+
+function renderWorkItems() {
+  const box = el("work-item-list");
+  if (!box) return;
+  box.replaceChildren();
+  const current = workItemForThread();
+  const head = el("work-item-current");
+  head.hidden = !current;
+  el("work-item-dispatch").hidden = !current || Boolean(current.session_id) ||
+    ["done", "cancelled", "running"].includes(current.status);
+  if (current) {
+    head.replaceChildren();
+    const row = workItemRow(current, true);
+    head.appendChild(row);
+  }
+  if (state.workItemsError) {
+    const error = document.createElement("div");
+    error.className = "dialog-empty";
+    error.textContent = state.workItemsError;
+    box.appendChild(error);
+    return;
+  }
+  const items = (state.workItems || []).filter((item) => item.id !== current?.id);
+  if (!items.length) {
+    const empty = document.createElement("div");
+    empty.className = "dialog-empty";
+    empty.textContent = current ? "No other work items in this project." : "No work items yet. Create one below.";
+    box.appendChild(empty);
+    return;
+  }
+  for (const item of items) box.appendChild(workItemRow(item, false));
+}
+
+function workItemRow(item, current) {
+  const row = document.createElement("div");
+  row.className = "work-item-row" + (current ? " active" : "");
+  const copy = document.createElement("div");
+  const title = document.createElement("div");
+  title.className = "work-item-row-title";
+  title.textContent = item.title;
+  const meta = document.createElement("div");
+  meta.className = "work-item-row-meta";
+  meta.textContent = [
+    item.brief?.split(/\r?\n/, 1)[0],
+    item.session_id ? `session ${item.session_id}` : "unbound",
+    item.acceptance?.length ? `${item.acceptance.length} acceptance check${item.acceptance.length === 1 ? "" : "s"}` : "",
+  ].filter(Boolean).join(" · ");
+  copy.append(title, meta);
+  const status = document.createElement("select");
+  status.className = "work-item-status";
+  status.dataset.status = item.status;
+  status.setAttribute("aria-label", `Status for ${item.title}`);
+  for (const value of ["planned", "ready", "running", "needs_you", "blocked", "verifying", "done", "failed", "cancelled"]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = value.replaceAll("_", " ");
+    option.selected = value === item.status;
+    status.appendChild(option);
+  }
+  status.onchange = async () => {
+    status.disabled = true;
+    try {
+      await invoke("update_work_item", { id: item.id, patch: { status: status.value } });
+      await loadWorkItems();
+      renderWorkItems();
+    } catch (error) {
+      status.value = item.status;
+      showToast(String(error), "error");
+    } finally {
+      status.disabled = false;
+    }
+  };
+  row.onclick = async (event) => {
+    if (event.target === status || event.target.closest?.("select")) return;
+    const record = visibleThread();
+    record.workItem = item.id;
+    if (item.session_id && !record.session) {
+      const session = sessionById(item.session_id);
+      if (session) await openSession(session);
+    }
+    paintWorkItemChip();
+    renderWorkItems();
+  };
+  row.append(copy, status);
+  return row;
+}
+
+async function dispatchCurrentWorkItem() {
+  const item = workItemForThread();
+  if (!item || !state.project) return;
+  const button = el("work-item-dispatch");
+  button.disabled = true;
+  try {
+    await invoke("dispatch_work_item", { project: state.project, id: item.id });
+    el("work-item-modal").hidden = true;
+    showToast(`Dispatched “${item.title}” in an isolated worktree`);
+    await Promise.all([loadWorkItems(), loadWorktrees(), loadSessions()]);
+  } catch (error) {
+    showToast(String(error), "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function createWorkItemFromForm(event) {
+  event.preventDefault();
+  if (!state.project) return;
+  const title = el("work-item-name").value.trim();
+  if (!title) return;
+  const button = el("work-item-create");
+  button.disabled = true;
+  try {
+    const acceptance = el("work-item-acceptance").value
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const item = await invoke("create_work_item", {
+      project: state.project,
+      title,
+      brief: el("work-item-brief").value.trim(),
+      acceptance,
+    });
+    if (state.worktree) {
+      item.checkout = state.worktree;
+      await invoke("update_work_item", { id: item.id, patch: { checkout: state.worktree } });
+    }
+    visibleThread().workItem = item.id;
+    state.workItems.unshift(item);
+    el("work-item-name").value = "";
+    el("work-item-brief").value = "";
+    el("work-item-acceptance").value = "";
+    paintWorkItemChip();
+    renderWorkItems();
+  } catch (error) {
+    showToast(String(error), "error");
+  } finally {
+    button.disabled = false;
+  }
 }
 
 /// The checkout the thread on screen runs in, beside the thread's name: the
@@ -3568,6 +3826,19 @@ async function openSession(session) {
   saveComposerDraft();
   parkThread();
   state.session = session.id;
+  const openingRecord = threads.get(`s:${session.id}`) || threadRecord(`s:${session.id}`);
+  if (session.execution) {
+    openingRecord.turnOptions = {
+      provider: session.execution.provider || null,
+      model: session.execution.model || null,
+      reasoning: session.execution.reasoning || null,
+      agent: session.execution.agent || null,
+    };
+    openingRecord.profileBound = true;
+    applyThreadTurnOptions(openingRecord);
+  }
+  const openingItem = (state.workItems || []).find((item) => item.session_id === session.id);
+  if (openingItem) openingRecord.workItem = openingItem.id;
   restoreComposerDraft();
   if (ownerTab) {
     ownerTab.session = session.id;
@@ -5167,6 +5438,8 @@ async function send(opposite = false) {
         attachments,
         project: runFolder(),
         session: state.session,
+        options: currentTurnProfile(),
+        workItem: visibleThread().workItem || null,
         showBubble: true,
       });
       paintQueue();
@@ -5181,7 +5454,13 @@ async function send(opposite = false) {
     if (state.runId == null) {
       // The turn has not reported its id yet: the message waits rather than
       // being lost, and starts this thread's next turn.
-      state.pendingSends.push({ prompt, attachments, showBubble: false });
+      state.pendingSends.push({
+        prompt,
+        attachments,
+        options: currentTurnProfile(),
+        workItem: visibleThread().workItem || null,
+        showBubble: false,
+      });
       paintQueue();
       updateSendState();
       return;
@@ -5201,6 +5480,8 @@ async function send(opposite = false) {
         attachments,
         project: runFolder(),
         session: state.session,
+        options: currentTurnProfile(),
+        workItem: visibleThread().workItem || null,
         showBubble: false,
       });
       setStatus(t("ui.theResponseFinishedStartingThisAsTheNextTurn", "The response finished; starting this as the next turn…"));
@@ -5227,12 +5508,14 @@ async function startPrompt(prompt, attachments, showBubble = true, thread = null
     record.project = state.project;
     record.worktree = state.worktree;
     record.turnOptions = {
+      provider: state.currentProvider || null,
+      model: state.currentModel || null,
       agent: state.agent || null,
       reasoning: state.reasoningPicked ? state.reasoning : null,
     };
   }
   // Queued turns keep their conversation's choices while another chat is open.
-  const turnOptions = record.turnOptions || { agent: null, reasoning: null };
+  const turnOptions = record.turnOptions || { provider: null, model: null, agent: null, reasoning: null };
   const project = record.worktree || record.project || view.project;
   if (!project) return;
   const session = record.session;
@@ -5281,8 +5564,8 @@ async function startPrompt(prompt, attachments, showBubble = true, thread = null
       // used last, which is a thread they never chose — and one the sidebar
       // would go on listing unchanged.
       session: session || "new",
-      agent: turnOptions.agent,
-      reasoning: turnOptions.reasoning,
+      profile: turnOptions,
+      workItem: record.workItem || null,
       attachments: attachments.length ? attachments : null,
     });
     if (record.stopRequested && record.busy) await stopThread(record);
@@ -5302,6 +5585,8 @@ async function startNextPendingSend(thread = visibleThread()) {
   const record = thread || visibleThread();
   if (record.busy || record.pendingSends.length === 0) return;
   const pending = record.pendingSends.shift();
+  if (pending.options) record.turnOptions = pending.options;
+  if (pending.workItem) record.workItem = pending.workItem;
   if (record === visibleThread()) paintQueue();
   await startPrompt(pending.prompt, pending.attachments, pending.showBubble !== false, record);
 }
@@ -6350,6 +6635,50 @@ let reviewState = null;
 // change in the file it belongs to.
 const REVIEW_CONTEXT = 3;
 
+function openDeliver() {
+  const project = state.worktree || state.project;
+  if (!project) {
+    setStatus(t("composer.selectProject", "Select a project first."));
+    return;
+  }
+  const item = workItemForThread();
+  const session = state.session ? sessionById(state.session) : null;
+  closeOverlays("deliver-modal");
+  el("deliver-modal").hidden = false;
+  el("deliver-name").value = item?.title || (session ? sessionLabel(session) : "");
+  el("deliver-body").value = [
+    item?.brief,
+    item?.acceptance?.length ? `## Acceptance\n${item.acceptance.map((line) => `- ${line}`).join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+  el("deliver-draft").checked = true;
+  el("deliver-name").focus();
+}
+
+async function submitDelivery() {
+  const project = state.worktree || state.project;
+  if (!project) return;
+  const button = el("deliver-submit");
+  button.disabled = true;
+  try {
+    const result = await invoke("deliver_change", {
+      project,
+      title: el("deliver-name").value.trim(),
+      body: el("deliver-body").value.trim() || null,
+      branch: state.git?.branch || null,
+      draft: el("deliver-draft").checked,
+      workItem: workItemForThread()?.id || visibleThread().workItem || null,
+    });
+    el("deliver-modal").hidden = true;
+    showToast(`Pushed ${result.branch} at ${result.commit}${result.pull_request ? " and opened the pull request" : ""}`);
+    if (result.pull_request) openExternal(result.pull_request);
+    await Promise.all([loadSessions(), loadWorkItems(), loadInfo()]);
+  } catch (error) {
+    showToast(String(error), "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function openReview(card, index = 0) {
   reviewState = { card, index, sides: new Map(), reads: new Map(), expanded: new Set(), openFiles: new Set(card.files.slice(index, index + 1).map((file) => file.path)) };
   el("review-title").textContent = t("ui.changes", "Changes");
@@ -7309,6 +7638,8 @@ const OVERLAYS = [
   "themes-modal",
   "language-modal",
   "permissions-modal",
+  "work-item-modal",
+  "deliver-modal",
   "trust-modal",
   "agents-modal",
   "confirm-modal",
@@ -7898,7 +8229,10 @@ function renderModels() {
     }
     for (const model of models) {
       const row = document.createElement("button");
-      const current = Boolean(provider.active && model.id === provider.current);
+      const current = Boolean(
+        model.id === state.currentModel &&
+        provider.provider === state.currentProvider
+      );
       row.className = "model" + (current ? " active" : "");
       row.dataset.model = model.id;
       row.title = model.id;
@@ -7918,7 +8252,9 @@ function renderModels() {
         row.disabled = true;
         try {
           await reasoningSave;
-          await invoke("set_model", { provider: provider.provider, model: model.id });
+          state.currentProvider = provider.provider;
+          state.currentModel = model.id;
+          await persistVisibleThreadProfile();
           closeModelMenu();
           await loadInfo();
         } catch (error) {
@@ -10081,6 +10417,7 @@ function paletteKey(event) {
 const DEFAULT_PREFS = {
   send_key: "enter",
   follow_up: "steer",
+  max_concurrent_runs: 3,
   font_scale: 1,
   terminal_font: "Oxide Terminal",
   terminal_font_size: 12.5,
@@ -10128,6 +10465,9 @@ function normalizePrefs(raw) {
     prefs.send_key = raw.send_key;
   }
   if (raw.follow_up === "steer" || raw.follow_up === "queue") prefs.follow_up = raw.follow_up;
+  if (typeof raw.max_concurrent_runs === "number") {
+    prefs.max_concurrent_runs = Math.max(1, Math.min(16, Math.round(raw.max_concurrent_runs)));
+  }
   prefs.font_scale = clampFontScale(raw.font_scale);
   if (typeof raw.terminal_font === "string" && raw.terminal_font.trim()) {
     prefs.terminal_font = raw.terminal_font.trim();
@@ -10749,6 +11089,7 @@ function paintSettingsControls() {
   }
   if (el("settings-sidebar")) el("settings-sidebar").checked = state.prefs.sidebar_visible;
   if (el("settings-predictions")) el("settings-predictions").checked = Boolean(state.prefs.predictions);
+  if (el("settings-max-runs")) el("settings-max-runs").value = String(state.prefs.max_concurrent_runs || 3);
   for (const mode of ["off", "background", "always"]) {
     const node = el(`settings-notify-${mode}`);
     if (!node) continue;
@@ -11320,6 +11661,21 @@ function activityGroups() {
       : t("activity.waitingQuestion", "A question is waiting for your answer");
     priority.rows.push({ id: "pending", title: waiting, detail: "", open: () => closeActivity() });
   }
+  for (const item of state.workItems || []) {
+    if (!["needs_you", "failed", "blocked"].includes(item.status)) continue;
+    priority.rows.push({
+      id: `work:${item.id}`,
+      title: item.title,
+      project: projectNameOf(item.project),
+      detail: `Work item · ${item.status.replaceAll("_", " ")}${item.brief ? ` · ${item.brief.split(/\r?\n/, 1)[0]}` : ""}`,
+      workStatus: item.status,
+      open: () => {
+        const session = item.session_id ? sessionById(item.session_id) : null;
+        if (session) void selectSessionFromTree(session);
+        else openWorkItems();
+      },
+    });
+  }
   const records = new Map([...threads.values()].filter((record) => record.session).map((record) => [record.session, record]));
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -11337,9 +11693,13 @@ function activityGroups() {
       active: session.id === state.session,
       running: Boolean(record?.busy || record?.runId),
       unread: Boolean(record?.unread),
+      queued: Boolean(record?.waitingForSlot || record?.pendingSends?.length),
+      failed: Boolean(record?.runError),
+      workStatus: (state.workItems || []).find((item) => item.session_id === session.id)?.status || "",
       open: () => void selectSessionFromTree(session),
     };
-    if (session.pinned || row.running || row.unread) {
+    if (session.pinned || row.running || row.unread || row.failed || row.queued ||
+        ["needs_you", "failed", "blocked"].includes(row.workStatus)) {
       priority.rows.push(row);
       continue;
     }
@@ -11414,10 +11774,19 @@ function renderActivity() {
         project.textContent = row.project;
         head.appendChild(project);
       }
-      if (row.running || row.unread) {
+      if (row.running || row.unread || row.queued || row.failed) {
         const mark = document.createElement("span");
-        mark.className = row.running ? "spinner" : "activity-unread";
-        mark.setAttribute("aria-label", row.running ? t("activity.turnInFlight", "A turn is running") : t("activity.unread", "Finished while you were away"));
+        mark.className = row.running || row.queued ? "spinner" : "activity-unread";
+        mark.setAttribute(
+          "aria-label",
+          row.queued
+            ? "Waiting for an execution slot"
+            : row.failed
+              ? "The last turn failed"
+              : row.running
+                ? t("activity.turnInFlight", "A turn is running")
+                : t("activity.unread", "Finished while you were away"),
+        );
         head.appendChild(mark);
       }
       button.appendChild(head);
@@ -13475,13 +13844,35 @@ function toggleHelp() {
 /// Keep picks and keyboard cycling in the shared configuration.
 let reasoningSave = Promise.resolve();
 
+function persistVisibleThreadProfile() {
+  const record = visibleThread();
+  const session = record?.session || state.session;
+  const project = record?.worktree || record?.project || state.project;
+  record.turnOptions = currentTurnProfile();
+  if (!session || !project) return Promise.resolve(record.turnOptions);
+  return invoke("set_thread_profile", {
+    project,
+    id: session,
+    profile: {
+      provider: state.currentProvider || null,
+      model: state.currentModel || null,
+      reasoning: state.reasoningPicked ? state.reasoning : null,
+      agent: state.agent || null,
+    },
+  }).then((profile) => {
+    record.turnOptions = profile;
+    record.profileBound = true;
+    return profile;
+  });
+}
+
 function setReasoning(level) {
   const levels = reasoningChoices();
   if (!levels.includes(level)) return;
   reasoningChoiceRevision++;
   state.reasoning = level;
   state.reasoningPicked = true;
-  reasoningSave = reasoningSave.then(() => invoke("set_reasoning", { reasoning: level })).catch(async (error) => {
+  reasoningSave = reasoningSave.then(() => persistVisibleThreadProfile()).catch(async (error) => {
     if (state.reasoning === level) await loadInfo();
     showToast(t("ui.couldNotSaveReasoning", "Could not save reasoning: {value0}", { value0: error }), "error");
   });
@@ -13508,6 +13899,11 @@ async function initEvents() {
     const payload = event.payload || {};
     const record = threadForRunId(payload.runId) || visibleThread();
     const session = payload.sessionId || null;
+    if (payload.profile) {
+      record.turnOptions = payload.profile;
+      record.profileBound = true;
+      if (record === visibleThread()) applyThreadTurnOptions(record);
+    }
     const wasVisible = record === visibleThread();
     const draftKeyBefore = record.key;
     // The tab that sent the message adopts the thread it made, so a tab that
@@ -13556,6 +13952,24 @@ async function initEvents() {
     paintRunClock();
     await loadSessions();
   });
+  await listen("run-queued", (event) => {
+    const payload = event.payload || {};
+    const record = threadForRunId(payload.runId);
+    if (!record) return;
+    record.waitingForSlot = true;
+    if (record === visibleThread()) {
+      setStatus(`Waiting for an execution slot · ${payload.waiting || 1} queued · limit ${payload.limit || "?"}`);
+    }
+    renderActivity();
+  });
+  await listen("run-admitted", (event) => {
+    const payload = event.payload || {};
+    const record = threadForRunId(payload.runId);
+    if (!record) return;
+    record.waitingForSlot = false;
+    if (record === visibleThread() && record.busy) setStatus(idleStatus());
+    renderActivity();
+  });
   await listen("agent-event", (event) => {
     const payload = event.payload || {};
     const record = threadForRunId(payload.runId) || visibleThread();
@@ -13574,6 +13988,7 @@ async function initEvents() {
       finishRunClock(record);
       record.busy = false;
       record.runId = null;
+      record.waitingForSlot = false;
       // A failure reported mid-run is the turn's outcome, so it is kept; the
       // next turn is what clears it.
       if (payload.error) {
@@ -13598,7 +14013,7 @@ async function initEvents() {
     paintStatus();
     paintRunClock();
     paintUsage();
-    await loadSessions();
+    await Promise.all([loadSessions(), loadWorkItems()]);
     await startNextPendingSend(record);
     // The turn is over and the next one has not been queued, so the window may
     // ask what the reader would say next.
@@ -14494,6 +14909,11 @@ function init() {
   el("settings-send-mod-enter").onclick = () => savePrefs({ send_key: "mod-enter" });
   el("settings-follow-queue").onclick = () => savePrefs({ follow_up: "queue" });
   el("settings-follow-steer").onclick = () => savePrefs({ follow_up: "steer" });
+  el("settings-max-runs").onchange = (event) => {
+    const value = Math.max(1, Math.min(16, Math.round(Number(event.target.value) || 3)));
+    event.target.value = String(value);
+    savePrefs({ max_concurrent_runs: value });
+  };
   el("settings-font-smaller").onclick = () => resizeText(-1);
   el("settings-font-reset").onclick = () => resizeText(0);
   el("settings-font-larger").onclick = () => resizeText(1);
@@ -14679,6 +15099,17 @@ function init() {
   el("mcps-close").onclick = closeCustomize;
   el("mcps-refresh").onclick = () => loadMcps();
   el("worktree").onclick = openWorktrees;
+  el("work-item").onclick = openWorkItems;
+  el("work-item-close").onclick = closeWorkItems;
+  el("work-item-form").onsubmit = createWorkItemFromForm;
+  el("work-item-create").onclick = (event) => void createWorkItemFromForm(event);
+  el("work-item-dispatch").onclick = () => void dispatchCurrentWorkItem();
+  el("review-deliver").onclick = openDeliver;
+  el("deliver-cancel").onclick = () => {
+    el("deliver-modal").hidden = true;
+    el("review-deliver").focus();
+  };
+  el("deliver-submit").onclick = () => void submitDelivery();
   el("worktrees-close").onclick = () => closeWorktrees();
   el("worktrees-refresh").onclick = () => loadWorktrees();
   el("worktree-create").onclick = createWorktree;
@@ -14926,6 +15357,8 @@ function init() {
     "help-modal": "help-close",
     "language-modal": "language-close",
     "permissions-modal": "permissions-close",
+    "work-item-modal": "work-item-close",
+    "deliver-modal": "deliver-cancel",
     "question": "question-dismiss",
     "rename-modal": "rename-cancel",
     "archived-modal": "archived-close",

@@ -73,6 +73,11 @@ pub struct SessionView {
     /// project card opens it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pulls: Vec<crate::pulls::PullView>,
+    /// The provider/model/reasoning/agent route stored on this thread. A window
+    /// opening the thread restores this instead of borrowing another thread's
+    /// picker state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<oxide_core::work_items::ExecutionProfile>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -443,11 +448,15 @@ impl DesktopManager {
             })
             .map(|summary| {
                 let worktree = worktrees.view(Path::new(&summary.cwd));
+                let execution = SessionLog::open(summary.path.clone())
+                    .ok()
+                    .and_then(|log| log.execution_profile());
                 SessionView {
                     pinned: state.pinned(&summary.id),
                     worktree: worktree.as_ref().map(|entry| entry.name.clone()),
                     project: worktree.map(|entry| entry.project),
                     pulls: Vec::new(),
+                    execution,
                     summary,
                 }
             })
@@ -596,7 +605,28 @@ pub fn load_project_config(project: &Path) -> Result<Config> {
 /// Like [`load_project_config`], with an optional per-run `reasoning` override
 /// (the same value `oxide --reasoning` accepts).
 pub fn load_project_config_with(project: &Path, reasoning: Option<String>) -> Result<Config> {
-    let mut config = Config::load(project, None, None, None, reasoning)?;
+    load_project_config_selected(
+        project,
+        &oxide_core::work_items::ExecutionProfile {
+            reasoning,
+            ..Default::default()
+        },
+    )
+}
+
+/// Loads the configuration for one thread's explicit execution route while
+/// retaining the same project-trust rules as every other front-end.
+pub fn load_project_config_selected(
+    project: &Path,
+    profile: &oxide_core::work_items::ExecutionProfile,
+) -> Result<Config> {
+    let mut config = Config::load(
+        project,
+        profile.model.clone(),
+        profile.provider.clone(),
+        profile.agent.clone(),
+        profile.reasoning.clone(),
+    )?;
     let store = oxide_core::trust::TrustStore::load().unwrap_or_default();
     // A worktree is a copy of a project rather than a project of its own: the
     // decision to trust the folder's own resources was made for the project, so

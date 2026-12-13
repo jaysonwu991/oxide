@@ -6,6 +6,23 @@ engine in-process, so projects, sessions, turns, approvals, preferences, themes,
 plugins and configuration are the same stores the terminal and editor extension
 use.
 
+The composer's Work item chip opens the project's durable work items. An item
+records the brief, acceptance checks, dependencies, worker session, checkout,
+branch, status and pull request; selecting one binds it to the thread. Activity
+promotes `needs_you`, blocked and failed items beside queued, running and failed
+threads. The Changes pane's **Commit & Draft PR** action commits only changes the
+reader already staged, pushes the current non-default branch, and asks `gh` to
+open a draft pull request. Its URL is linked back to the active work item.
+**Dispatch isolated worker** creates a managed worktree for a ready item and
+starts its persisted worker through the same bounded scheduler. A `worker
+create` request from an agent enters the same dispatcher, so a coordinator can
+queue child work without bypassing concurrency or checkout isolation.
+
+Provider, model, reasoning and agent choices are stored on each thread. Opening
+or queueing a turn restores that thread's profile rather than borrowing the last
+picker state from another conversation. A desktop-wide concurrency limit makes
+later turns wait for a slot and report their queue position.
+
 Tauri supplies the packet bridge, native folder picker, external links,
 notifications, badge, zoom, sleep blocker, menus and relaunch. The page remains
 one shared implementation with the VS Code transcript behavior where the same

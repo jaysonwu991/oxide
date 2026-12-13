@@ -11,6 +11,7 @@ use oxide_core::ask::Asker;
 use oxide_core::llm::ContentPart;
 use oxide_core::runner::{self, AgentRun, TurnEnvironment};
 use oxide_core::session::{SessionLog, SessionSummary};
+use oxide_core::work_items::ExecutionProfile;
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::JoinHandle;
@@ -26,6 +27,8 @@ pub struct Turn {
     /// it under ([`oxide_core::title`]), so a front-end can name the running
     /// thread before the turn ends rather than only in the listing after it.
     pub title: String,
+    /// The exact provider/model/reasoning/agent route this turn is running.
+    pub profile: ExecutionProfile,
     pub events: UnboundedReceiver<AgentEvent>,
     pub handle: JoinHandle<()>,
     pub steering: Steering,
@@ -48,17 +51,19 @@ pub async fn start_turn(
     session: Option<SessionLog>,
     approve: Option<Approver>,
     ask: Option<Asker>,
-    reasoning: Option<String>,
-    agent: Option<String>,
+    profile: Option<ExecutionProfile>,
     inline: Vec<ContentPart>,
     environment: Option<TurnEnvironment>,
     controls: (Cancel, Steering, Steering),
 ) -> Result<Turn> {
-    let mut config = crate::manager::load_project_config_with(project, reasoning)
+    let stored = session
+        .as_ref()
+        .and_then(SessionLog::execution_profile)
+        .unwrap_or_default();
+    let requested = profile.unwrap_or_default();
+    let effective = merge_profiles(stored, requested);
+    let config = crate::manager::load_project_config_selected(project, &effective)
         .with_context(|| format!("loading configuration for {}", project.display()))?;
-    if let Some(name) = agent.filter(|name| !name.is_empty()) {
-        config.activate_agent(&name)?;
-    }
     config.require_api_key()?;
 
     // A turn that opens with a word no command matches is answered here: the
@@ -84,6 +89,16 @@ pub async fn start_turn(
     let subtask = resolved.subtask;
 
     let ephemeral = config.ephemeral;
+    let profile = ExecutionProfile {
+        provider: Some(config.provider.clone()),
+        model: Some(config.model.clone()),
+        reasoning: Some(config.reasoning.label().to_string()),
+        agent: config.active_agent.as_ref().map(|agent| agent.name.clone()),
+    };
+    if let Some(log) = &session {
+        log.append_execution_profile(&profile)
+            .context("saving this thread's execution profile")?;
+    }
     let title = oxide_core::title::summarize(&prompt, oxide_core::title::TITLE_LIMIT);
     let (history, log) = runner::begin_session(project, session, ephemeral, &prompt, &[], &inline)?;
     let session_id = log.as_ref().map(|entry| entry.id().to_string());
@@ -114,6 +129,7 @@ pub async fn start_turn(
     Ok(Turn {
         session_id,
         title,
+        profile,
         environment,
         events: rx,
         handle,
@@ -121,6 +137,15 @@ pub async fn start_turn(
         follow_ups,
         cancel,
     })
+}
+
+fn merge_profiles(stored: ExecutionProfile, requested: ExecutionProfile) -> ExecutionProfile {
+    ExecutionProfile {
+        provider: requested.provider.or(stored.provider),
+        model: requested.model.or(stored.model),
+        reasoning: requested.reasoning.or(stored.reasoning),
+        agent: requested.agent.or(stored.agent),
+    }
 }
 
 /// Resolves a session reference (`new`, `latest`, or a session id/path) for a

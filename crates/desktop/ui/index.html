@@ -340,6 +340,15 @@
           <!-- The folder's own facts, below it. -->
           <div class="strip-facts">
             <button
+              id="work-item"
+              class="fact fact-button"
+              type="button"
+              title="Work item and delivery contract"
+              aria-label="Work item"
+              aria-haspopup="dialog"
+              aria-controls="work-item-modal"
+            ><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.4 2.4L16 9"/></svg><span id="work-item-label">Work item</span></button>
+            <button
               id="project"
               class="chip project-chip"
               title="Choose a project&#10;Pick the folder this window runs in"
@@ -501,6 +510,7 @@
         <div class="review-head">
           <select id="review-scope" aria-label="Change scope" data-i18n-aria="ui.changeScope"><option value="turn" data-i18n="changes.lastTurn">Last turn</option><option value="repository" data-i18n="changes.uncommitted">Uncommitted</option></select>
           <span id="review-total" class="review-total"></span>
+          <button id="review-deliver" class="panel-action primary" type="button" title="Commit the staged changes, push the branch and open a draft pull request">Commit &amp; Draft PR</button>
           <button id="review-layout" class="panel-action" type="button" aria-pressed="false" data-i18n="review.unified">Unified diff</button>
           <button id="review-stage-all" class="panel-action" hidden title="Stage every change" aria-label="Stage every change" data-i18n-title="review.stageAllHint" data-i18n-aria="review.stageAll" data-i18n="review.stageAll">Stage all</button>
           <button id="review-unstage-all" class="panel-action" hidden title="Take every change back out of the index" aria-label="Unstage every change" data-i18n-title="review.unstageAllHint" data-i18n-aria="review.unstageAll" data-i18n="review.unstageAll">Unstage all</button>
@@ -749,6 +759,39 @@
         <div class="dialog-actions">
           <button id="permissions-clear" class="ghost danger" data-i18n="dialog.permissions.clear">Clear all</button>
           <button id="permissions-close" class="ghost" data-i18n="common.close">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="work-item-modal" class="overlay" hidden>
+      <div class="dialog work-item-dialog" role="dialog" aria-modal="true" aria-labelledby="work-item-title">
+        <div class="dialog-head">
+          <h2 id="work-item-title">Work items</h2>
+          <button id="work-item-close" class="icon" type="button" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" stroke-width="1.8"/></svg></button>
+        </div>
+        <p class="dialog-sub">A durable contract for the work: scope, acceptance checks, worker session, checkout and pull request.</p>
+        <div id="work-item-current" class="work-item-current" hidden></div>
+        <button id="work-item-dispatch" class="primary work-item-dispatch" type="button" hidden>Dispatch isolated worker</button>
+        <div id="work-item-list" class="work-item-list"></div>
+        <form id="work-item-form" class="work-item-form">
+          <div class="field"><label for="work-item-name">Title</label><input id="work-item-name" required autocomplete="off" placeholder="Fix checkout retries" /></div>
+          <div class="field"><label for="work-item-brief">Brief</label><textarea id="work-item-brief" rows="3" placeholder="The outcome, scope and constraints"></textarea></div>
+          <div class="field"><label for="work-item-acceptance">Acceptance checks, one per line</label><textarea id="work-item-acceptance" rows="3" placeholder="Focused tests pass&#10;The pull request is linked back to this item"></textarea></div>
+          <div class="dialog-actions"><button id="work-item-create" class="primary" type="button">Create work item</button></div>
+        </form>
+      </div>
+    </div>
+
+    <div id="deliver-modal" class="overlay" hidden>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="deliver-title">
+        <h2 id="deliver-title">Deliver staged change</h2>
+        <p class="dialog-sub">Oxide commits only what is already staged, pushes the current branch, then opens a draft pull request with your GitHub CLI login.</p>
+        <div class="field"><label for="deliver-name">Commit and pull request title</label><input id="deliver-name" autocomplete="off" /></div>
+        <div class="field"><label for="deliver-body">Pull request description</label><textarea id="deliver-body" rows="6"></textarea></div>
+        <label class="work-item-option"><input id="deliver-draft" type="checkbox" checked /> Open as a draft pull request</label>
+        <div class="dialog-actions">
+          <button id="deliver-cancel" class="ghost" type="button">Cancel</button>
+          <button id="deliver-submit" class="primary" type="button">Commit, push &amp; create PR</button>
         </div>
       </div>
     </div>
@@ -1087,6 +1130,13 @@
                       data-i18n="settings.followSteer"
                     >Steer the running turn</button>
                   </div>
+                </div>
+                <div class="settings-field">
+                  <div class="settings-copy">
+                    <label for="settings-max-runs" class="settings-label">Concurrent runs</label>
+                    <div class="settings-hint">Additional turns wait for a slot instead of starting every provider stream and shell at once. Allowed range: 1–16.</div>
+                  </div>
+                  <input id="settings-max-runs" type="number" min="1" max="16" step="1" value="3" aria-label="Maximum concurrent runs" />
                 </div>
               </div>
             </section>

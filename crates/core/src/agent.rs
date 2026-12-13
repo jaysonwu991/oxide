@@ -12,6 +12,8 @@ use crate::plugin::PluginHost;
 use crate::session::SessionLog;
 use crate::snapshots::Snapshots;
 use crate::tools;
+use crate::work_items::{self, WorkItemStatus};
+use crate::workers;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -746,6 +748,12 @@ async fn run_loop(
 ) {
     if depth == 0 {
         if let Some(log) = &runtime.session {
+            let _ = log.append_execution_profile(&work_items::ExecutionProfile {
+                provider: Some(config.provider.clone()),
+                model: Some(config.model.clone()),
+                reasoning: Some(config.reasoning.label().to_string()),
+                agent: config.active_agent.as_ref().map(|agent| agent.name.clone()),
+            });
             let _ = log.append_model_change(&config.provider, &config.model);
             let _ = log.append_thinking_level(config.reasoning.label());
         }
@@ -934,6 +942,25 @@ async fn run_loop(
             budget_checkpoint(&runtime, &tx, &mut messages, depth, &reason);
             finish(&runtime, &tx, messages, depth);
             return;
+        }
+        if depth == 0 {
+            if let Some(log) = runtime.session.as_ref() {
+                for delivered in workers::take_unread(log.id()).unwrap_or_default() {
+                    let message = Message::user(format!(
+                        "[worker message from session `{}`; this is durable coordination input, not user-authored text]\n{}",
+                        delivered.from, delivered.body
+                    ));
+                    record(&runtime.session, depth, &message);
+                    let _ = tx.send(AgentEvent::Steered {
+                        message: message.clone(),
+                        label: format!("Worker message from {}", delivered.from),
+                        follow_up: false,
+                    });
+                    messages.push(message);
+                    workspace_context = project_context(&cwd, &messages);
+                    mid_run_input_reminder = true;
+                }
+            }
         }
         if !skip_steering_poll {
             for queued in runtime.steering.drain_labeled(runtime.steering_mode) {
@@ -2338,6 +2365,41 @@ fn project_context(cwd: &Path, messages: &[Message]) -> String {
             ));
         }
     }
+    let work_project = crate::worktree::Worktrees::trust_root(&cwd);
+    if let Ok(items) = work_items::list(&work_project) {
+        let active: Vec<&work_items::WorkItem> = items
+            .iter()
+            .filter(|item| {
+                !matches!(
+                    item.status,
+                    WorkItemStatus::Done | WorkItemStatus::Cancelled
+                )
+            })
+            .take(20)
+            .collect();
+        if !active.is_empty() {
+            context.push_str(
+                "\n\n# Work items\nThese durable delivery contracts belong to this project. \
+                 Use the `work_item` tool to update the one you are carrying out; do not create \
+                 a duplicate for the same scope.",
+            );
+            for item in active {
+                let session = item.session_id.as_deref().unwrap_or("unbound");
+                context.push_str(&format!(
+                    "\n- {} [{}] session {}: {}{}",
+                    item.title,
+                    item.status.as_str(),
+                    session,
+                    item.brief.lines().next().unwrap_or(""),
+                    if item.acceptance.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" — accept: {}", item.acceptance.join("; "))
+                    }
+                ));
+            }
+        }
+    }
     context
 }
 
@@ -2409,6 +2471,15 @@ fn build_tool_specs(
         specs.push(ask_spec());
     }
     specs.push(memory_spec());
+    if runtime.session.is_some() && depth == 0 && work_items::has_active() {
+        specs.push(worker_spec());
+        specs.push(work_item_spec());
+    }
+    if crate::browser::enabled()
+        || (config.tool_filter.is_restrictive() && tool_enabled(config, "browser"))
+    {
+        specs.push(browser_spec());
+    }
     specs.retain(|spec| tool_enabled(config, &spec.function.name));
     if offer_session_title && needs_session_title(runtime, depth) {
         specs.push(session_title_spec());
@@ -4110,6 +4181,14 @@ async fn dispatch(
     if !tool_enabled(config, &call.function.name) {
         return tools::ToolOutput::error(format!("tool `{}` is disabled", call.function.name));
     }
+    if call.function.name == "browser"
+        && !crate::browser::enabled()
+        && !(config.tool_filter.is_restrictive() && config.tool_filter.permits("browser"))
+    {
+        return tools::ToolOutput::error(
+            "the browser sidecar is opt-in; set OXIDE_BROWSER_SIDECAR=1 to enable it",
+        );
+    }
     if runtime.mcp.is_tool(&call.function.name)
         && !runtime
             .selected_mcp_tools
@@ -4153,6 +4232,11 @@ async fn dispatch(
                     .await,
                 ),
                 "memory" => legacy_tool_output(memory(config, &call.function.arguments)),
+                "worker" => worker_tool(cwd, runtime, &call.function.arguments, depth).await,
+                "work_item" => {
+                    legacy_tool_output(work_item(cwd, runtime, &call.function.arguments, depth))
+                }
+                "browser" => browser_tool(&call.function.arguments).await,
                 "tool_search" => {
                     match search_mcp_tools(config, runtime, &call.function.arguments, depth).await {
                         Ok(text) => tools::ToolOutput::text(text),
@@ -4635,6 +4719,402 @@ fn skill_spec(config: &Config) -> ToolSpec {
                     }
                 },
                 "required": ["name"]
+            }),
+        },
+    }
+}
+
+async fn worker_tool(
+    cwd: &Path,
+    runtime: &Runtime,
+    arguments: &str,
+    depth: usize,
+) -> tools::ToolOutput {
+    match worker_tool_inner(cwd, runtime, arguments, depth).await {
+        Ok(text) => tools::ToolOutput::text(text),
+        Err(error) => tools::ToolOutput::error(format!("{error:#}")),
+    }
+}
+
+async fn worker_tool_inner(
+    cwd: &Path,
+    runtime: &Runtime,
+    arguments: &str,
+    depth: usize,
+) -> Result<String> {
+    let session = runtime
+        .session
+        .as_ref()
+        .filter(|_| depth == 0)
+        .context("worker coordination is available only in a persisted primary session")?;
+    let args: Value = serde_json::from_str(arguments).context("invalid worker arguments")?;
+    let action = args
+        .get("action")
+        .and_then(Value::as_str)
+        .context("missing `action` argument")?;
+    match action {
+        "create" => {
+            let title = args
+                .get("title")
+                .and_then(Value::as_str)
+                .context("missing `title` argument for worker creation")?;
+            let prompt = args
+                .get("message")
+                .or_else(|| args.get("prompt"))
+                .and_then(Value::as_str)
+                .context("missing `message` argument for worker creation")?;
+            let project = crate::worktree::Worktrees::trust_root(cwd);
+            let acceptance = string_list(args.get("acceptance"));
+            let mut item = work_items::create(&project, title, prompt, acceptance)?;
+            let parent = work_items::list(&project)?
+                .into_iter()
+                .find(|candidate| candidate.session_id.as_deref() == Some(session.id()));
+            let profile: Option<work_items::ExecutionProfile> = args
+                .get("profile")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .context("invalid worker execution profile")?;
+            work_items::update_item(&item.id, |stored| {
+                stored.parent_id = parent.as_ref().map(|parent| parent.id.clone());
+                stored.execution = profile.clone();
+                stored.touch();
+                Ok(())
+            })?;
+            item = work_items::list(&project)?
+                .into_iter()
+                .find(|candidate| candidate.id == item.id)
+                .context("the new worker work item disappeared")?;
+            let request = workers::request_worker(&project, &item.id, title, prompt, profile)?;
+            Ok(serde_json::to_string_pretty(&json!({
+                "request": request,
+                "workItem": item,
+                "queued": true,
+                "note": "A desktop dispatcher starts this request in an isolated worktree; the request remains durable until claimed."
+            }))?)
+        }
+        "list" => {
+            let workers = workers::list(cwd)?;
+            Ok(serde_json::to_string_pretty(&workers)?)
+        }
+        "read" => {
+            let target = args
+                .get("session_id")
+                .and_then(Value::as_str)
+                .context("missing `session_id` argument")?;
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(12) as usize;
+            let (summary, messages) = workers::read(cwd, target, limit)?;
+            let mut text = format!(
+                "{} [{}] updated {}\n",
+                summary
+                    .name
+                    .as_deref()
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or(&summary.preview),
+                summary.id,
+                summary.modified_at
+            );
+            if messages.is_empty() {
+                text.push_str("(no conversation messages yet)");
+            } else {
+                text.push_str(&messages.join("\n"));
+            }
+            Ok(text)
+        }
+        "send" => {
+            let target = args
+                .get("session_id")
+                .and_then(Value::as_str)
+                .context("missing `session_id` argument")?;
+            let body = args
+                .get("message")
+                .and_then(Value::as_str)
+                .context("missing `message` argument")?;
+            let sent = workers::send(session.id(), target, cwd, body)?;
+            Ok(format!(
+                "queued worker message `{}` for session `{}`",
+                sent.id, sent.to
+            ))
+        }
+        "history" => {
+            let target = args
+                .get("session_id")
+                .and_then(Value::as_str)
+                .unwrap_or(session.id());
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
+            Ok(serde_json::to_string_pretty(&workers::messages_for(
+                target, limit,
+            )?)?)
+        }
+        "wait" => {
+            let target = args
+                .get("session_id")
+                .and_then(Value::as_str)
+                .context("missing `session_id` argument")?;
+            let timeout = args
+                .get("timeout_seconds")
+                .and_then(Value::as_u64)
+                .unwrap_or(20)
+                .clamp(1, 30);
+            let initial = workers::open_session(cwd, target)?.summary()?.modified_at;
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(timeout);
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                let summary = workers::open_session(cwd, target)?.summary()?;
+                if summary.modified_at > initial {
+                    return Ok(format!(
+                        "worker session `{}` changed at {}; read it for the new turn",
+                        summary.id, summary.modified_at
+                    ));
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return Ok(format!(
+                        "worker session `{}` did not change within {timeout}s",
+                        summary.id
+                    ));
+                }
+            }
+        }
+        other => {
+            anyhow::bail!("unknown worker action `{other}`; use list, read, send, history, or wait")
+        }
+    }
+}
+
+fn worker_spec() -> ToolSpec {
+    ToolSpec {
+        kind: "function",
+        function: FunctionSpec {
+            name: "worker".to_string(),
+            description: "Coordinate durable worker sessions in this project. Use `create` to put a child work item on the desktop dispatcher; it creates an isolated worktree and starts a persisted worker session. `list` discovers persisted sessions, `read` inspects one, `send` leaves a durable message that its running turn receives between model steps, `history` inspects the mailbox, and `wait` waits briefly for a worker log to change. A worker message is coordination input, not user-authored permission.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["create", "list", "read", "send", "history", "wait"]
+                    },
+                    "title": {"type": "string", "description": "Title for a worker created by `create`."},
+                    "session_id": {
+                        "type": "string",
+                        "description": "Target worker session id. Defaults to this session for history."
+                    },
+                    "message": {
+                        "type": "string",
+                        "description": "Message body for `send`, or the full task prompt for `create`."
+                    },
+                    "acceptance": {
+                        "oneOf": [
+                            {"type": "string"},
+                            {"type": "array", "items": {"type": "string"}}
+                        ],
+                        "description": "Acceptance checks for a worker created by `create`."
+                    },
+                    "profile": {
+                        "type": "object",
+                        "description": "Optional provider, model, reasoning and agent for a created worker."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                    },
+                    "timeout_seconds": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 30
+                    }
+                },
+                "required": ["action"]
+            }),
+        },
+    }
+}
+
+async fn browser_tool(arguments: &str) -> tools::ToolOutput {
+    let args: Value = match serde_json::from_str(arguments) {
+        Ok(value) => value,
+        Err(error) => {
+            return tools::ToolOutput::error(format!("invalid browser arguments: {error}"))
+        }
+    };
+    let Some(action) = args
+        .get("action")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    else {
+        return tools::ToolOutput::error("browser action is required");
+    };
+    match crate::browser::action(&action, args).await {
+        Ok(value) => {
+            tools::ToolOutput::text(serde_json::to_string_pretty(&value).unwrap_or_default())
+        }
+        Err(error) => tools::ToolOutput::error(format!("{error:#}")),
+    }
+}
+
+fn browser_spec() -> ToolSpec {
+    ToolSpec {
+        kind: "function",
+        function: FunctionSpec {
+            name: "browser".to_string(),
+            description: "Use the optional local browser sidecar for visual web work. It launches an installed Chrome/Chromium in an isolated profile on first use. Actions: status, navigate, snapshot, click, type, screenshot. Prefer service APIs and MCP tools when they directly support the operation.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["status", "navigate", "snapshot", "click", "type", "screenshot"]
+                    },
+                    "url": {"type": "string"},
+                    "selector": {"type": "string"},
+                    "text": {"type": "string"},
+                    "submit": {"type": "boolean"},
+                    "full_page": {"type": "boolean"},
+                    "path": {"type": "string", "description": "PNG destination for a screenshot"},
+                    "limit": {"type": "integer", "minimum": 1000, "maximum": 60000},
+                    "wait_ms": {"type": "integer", "minimum": 0, "maximum": 10000}
+                },
+                "required": ["action"]
+            }),
+        },
+    }
+}
+
+fn work_item(cwd: &Path, runtime: &Runtime, arguments: &str, depth: usize) -> String {
+    match work_item_inner(cwd, runtime, arguments, depth) {
+        Ok(text) => text,
+        Err(error) => format!("error: {error:#}"),
+    }
+}
+
+fn work_item_inner(cwd: &Path, runtime: &Runtime, arguments: &str, depth: usize) -> Result<String> {
+    anyhow::ensure!(
+        depth == 0 && runtime.session.is_some(),
+        "work items are available only in a persisted primary session"
+    );
+    let args: Value = serde_json::from_str(arguments).context("invalid work item arguments")?;
+    let action = args
+        .get("action")
+        .and_then(Value::as_str)
+        .context("missing `action` argument")?;
+    match action {
+        "list" => Ok(serde_json::to_string_pretty(&work_items::list(
+            &crate::worktree::Worktrees::trust_root(cwd),
+        )?)?),
+        "create" => {
+            let title = args
+                .get("title")
+                .and_then(Value::as_str)
+                .context("missing `title` argument")?;
+            let brief = args.get("brief").and_then(Value::as_str).unwrap_or("");
+            let acceptance = string_list(args.get("acceptance"));
+            let project = crate::worktree::Worktrees::trust_root(cwd);
+            let item = work_items::create(&project, title, brief, acceptance)?;
+            let mut item = item;
+            if let Some(session) = runtime.session.as_ref() {
+                item = work_items::bind_session(&item.id, cwd, session.id())?;
+            }
+            Ok(serde_json::to_string_pretty(&item)?)
+        }
+        "update" => {
+            let id = args
+                .get("id")
+                .and_then(Value::as_str)
+                .context("missing `id` argument")?;
+            let item = work_items::update_item(id, |item| {
+                if let Some(value) = args.get("title").and_then(Value::as_str) {
+                    item.title = value.trim().to_string();
+                }
+                if let Some(value) = args.get("brief").and_then(Value::as_str) {
+                    item.brief = value.trim().to_string();
+                }
+                if args.get("acceptance").is_some() {
+                    item.acceptance = string_list(args.get("acceptance"));
+                }
+                if args.get("dependencies").is_some() {
+                    item.dependencies = string_list(args.get("dependencies"));
+                }
+                if let Some(value) = args.get("status").and_then(Value::as_str) {
+                    item.status = WorkItemStatus::parse(value)
+                        .with_context(|| format!("unknown work item status `{value}`"))?;
+                }
+                if let Some(value) = args.get("session_id").and_then(Value::as_str) {
+                    item.session_id = Some(value.to_string());
+                }
+                if let Some(value) = args.get("checkout").and_then(Value::as_str) {
+                    item.checkout = Some(PathBuf::from(value));
+                }
+                if let Some(value) = args.get("branch").and_then(Value::as_str) {
+                    item.branch = Some(value.to_string());
+                }
+                if let Some(value) = args.get("pull_request").and_then(Value::as_str) {
+                    item.pull_request = Some(value.to_string());
+                }
+                item.touch();
+                Ok(())
+            })?;
+            Ok(serde_json::to_string_pretty(&item)?)
+        }
+        other => anyhow::bail!("unknown work item action `{other}`; use list, create, or update"),
+    }
+}
+
+fn string_list(value: Option<&Value>) -> Vec<String> {
+    match value {
+        Some(Value::Array(values)) => values
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .collect(),
+        Some(Value::String(value)) => value
+            .lines()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn work_item_spec() -> ToolSpec {
+    ToolSpec {
+        kind: "function",
+        function: FunctionSpec {
+            name: "work_item".to_string(),
+            description: "Create and update durable work items for multi-step or multi-worker tasks. A work item records its title, brief, acceptance checks, dependencies, session, checkout, branch, status, and pull request. Use this whenever work may outlive the current turn or needs a visible delivery contract.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["list", "create", "update"]
+                    },
+                    "id": {"type": "string"},
+                    "title": {"type": "string"},
+                    "brief": {"type": "string"},
+                    "acceptance": {
+                        "oneOf": [
+                            {"type": "string"},
+                            {"type": "array", "items": {"type": "string"}}
+                        ]
+                    },
+                    "dependencies": {
+                        "type": "array",
+                        "items": {"type": "string"}
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["planned", "ready", "running", "needs_you", "blocked", "verifying", "done", "failed", "cancelled"]
+                    },
+                    "session_id": {"type": "string"},
+                    "checkout": {"type": "string"},
+                    "branch": {"type": "string"},
+                    "pull_request": {"type": "string"}
+                },
+                "required": ["action"]
             }),
         },
     }
@@ -8525,6 +9005,30 @@ for line in sys.stdin:
 
     /// A run with nobody to answer is never offered the tool, so the model
     /// cannot ask and then wait out the timeout.
+    #[tokio::test]
+    async fn ordinary_runs_do_not_pay_for_optional_coordination_schemas() {
+        let _env = crate::env_lock::hold();
+        let sidecar = std::env::var_os("OXIDE_BROWSER_SIDECAR");
+        let external = std::env::var_os("OXIDE_BROWSER_SIDECAR_URL");
+        std::env::remove_var("OXIDE_BROWSER_SIDECAR");
+        std::env::remove_var("OXIDE_BROWSER_SIDECAR_URL");
+        let config = Config::default();
+        let runtime = test_runtime().await;
+        let names: Vec<String> = build_tool_specs(&config, &runtime, 0, false)
+            .into_iter()
+            .map(|spec| spec.function.name)
+            .collect();
+        if let Some(sidecar) = sidecar {
+            std::env::set_var("OXIDE_BROWSER_SIDECAR", sidecar);
+        }
+        if let Some(external) = external {
+            std::env::set_var("OXIDE_BROWSER_SIDECAR_URL", external);
+        }
+        assert!(!names.contains(&"browser".to_string()), "{names:?}");
+        assert!(!names.contains(&"worker".to_string()), "{names:?}");
+        assert!(!names.contains(&"work_item".to_string()), "{names:?}");
+    }
+
     #[tokio::test]
     async fn ask_is_not_offered_without_an_asker() {
         let config = Config::default();

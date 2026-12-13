@@ -151,6 +151,7 @@ mod tests {
             worktree: None,
             project: None,
             pulls: Vec::new(),
+            execution: None,
         }
     }
 

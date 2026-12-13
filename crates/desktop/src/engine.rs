@@ -72,6 +72,9 @@ impl Engine {
             env!("CARGO_PKG_VERSION").to_string(),
         ));
         runtime.spawn(oxide_desktop::commands::auto_catalog(Arc::clone(&state)));
+        runtime.spawn(oxide_desktop::commands::watch_worker_requests(Arc::clone(
+            &state,
+        )));
 
         Ok((
             Self {

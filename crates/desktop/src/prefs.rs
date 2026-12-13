@@ -69,6 +69,10 @@ pub struct Prefs {
     /// Whether the machine may sleep while a turn is running.
     #[serde(default)]
     pub keep_awake: bool,
+    /// Maximum number of turns this window starts at once. Further turns wait
+    /// with their real queue and checkpoint state rather than disappearing.
+    #[serde(default = "default_max_concurrent_runs")]
+    pub max_concurrent_runs: u32,
     #[serde(default)]
     pub shortcuts: Shortcuts,
     /// Everything this build does not name — a preference a newer window wrote.
@@ -96,6 +100,10 @@ fn default_terminal_font_size() -> f64 {
     12.5
 }
 
+fn default_max_concurrent_runs() -> u32 {
+    3
+}
+
 fn default_notifications() -> String {
     "background".to_string()
 }
@@ -118,6 +126,7 @@ impl Default for Prefs {
             notify_approvals: true,
             notify_questions: true,
             keep_awake: false,
+            max_concurrent_runs: default_max_concurrent_runs(),
             shortcuts: Shortcuts::new(),
             extra: Map::new(),
         }
@@ -192,6 +201,15 @@ impl Prefs {
                 "notify_approvals" => self.notify_approvals = boolean(key, value)?,
                 "notify_questions" => self.notify_questions = boolean(key, value)?,
                 "keep_awake" => self.keep_awake = boolean(key, value)?,
+                "max_concurrent_runs" => {
+                    let Some(limit) = value.as_u64() else {
+                        anyhow::bail!("invalid `{key}`: expected an integer from 1 through 16");
+                    };
+                    if !(1..=16).contains(&limit) {
+                        anyhow::bail!("invalid `{key}`: expected an integer from 1 through 16");
+                    }
+                    self.max_concurrent_runs = limit as u32;
+                }
                 "shortcuts" => self.set_shortcuts(value)?,
                 _ => {
                     self.extra.insert(key.clone(), value.clone());
@@ -250,6 +268,7 @@ impl Prefs {
         self.terminal_font_size = self
             .terminal_font_size
             .clamp(MIN_TERMINAL_FONT_SIZE, MAX_TERMINAL_FONT_SIZE);
+        self.max_concurrent_runs = self.max_concurrent_runs.clamp(1, 16);
         self.shortcuts
             .retain(|action, chord| !action.trim().is_empty() && !chord.trim().is_empty());
     }
@@ -317,6 +336,7 @@ pub fn describe(prefs: &Prefs) -> Value {
         "notify_approvals": prefs.notify_approvals,
         "notify_questions": prefs.notify_questions,
         "keep_awake": prefs.keep_awake,
+        "max_concurrent_runs": prefs.max_concurrent_runs,
         "shortcuts": prefs.shortcuts,
     })
 }
