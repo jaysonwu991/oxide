@@ -614,8 +614,8 @@ files and other projects. The project access lock is accented while the project 
 
 ## Themes
 
-Oxide ships Atom One Dark and Atom One Light as the built-in `dark` and `light`
-themes; `atom-one-dark` and `atom-one-light` are accepted aliases. Add a custom theme as JSON under
+Oxide ships its own dark and light palettes as the built-in `dark` and `light`
+themes; `atom-one-dark` and `atom-one-light` remain accepted aliases. Add a custom theme as JSON under
 `.oxide/themes/<name>.json` (project) or `<config>/Oxide/themes/<name>.json`
 (global), then select it with `--use-theme <name>` or `/theme <name>`. The
 built-in palettes come from `oxide_core::theme_view`, shared with the desktop
