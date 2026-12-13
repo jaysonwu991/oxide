@@ -1475,12 +1475,19 @@ check(
     String(firstProjectRow.querySelector(".row-add").innerHTML) === app.ICONS.compose,
   firstProjectRow.outline(),
 );
-// The home state leads with its copy; the app mark belongs to the transcript's
-// speaker line rather than repeating over the invitation.
+// The home state carries the same mark as the transcript speaker and the dock,
+// so the launch surface and the conversation wear one app identity.
 check(
-  "left the app mark off the home state",
-  elementFor("transcript").querySelector(".welcome-mark") === null,
+  "led the home state with the app's mark",
+  elementFor("transcript").querySelector(".welcome-mark")?.innerHTML === app.ICONS.mark,
   elementFor("transcript").outline(),
+);
+check(
+  "kept the home introduction to a compact centred empty state",
+  elementFor("transcript").querySelector(".welcome-kicker") === null &&
+    elementFor("transcript").querySelector(".welcome-stage")?.children[0]?.children[0]?.className ===
+      "welcome-mark",
+  elementFor("transcript").querySelector(".welcome-stage")?.outline() || "",
 );
 const welcomeAction = elementFor("transcript").querySelector(".welcome-primary");
 check(
@@ -2575,6 +2582,21 @@ check(
     shellAt('id="model"') > shellAt('id="connect"'),
   `rail: ${idsIn(railUtilities)} · composer: ${idsIn(composerLeft)}`,
 );
+const railNavigation = shell.slice(shellAt('class="navigation-rail"'), shellAt('class="rail-utilities"'));
+check(
+  "kept the rail to Codex's primary destinations",
+  ["rail-home", "rail-projects", "rail-more"].every((id, index, ids) =>
+    index === 0 ||
+    railNavigation.indexOf(`id="${ids[index - 1]}"`) < railNavigation.indexOf(`id="${id}"`),
+  ) &&
+    !/id="rail-(worktrees|customize)"|class="rail-divider"/.test(railNavigation),
+  idsIn(railNavigation),
+);
+check(
+  "kept Review and Plugins in the command menu",
+  ["review", "plugins"].every((id) => app.commandActions().some((action) => action.id === id)),
+  app.commandActions().map((action) => action.id).join(" "),
+);
 check(
   "pinned Settings to the rail footer without duplicate chat exits",
   /\.rail-utilities \{[^}]*margin-top: auto;/.test(sheet) &&
@@ -2584,12 +2606,22 @@ check(
     !shell.includes("Back to chat"),
 );
 check(
+  "kept the rail, sidebar and workspace free of divider lines",
+  /\.sidebar-resizer \{[^}]*border: 0;/.test(sheet) &&
+    /\.navigation-rail \{[^}]*border-right: 0;/.test(
+      sheet.slice(sheet.lastIndexOf(".navigation-rail {")),
+    ) &&
+    /\.topbar-content \{[^}]*border-left: 0;/.test(sheet),
+);
+check(
   "kept update access above Settings in the rail utilities",
   ["theme", "language", "update"].every((id) => !railUtilities.includes(`id="${id}"`)) &&
     railUtilities.includes('id="rail-update"') &&
     railUtilities.indexOf('id="rail-update"') < railUtilities.indexOf('id="settings"') &&
     buttonFor("rail-update").includes("hidden") &&
     buttonFor("rail-update").includes('aria-haspopup="dialog"') &&
+    buttonFor("rail-update").includes('class="rail-update-dot"') &&
+    !buttonFor("rail-update").includes("rail-update-icon") &&
     railUtilities.includes('id="settings"') && buttonFor("settings").includes('class="rail-button"') && !shell.includes('class="sidebar-foot"') && !shell.includes('id="rail-settings"'),
   idsIn(railUtilities),
 );
@@ -2687,11 +2719,9 @@ const shellGlyphs = {
   "nav-back": "back",
   "nav-forward": "forward",
   "sidebar-toggle": "sidebar",
-  "rail-home": "home",
+  "rail-home": "plus",
   "rail-projects": "folder",
-  "rail-worktrees": "code-review",
-  "rail-customize": "customize",
-  "rail-update": "download",
+  "rail-update": "update",
   settings: "settings",
   "window-commands": "more",
   "changes-toggle": "changes",
@@ -2699,7 +2729,7 @@ const shellGlyphs = {
   "details-toggle": "details",
   "new-tab": "plus",
   "search-chats": "search",
-  "new-chat": "pencil",
+  "new-chat": "plus",
   "create-project-btn-tree": "plus",
   "find-prev": "arrow-up",
   "find-next": "arrow-down",
@@ -2812,17 +2842,26 @@ check(
 );
 check(
   "wore the mark's own colours rather than the accent",
-  ["#d9643a", "#5fd7ff", "#2d2d3a"].every((colour) => String(app.ICONS.mark).includes(colour)) &&
+  ["#cb7c5e", "#7775e0", "#1b1b1b"].every((colour) => String(app.ICONS.mark).includes(colour)) &&
     !/fill="currentColor"/.test(String(app.ICONS.mark)),
   String(app.ICONS.mark),
 );
-// The selected-project invitation follows the composer's reading column, and
-// its four prompts are two rows of two rather than filling three then one.
+// Both home layouts follow the composer's reading column, and the
+// selected-project prompts are two rows of two rather than filling three then one.
 check(
-  "matched the selected-project welcome to the composer's width",
-  /\.welcome-project \{ max-width: 820px; \}/.test(sheet) &&
+  "matched the welcome and composer widths",
+  /\.welcome \{[^}]*max-width: 820px;/.test(sheet) &&
+    /\.welcome-project \{ max-width: 820px; \}/.test(sheet) &&
     /\.composer \{[^}]*max-width: 820px;/.test(sheet),
-  sheet.slice(sheet.indexOf(".welcome-project {"), sheet.indexOf(".welcome-project {") + 160),
+  sheet.slice(sheet.lastIndexOf(".welcome {"), sheet.lastIndexOf(".welcome {") + 160),
+);
+check(
+  "kept the welcome introduction compact and centred",
+  /\.welcome-stage \{[^}]*flex-direction: column;[^}]*align-items: center;[^}]*text-align: center;/.test(
+    sheet,
+  ) &&
+    /\.welcome h1 \{[^}]*font-size: clamp\(26px, 3vw, 34px\);/.test(sheet),
+  sheet.slice(sheet.indexOf(".welcome-stage {"), sheet.indexOf(".welcome-stage {") + 260),
 );
 check(
   "laid the selected-project suggestions out two to a line",
@@ -3195,7 +3234,7 @@ check(
     shellAt('class="sidebar-brand"') < shellAt('id="filter-chats"') &&
     shellAt('id="filter-chats"') < shellAt('id="search-chats"') &&
     shellAt('id="search-chats"') < shellAt('id="new-chat"') &&
-    shell.includes('<span class="sidebar-brand">Oxide</span>') &&
+    shell.includes('<span class="sidebar-brand"><span id="sidebar-brand-mark" class="sidebar-brand-mark" aria-hidden="true"></span><span>Oxide</span></span>') &&
     !shell.includes('id="activity"') &&
     /id="filter-chats"[\s\S]*?id="activity-dot"/.test(shell) &&
     !shell.includes('id="rail-activity"') && !source.includes('"rail-activity"') &&
@@ -3945,7 +3984,10 @@ app.state.project = null;
 calls.length = 0;
 await app.openCustomize();
 check("opened Customize without a project", !elementFor("customize-page").hidden && !elementFor("customize-sidebar").hidden);
-check("marked the Customize rail active", elementFor("rail-customize").getAttribute("aria-current") === "page");
+check(
+  "marked Settings active on the Customize page",
+  elementFor("settings").getAttribute("aria-current") === "page",
+);
 check("focused the Plugins title for the new page", document.activeElement === elementFor("plugins-title"));
 check(
   "gave Customize the same page frame as Settings",
@@ -5979,8 +6021,8 @@ check(
   elementFor("review-files").children.filter((row) => row.className === "change-actions").length === 1,
   elementFor("review-files").children.map((row) => row.className).join(" / "),
 );
-await elementFor("rail-worktrees").onclick();
-check("opened Code Review from the navigation rail",
+await app.openRepositoryChanges();
+check("kept Code Review reachable through Changes",
   !elementFor("review-modal").hidden && elementFor("review-scope").value === "repository" &&
   elementFor("worktrees-modal").hidden);
 repositoryChanges = { files: [file("src/agent.rs", "modified", 11, 5)], added: 11, removed: 5 };
@@ -8992,7 +9034,10 @@ check(
   updateBody(),
 );
 check("offered no update for an app that has none", !offered(installButton));
-check("hid the rail notice when the app is current", elementFor("rail-update").hidden);
+check(
+  "hid the rail notice when the app is current",
+  elementFor("rail-update").hidden && elementFor("rail-update").dataset.state === "",
+);
 check("offered no advice it does not need", !updateBody().includes("update-advice"), updateBody());
 
 // A copy the app may not write over — a checkout's build, a copy an
@@ -9009,8 +9054,10 @@ updateAnswer = {
 await app.openUpdate();
 check(
   "let the app decide an installation it cannot replace",
-  !offered(installButton) && updateBody().includes("update-advice"),
-  `${installButton.hidden} / ${updateBody()}`,
+  !offered(installButton) &&
+    updateBody().includes("update-advice") &&
+    elementFor("rail-update").dataset.state === "available",
+  `${installButton.hidden} / ${updateBody()} / ${elementFor("rail-update").dataset.state}`,
 );
 check(
   "named the download to use instead",
@@ -9344,7 +9391,8 @@ check(
 await backgroundButton.onclick();
 check("kept the update accessible while downloading in the background",
   elementFor("update-modal").hidden && !elementFor("rail-update").hidden &&
-    elementFor("rail-update").getAttribute("aria-label") === "Downloading update");
+    elementFor("rail-update").getAttribute("aria-label") === "Downloading update" &&
+    elementFor("rail-update").dataset.state === "downloading");
 calls.length = 0;
 await elementFor("rail-update").onclick();
 check("reopened the running download without a second check or install",
@@ -9372,7 +9420,8 @@ check(
 await laterButton.onclick();
 check("kept the restart accessible after Later",
   elementFor("update-modal").hidden && !elementFor("rail-update").hidden &&
-    elementFor("rail-update").getAttribute("aria-label") === "Restart and install update");
+    elementFor("rail-update").getAttribute("aria-label") === "Restart and install update" &&
+    elementFor("rail-update").dataset.state === "restart");
 calls.length = 0;
 await elementFor("rail-update").onclick();
 check("reopened the restart without needing the network",
@@ -12644,7 +12693,7 @@ check("selected Settings without leaving Projects selected",
   elementFor("rail-projects").getAttribute("aria-current") === null);
 app.closeSettings();
 check("returned to the chat without a stale rail highlight",
-  ["rail-home", "rail-projects", "rail-customize", "settings"].every((id) =>
+  ["rail-home", "rail-projects", "settings"].every((id) =>
     elementFor(id).getAttribute("aria-current") === null));
 app.state.session = null;
 app.paintNavigation();

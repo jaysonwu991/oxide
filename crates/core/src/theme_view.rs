@@ -19,33 +19,33 @@ pub struct ThemeColors {
 }
 
 const DARK: &[(&str, &str)] = &[
-    ("background", "#282c34"),
-    ("sidebar", "#21252b"),
-    ("panel", "#21252b"),
-    ("panel_2", "#2c313a"),
-    ("panel_3", "#353b45"),
-    ("border", "#3e4451"),
-    ("text", "#abb2bf"),
-    ("dim", "#828997"),
-    ("faint", "#5c6370"),
-    ("accent", "#61afef"),
-    ("user", "#61afef"),
-    ("assistant", "#abb2bf"),
-    ("success", "#98c379"),
-    ("tool", "#e5c07b"),
-    ("error", "#e06c75"),
-    ("info", "#56b6c2"),
-    ("tool_pending_bg", "#2c313a"),
-    ("tool_success_bg", "#253627"),
-    ("tool_error_bg", "#3a2a2d"),
-    ("usage_bar_bg", "#3e5e87"),
-    ("usage_bar_fg", "#ffffff"),
-    ("usage_bar_label", "#61afef"),
-    ("thinking_off", "#828997"),
-    ("thinking_low", "#56b6c2"),
-    ("thinking_medium", "#61afef"),
-    ("thinking_high", "#c678dd"),
-    ("thinking_text", "#828997"),
+    ("background", "#191919"),
+    ("sidebar", "#1f1f1f"),
+    ("panel", "#1f1f1f"),
+    ("panel_2", "#292929"),
+    ("panel_3", "#323232"),
+    ("border", "#373737"),
+    ("text", "#e8e6e2"),
+    ("dim", "#aaa8a3"),
+    ("faint", "#74726f"),
+    ("accent", "#cb7c5e"),
+    ("user", "#e8e6e2"),
+    ("assistant", "#e8e6e2"),
+    ("success", "#9bb486"),
+    ("tool", "#d8ad6d"),
+    ("error", "#df7b6c"),
+    ("info", "#7daeb0"),
+    ("tool_pending_bg", "#292929"),
+    ("tool_success_bg", "#26302a"),
+    ("tool_error_bg", "#362726"),
+    ("usage_bar_bg", "#5b4038"),
+    ("usage_bar_fg", "#f4f1ed"),
+    ("usage_bar_label", "#cb7c5e"),
+    ("thinking_off", "#aaa8a3"),
+    ("thinking_low", "#7daeb0"),
+    ("thinking_medium", "#cb7c5e"),
+    ("thinking_high", "#8d89df"),
+    ("thinking_text", "#aaa8a3"),
 ];
 
 const LIGHT: &[(&str, &str)] = &[
@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(dark.name, "dark");
         assert_eq!(
             dark.colors.get("accent").map(String::as_str),
-            Some("#61afef")
+            Some("#cb7c5e")
         );
         let light = load(Path::new("."), "light");
         assert_eq!(
@@ -312,7 +312,7 @@ mod tests {
         }
         assert_eq!(
             dark.colors.get("background").map(String::as_str),
-            Some("#282c34")
+            Some("#191919")
         );
         assert_eq!(
             light.colors.get("background").map(String::as_str),

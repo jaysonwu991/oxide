@@ -184,7 +184,7 @@ const GLYPHS = {
   more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.4"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 4.6 4.6"/>',
   settings:
-    '<circle cx="12" cy="12" r="3.8" stroke-width="1.8"/><path d="M9.93 4.79 10.26 2.15h3.48l.33 2.64 1.57.65 2.1-1.63 2.45 2.45-1.63 2.1.65 1.57 2.64.33v3.48l-2.64.33-.65 1.57 1.63 2.1-2.45 2.45-2.1-1.63-1.57.65-.33 2.64h-3.48l-.33-2.64-1.57-.65-2.1 1.63-2.45-2.45 1.63-2.1-.65-1.57-2.64-.33v-3.48l2.64-.33.65-1.57-1.63-2.1 2.45-2.45 2.1 1.63Z" stroke-width="1.8"/>',
+    '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
   customize:
     '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="17" r="2" fill="currentColor"/>',
   chat: '<path d="M21 15a4 4 0 0 1-4 4H8l-5 3 1.5-5A7 7 0 0 1 3 13V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z"/>',
@@ -195,6 +195,8 @@ const GLYPHS = {
   bolt: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6l1-8Z" stroke-width="1.8"/>',
   reset:
     '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" stroke-width="1.8"/><path d="M4.5 3.8v3.4h3.4" stroke-width="1.8"/>',
+  update:
+    '<path d="M20.5 12a8.5 8.5 0 0 0-14.8-5.7L3 9M3 4v5h5M3.5 12a8.5 8.5 0 0 0 14.8 5.7L21 15M21 20v-5h-5"/>',
   download: '<path d="M12 4v10m-4-4 4 4 4-4M5 14v5h14v-5"/>',
   keyboard:
     '<rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9"/>',
@@ -244,21 +246,20 @@ const STROKE_24 =
 const STROKE_16 =
   'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"';
 
-/// The app's own mark: the diamond cut into the two parts of its name — the
-/// left half rust (`Ox`, the language the harness is written in) and the right
-/// half cyan (`IDE`, the tool it is used as) — held by the ink rim and the
-/// caret-width seam between them. The colours are the mark's own rather than
-/// `currentColor`, so it reads the same in the transcript's speaker line and
-/// on the dock: it is the drawing `scripts/build-icons.py`
-/// rasterises for the app's icons, described here once for the window.
+/// The app's own mark: the diamond cut into the two parts of its name, held by
+/// the ink rim and the caret-width seam between them. It keeps Oxide's geometry
+/// while wearing the warmer coral and soft periwinkle of the desktop shell.
+/// The colours are the mark's own rather than `currentColor`, so it reads the
+/// same in the transcript's speaker line and on the dock: it is the drawing
+/// `scripts/build-icons.py` rasterises for the app's icons.
 function brandMark() {
   const half = (points, fill) => `<polygon points="${points}" fill="${fill}"/>`;
   return (
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-    half("3.375 12 11.3 4.075 11.3 19.925", "#2d2d3a") +
-    half("4.5 12 11.3 5.2 11.3 18.8", "#d9643a") +
-    half("12.7 4.075 20.625 12 12.7 19.925", "#2d2d3a") +
-    half("12.7 5.2 19.5 12 12.7 18.8", "#5fd7ff") +
+    half("3.375 12 11.3 4.075 11.3 19.925", "#1b1b1b") +
+    half("4.5 12 11.3 5.2 11.3 18.8", "#cb7c5e") +
+    half("12.7 4.075 20.625 12 12.7 19.925", "#1b1b1b") +
+    half("12.7 5.2 19.5 12 12.7 18.8", "#7775e0") +
     "</svg>"
   );
 }
@@ -2449,9 +2450,10 @@ function renderWelcome() {
   stage.className = "welcome-stage";
   const copy = document.createElement("div");
   copy.className = "welcome-copy";
-  const kicker = document.createElement("div");
-  kicker.className = "welcome-kicker";
-  kicker.textContent = t("home.workspaceLabel", "Workspace");
+  const mark = document.createElement("span");
+  mark.className = "welcome-mark";
+  mark.setAttribute("aria-hidden", "true");
+  mark.innerHTML = ICONS.mark;
   const title = document.createElement("h1");
   title.textContent = project
     ? t("home.title", "What should we build?")
@@ -2472,7 +2474,7 @@ function renderWelcome() {
           "home.startBody",
           "Add a folder to give Oxide context about your code. Then describe a task, review changes, and run checks together.",
         );
-  copy.append(kicker, title, hint);
+  copy.append(mark, title, hint);
   stage.append(copy);
   welcome.appendChild(stage);
   if (project) {
@@ -6909,12 +6911,6 @@ function showRepositoryCard(card) {
   paintReview();
 }
 
-function openCodeReview() {
-  closeOverlays();
-  if (!state.project) return askForProject();
-  return openRepositoryChanges();
-}
-
 async function openRepositoryChanges() {
   if (!state.project) return;
   openPanel("review");
@@ -8224,6 +8220,13 @@ function paintUpdateNotice(key, fallback) {
   Object.assign(updateNotice, { key, fallback });
   const button = el("rail-update");
   button.hidden = !key;
+  button.dataset.state = !key
+    ? ""
+    : key === "ui.downloadingUpdate" || key === "ui.installingUpdate"
+      ? "downloading"
+      : key === "dialog.update.restart"
+        ? "restart"
+        : "available";
   if (key) {
     button.title = t(key, fallback);
     button.setAttribute("aria-label", button.title);
@@ -10540,9 +10543,9 @@ function paintNavigation() {
   const projects = !el("projects-page").hidden;
   const settings = !el("settings-modal").hidden;
   const customizing = !el("customize-page").hidden;
-  const page = settings ? "settings" : customizing ? "rail-customize" : projects ? "rail-projects"
+  const page = settings || customizing ? "settings" : projects ? "rail-projects"
     : view.project && (view.session || visibleThread().busy) ? null : "rail-home";
-  for (const id of ["rail-home", "rail-projects", "rail-customize", "settings"]) {
+  for (const id of ["rail-home", "rail-projects", "settings"]) {
     if (id === page) el(id).setAttribute("aria-current", "page");
     else el(id).removeAttribute("aria-current");
   }
@@ -10948,6 +10951,7 @@ function commandActions() {
     { id: "reasoning", label: t("menu.reasoning", "Reasoning effort…"), hint: null, run: () => openReasoning() },
     { id: "permissions", label: t("menu.permissions", "Tool permissions…"), hint: null, run: () => openPermissions() },
     { id: "mcps", label: t("menu.mcps", "MCP servers…"), hint: null, run: () => openMcps() },
+    { id: "plugins", label: t("customize.plugins", "Plugins"), hint: null, run: () => openCustomize("plugins") },
     { id: "theme", label: t("menu.theme", "Theme…"), hint: null, run: () => openThemes() },
     { id: "language", label: t("menu.language", "Language…"), hint: null, run: () => openLanguage() },
     { id: "settings", label: t("menu.settings", "Settings…"), hint: "mod+,", run: () => openSettings() },
@@ -11897,24 +11901,24 @@ function editorColorLuminance(color) {
 function refreshEditorTheme() {
   const monaco = editorState.monaco;
   if (!monaco?.editor?.defineTheme) return;
-  const background = editorCssColor("--bg", "#181818");
-  const slider = editorCssColor("--panel-3", "#303030");
+  const background = editorCssColor("--bg", "#191919");
+  const slider = editorCssColor("--panel-3", "#323232");
   monaco.editor.defineTheme("oxide-workbench", {
     base: editorColorLuminance(background) > 0.5 ? "vs" : "vs-dark",
     inherit: true,
     rules: [],
     colors: {
       "editor.background": background,
-      "editor.foreground": editorCssColor("--text", "#f1f1f1"),
-      "editorLineNumber.foreground": editorCssColor("--faint", "#737373"),
-      "editorLineNumber.activeForeground": editorCssColor("--dim", "#a3a3a3"),
-      "editorCursor.foreground": editorCssColor("--accent", "#8fb8ff"),
-      "editor.selectionBackground": editorCssColor("--panel-3", "#303030"),
-      "editor.inactiveSelectionBackground": editorCssColor("--panel-2", "#272727"),
-      "editorIndentGuide.background1": editorCssColor("--border", "#343434"),
-      "editorGutter.background": editorCssColor("--bg", "#181818"),
-      "editorWidget.background": editorCssColor("--panel", "#202020"),
-      "editorWidget.border": editorCssColor("--border", "#343434"),
+      "editor.foreground": editorCssColor("--text", "#e8e6e2"),
+      "editorLineNumber.foreground": editorCssColor("--faint", "#74726f"),
+      "editorLineNumber.activeForeground": editorCssColor("--dim", "#aaa8a3"),
+      "editorCursor.foreground": editorCssColor("--accent", "#cb7c5e"),
+      "editor.selectionBackground": editorCssColor("--panel-3", "#323232"),
+      "editor.inactiveSelectionBackground": editorCssColor("--panel-2", "#292929"),
+      "editorIndentGuide.background1": editorCssColor("--border", "#373737"),
+      "editorGutter.background": editorCssColor("--bg", "#191919"),
+      "editorWidget.background": editorCssColor("--panel", "#1f1f1f"),
+      "editorWidget.border": editorCssColor("--border", "#373737"),
       "scrollbarSlider.background": /^#[0-9a-f]{6}$/i.test(slider) ? `${slider}99` : slider,
     },
   });
@@ -14282,12 +14286,12 @@ function finishEditorControlPress(event) {
 
 function init() {
   document.body.classList.toggle("platform-mac", /Mac/.test(window.navigator?.platform || ""));
+  el("sidebar-brand-mark").innerHTML = ICONS.mark;
   paintNavigation();
   el("nav-back").onclick = navBack;
   el("nav-forward").onclick = navForward;
   el("sidebar-toggle").onclick = toggleSidebar;
   el("window-commands").onclick = openCommandMenu;
-  el("rail-worktrees").onclick = openCodeReview;
   el("rail-home").onclick = () => { closeCustomize(); void newChatFromSidebar(); };
   for (const [control, [id]] of Object.entries(RAIL_PANELS)) {
     el(control).setAttribute("aria-controls", id);
@@ -14322,7 +14326,6 @@ function init() {
   el("projects-sort").onclick = () => { projectsOldestFirst = !projectsOldestFirst; renderProjectDirectory(); };
   el("projects-page-create").onclick = openCreateProject;
   el("rail-update").onclick = openUpdateNotice;
-  el("rail-customize").onclick = () => openCustomize();
   for (const view of ["plugins", "skills", "mcps"]) {
     el(`customize-${view}`).onclick = () => void openCustomize(view);
   }
