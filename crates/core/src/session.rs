@@ -108,6 +108,7 @@ pub enum Entry {
     SessionInfo(SessionInfoEntry),
     ModelChange(ModelChangeEntry),
     ThinkingLevelChange(ThinkingLevelEntry),
+    ExecutionProfile(ExecutionProfileEntry),
     ToolSelection(ToolSelectionEntry),
     BackgroundUsage(BackgroundUsageEntry),
 }
@@ -195,6 +196,16 @@ pub struct ThinkingLevelEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExecutionProfileEntry {
+    pub id: String,
+    #[serde(rename = "parentId")]
+    pub parent_id: Option<String>,
+    pub timestamp: String,
+    #[serde(flatten)]
+    pub profile: crate::work_items::ExecutionProfile,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolSelectionEntry {
     pub id: String,
     #[serde(rename = "parentId")]
@@ -213,6 +224,7 @@ impl Entry {
             Entry::SessionInfo(entry) => &entry.id,
             Entry::ModelChange(entry) => &entry.id,
             Entry::ThinkingLevelChange(entry) => &entry.id,
+            Entry::ExecutionProfile(entry) => &entry.id,
             Entry::ToolSelection(entry) => &entry.id,
             Entry::BackgroundUsage(entry) => &entry.id,
         }
@@ -227,6 +239,7 @@ impl Entry {
             Entry::SessionInfo(entry) => entry.parent_id.as_deref(),
             Entry::ModelChange(entry) => entry.parent_id.as_deref(),
             Entry::ThinkingLevelChange(entry) => entry.parent_id.as_deref(),
+            Entry::ExecutionProfile(entry) => entry.parent_id.as_deref(),
             Entry::ToolSelection(entry) => entry.parent_id.as_deref(),
             Entry::BackgroundUsage(entry) => entry.parent_id.as_deref(),
         }
@@ -883,6 +896,35 @@ impl SessionLog {
             thinking_level: level.to_string(),
         });
         self.append_entry(entry)
+    }
+
+    /// Records the exact execution route for the turns that follow this entry.
+    /// Model and thinking-level entries retain their Pi-compatible meaning; this
+    /// profile additionally carries the selected agent so a desktop thread can
+    /// remain independent of another thread's model picker.
+    pub fn append_execution_profile(
+        &self,
+        profile: &crate::work_items::ExecutionProfile,
+    ) -> Result<String> {
+        if profile.is_empty() || self.execution_profile().as_ref() == Some(profile) {
+            return Ok(String::new());
+        }
+        self.append_entry(Entry::ExecutionProfile(ExecutionProfileEntry {
+            id: new_id(),
+            parent_id: self.leaf_id(),
+            timestamp: now_iso(),
+            profile: profile.clone(),
+        }))
+    }
+
+    /// The newest execution profile on the active path.
+    pub fn execution_profile(&self) -> Option<crate::work_items::ExecutionProfile> {
+        let state = self.state();
+        let path = leaf_path_with(&state.entries, state.leaf_id.as_deref(), &state.by_id);
+        path.iter().rev().find_map(|entry| match entry {
+            Entry::ExecutionProfile(entry) => Some(entry.profile.clone()),
+            _ => None,
+        })
     }
 
     /// The newest thinking level recorded on the active path, if any. Resuming

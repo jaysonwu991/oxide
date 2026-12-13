@@ -879,6 +879,13 @@ Runtime state lives under the platform Oxide config directory:
   `oxide mcp auth <server>` again. Provider policy determines the maximum
   authorization lifetime.
 - Sessions: `sessions/<project>/<timestamp>_<id>.jsonl` (Pi-style entry trees)
+- Work items: `work-items.json` (brief, acceptance checks, dependencies,
+  worker session, checkout, status and pull request, shared by the agent and
+  Desktop)
+- Worker mailbox: `workers/messages.json` (local, bounded, at-most-once
+  coordination messages between persisted sessions)
+- Browser sidecar: `browser-sidecar.mjs` (extracted on first use; Chrome uses a
+  temporary profile elsewhere under the system temp directory)
 - Snapshots: `snapshots/<project>/` (bare git repo)
 - Worktrees: `worktrees/<project>/<name>/` (a `git worktree` of the project on
   its own `oxide/<name>` branch, with the listing beside it in
@@ -898,6 +905,9 @@ Runtime state lives under the platform Oxide config directory:
   sidebar, and the order they are dragged into)
 - Pinned and archived threads: `desktop/sessions.json` (what the desktop
   sidebar and the VS Code panel's session list mark, shared by both)
+- Desktop preferences: `desktop/prefs.json` (including
+  `max_concurrent_runs`, the number of turns the window starts at once from 1
+  through 16)
 - Approvals: `approvals.json` (tools allowed without prompting, per project;
   shared by the terminal, the desktop app and the VS Code extension)
 - Truncated tool output: `truncated/` (retained 7 days; see

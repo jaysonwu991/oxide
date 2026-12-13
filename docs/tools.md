@@ -399,3 +399,27 @@ its effects may be partial, so inspect the target before retrying; it does not
 undo edits. Shell cancellation terminates the process tree. Preview alignment
 searches newline bytes before slicing UTF-8, including when the budget falls
 inside a Chinese character or emoji.
+
+## Work items, workers and the browser
+
+`work_item` creates, lists and updates durable delivery contracts for the
+current project. A record carries its brief, acceptance checks, dependencies,
+worker session, checkout, branch, status and pull request. Active records also
+appear in the primary session's project context.
+
+`worker` coordinates other persisted sessions in the same project. `create`
+adds a child work item and a durable dispatcher request; the desktop claims it,
+creates an isolated worktree and starts a persisted worker through the normal
+turn scheduler. `list` returns the project's sessions, `read` returns a bounded
+transcript excerpt, `send` writes an at-most-8-KiB message to the local mailbox,
+`history` reads the message ledger, and `wait` polls for up to 30 seconds for a
+worker log to change. A running primary session checks its mailbox between model
+steps. Messages are delivered at most once and are marked as coordination input
+rather than user-authored text.
+
+`browser` starts the optional local Chrome/Chromium sidecar on first use. Its
+actions are `status`, `navigate`, `snapshot`, `click`, `type` and `screenshot`.
+The sidecar uses an isolated temporary profile and a token-protected loopback
+endpoint. Browser actions ask for approval by default because they can submit
+forms or change remote state. The tool schema is not present in ordinary runs:
+enable it with `OXIDE_BROWSER_SIDECAR=1` or an explicit `--tools browser`.

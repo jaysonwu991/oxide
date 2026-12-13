@@ -246,6 +246,11 @@ impl Config {
                 "# Browser tasks\nFor a task that needs a signed-in browser or form filling, discover configured browser MCP tools with tool_search before claiming you cannot interact. Use a dedicated service integration when it supports the operation; otherwise use the existing browser session through GUI tools. Observe the target app and window before acting, re-observe after changes, and use screenshot tools when a visual preview is needed. Preserve user constraints such as leaving submission to them.".to_string(),
             );
         }
+        if crate::browser::enabled() {
+            sections.push(
+                "# Browser sidecar\nWhen visual web interaction is needed and no MCP service directly owns the task, use the `browser` tool. Observe with `snapshot` before clicking or typing, re-observe after navigation or form changes, and save a screenshot when visual evidence matters. Browser input changes remote state, so do not submit a form or complete a consequential action unless the user asked for that outcome.".to_string(),
+            );
+        }
 
         sections.push(
             "# Authenticated URLs\nTreat a URL behind a sign-in as an authenticated resource, not a public page. Route it to a configured MCP server first when one owns the service; otherwise use the service's official authenticated CLI instead of `webfetch`. This also applies to `curl` and `wget`: do not use an unauthenticated shell fetch to bypass service routing. For an AWS Console URL, preserve the account/profile and region and use the matching `aws` read command; confirm an uncertain account with `aws sts get-caller-identity`, and refresh an expired IAM Identity Center session with `aws sso login`. A fetch's redirect, 401, 403, or 404 is not proof that a private resource does not exist.".to_string(),

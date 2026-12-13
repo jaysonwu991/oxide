@@ -18,6 +18,7 @@ pub mod ask;
 pub mod at;
 pub mod bridge;
 pub mod commands;
+pub mod delivery;
 pub mod editor;
 pub mod git;
 pub mod manager;
@@ -26,6 +27,7 @@ pub mod preview;
 pub mod pulls;
 pub mod repository;
 pub mod review;
+pub mod scheduler;
 pub mod search;
 pub mod staging;
 pub mod terminal;
@@ -36,8 +38,9 @@ pub use at::{AtAnswer, PathCache};
 pub use commands::DesktopState;
 pub use git::GitView;
 pub use manager::{
-    expand_project_path, load_project_config, load_project_config_with, set_project_trust,
-    DesktopManager, Project, ProjectRegistry, ProjectTrust, ProjectView, SessionView,
+    expand_project_path, load_project_config, load_project_config_selected,
+    load_project_config_with, set_project_trust, DesktopManager, Project, ProjectRegistry,
+    ProjectTrust, ProjectView, SessionView,
 };
 pub use prefs::Prefs;
 pub use pulls::{PullStore, PullView};

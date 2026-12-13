@@ -102,7 +102,7 @@ impl Action {
 fn default_action(tool: &str) -> Action {
     match tool {
         "read" | "ls" | "find" | "grep" | "webfetch" => Action::Allow,
-        "write" | "edit" | "bash" => Action::Ask,
+        "write" | "edit" | "bash" | "browser" => Action::Ask,
         _ => Action::Allow,
     }
 }
@@ -114,6 +114,19 @@ pub fn subject_for(tool: &str, args: &Value) -> String {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string(),
+        "browser" => {
+            let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+            let target = args
+                .get("url")
+                .or_else(|| args.get("selector"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if target.is_empty() {
+                action.to_string()
+            } else {
+                format!("{action} {target}")
+            }
+        }
         _ => args
             .get("path")
             .and_then(Value::as_str)

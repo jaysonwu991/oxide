@@ -810,6 +810,8 @@ let repositoryError = null;
 // everywhere else.
 let sessionUsage = null;
 let sessionContextLimits = [];
+let workItemRows = [];
+let deliveryError = null;
 // What a real `project_info` answers for a folder, for the sections that need the
 // window a turn would resolve rather than the stub's silence.
 const projectFacts = (contextWindow) => ({
@@ -894,6 +896,47 @@ const invoke = async (command, args = {}) => {
       // The backend answers with the run's id, which the window holds while the
       // turn is starting — before `agent-start` says which thread it is in.
       return 62;
+    case "list_work_items":
+      return structuredClone(workItemRows.filter((item) => item.project === args.project));
+    case "create_work_item": {
+      const item = {
+        id: `work-${workItemRows.length + 1}`,
+        title: args.title,
+        project: args.project,
+        brief: args.brief || "",
+        acceptance: args.acceptance || [],
+        dependencies: [],
+        status: "ready",
+        session_id: null,
+        created_at: 1,
+        updated_at: 1,
+      };
+      workItemRows.unshift(item);
+      return structuredClone(item);
+    }
+    case "update_work_item": {
+      const item = workItemRows.find((entry) => entry.id === args.id);
+      if (item) Object.assign(item, args.patch, { updated_at: 2 });
+      return item ? structuredClone(item) : null;
+    }
+    case "set_thread_profile":
+      return structuredClone(args.profile);
+    case "dispatch_work_item": {
+      const item = workItemRows.find((entry) => entry.id === args.id);
+      if (item) {
+        item.status = "running";
+        item.checkout = "/home/dev/Oxide/worktrees/oxide/fix-checkout-retries";
+      }
+      return { runId: 77, workItem: args.id, checkout: item?.checkout, branch: "oxide/fix-checkout-retries" };
+    }
+    case "deliver_change":
+      if (deliveryError) throw deliveryError;
+      return {
+        branch: "oxide/checkout-retry",
+        commit: "abc1234",
+        pull_request: "https://github.com/acme/oxide/pull/18",
+        pushed: true,
+      };
     case "remove_project":
       projectRows = projectRows.filter((row) => row.id !== args.id);
       return projectRows.map((row) => ({ ...row }));
@@ -1394,6 +1437,8 @@ vm.runInThisContext(
     " notifyFinished, notifyWaiting, notificationsAllowed, paintBadge, paintAwake," +
     " openFile, closeFile, paintFile, csvTable, toolDisplayIcon, isMcpTool," +
     " editorLanguage, openEditorFile, saveEditorFile, closeEditorFile, openEditorPanel, toggleEditorFiles, renderEditorFiles, editorState," +
+    " openWorkItems, closeWorkItems, renderWorkItems, createWorkItemFromForm, dispatchCurrentWorkItem, loadWorkItems, paintWorkItemChip," +
+    " openDeliver, submitDelivery," +
     " threads, SHORTCUTS, SETTINGS_SECTIONS, DEFAULT_PREFS, pushNav, navBack, navForward, reopenClosedTab, closeOtherTabs, clearUnread };\n",
 );
 
@@ -2002,8 +2047,8 @@ check("reset the expanded composer after sending", el("prompt").value === "" && 
 const carried = projectCalls("send_prompt");
 check(
   "sent the next turn with that level rather than the folder's own",
-  carried.length === 1 && carried[0][1].reasoning === "high",
-  JSON.stringify(carried.map(([, args]) => args.reasoning)),
+  carried.length === 1 && carried[0][1].profile?.reasoning === "high",
+  JSON.stringify(carried.map(([, args]) => args.profile)),
 );
 app.setIdle();
 el("prompt").value = "";
@@ -2392,14 +2437,17 @@ check(
     /id="git"[^>]*hidden/.test(facts) &&
     /id="context-ring"[^>]*hidden/.test(shell) &&
     /<button[^>]*id="project"/.test(facts) &&
+    /<button[^>]*id="work-item"/.test(facts) &&
+    /id="work-item"[^>]*aria-haspopup="dialog"/.test(facts) &&
+    /id="work-item"[^>]*aria-controls="work-item-modal"/.test(facts) &&
     /<button[^>]*id="worktree"/.test(facts) &&
     /id="worktree"[^>]*aria-haspopup="dialog"/.test(facts) &&
     /id="worktree"[^>]*aria-controls="worktrees-modal"/.test(facts) &&
     !/id="worktree"/.test(
       shell.slice(shellAt('class="composer-left"'), shellAt('class="composer-right"')),
     ) &&
-    (facts.match(/<button/g) || []).length === 2 &&
-    (strip.match(/<button/g) || []).length === 2,
+    (facts.match(/<button/g) || []).length === 3 &&
+    (strip.match(/<button/g) || []).length === 3,
   facts.slice(0, 420),
 );
 // The checkout is drawn as a fact rather than as a chip: no box of its own on the
@@ -2515,7 +2563,7 @@ const composerStrip = shell.slice(
 const stripButtons = [...composerStrip.matchAll(/<button[^>]*\bid="([^"]+)"/g)].map((m) => m[1]);
 check(
   "kept the bar down to the folder's chip and the folder's facts",
-  stripButtons.join(",") === "project,worktree" &&
+  stripButtons.join(",") === "work-item,project,worktree" &&
     !/settings-/.test(composerStrip) &&
     !/SETTINGS_ROWS|toggleSettings/.test(source),
   stripButtons.join(",") || composerStrip.slice(0, 120),
@@ -3968,7 +4016,7 @@ app.state.project = project;
 await typeAt("review @sr");
 app.state.agent = "review";
 await app.send(false);
-check("sent the selected agent through the turn bridge", projectCalls("send_prompt").at(-1)?.[1].agent === "review");
+check("sent the selected agent through the turn bridge", projectCalls("send_prompt").at(-1)?.[1].profile?.agent === "review");
 app.state.agent = "";
 check(
   "closed the list when the message went out",
@@ -10313,7 +10361,7 @@ stops()[0].click();
 await nextTick();
 check("saved Auto explicitly without silently disabling the selected effort",
   app.state.reasoning === "auto" && app.state.reasoningPicked &&
-    projectCalls("set_reasoning").at(-1)?.[1].reasoning === "auto");
+    app.visibleThread().turnOptions?.reasoning === "auto");
 projectInfo = { ...projectInfo, model: "gpt-4o-mini", reasoning: "auto", supportsReasoning: false, reasoningLevels: [] };
 await app.loadInfo();
 check("reset effort after switching to a model without reasoning",
@@ -10334,7 +10382,7 @@ document.fire("keydown", { key: "Escape", preventDefault() {} });
 calls.length = 0;
 app.setReasoning("max");
 await nextTick();
-check("saved reasoning through the shared configuration command", projectCalls("set_reasoning").at(-1)?.[1].reasoning === "max");
+check("kept reasoning on the thread rather than another thread's shared default", app.visibleThread().turnOptions?.reasoning === "max");
 projectInfo = { ...projectInfo, reasoning: "high" };
 await app.loadInfo();
 check("reloaded the saved effort instead of a window-local choice", app.state.reasoning === "high");
@@ -10359,7 +10407,8 @@ projectInfo = { ...projectInfo, model: "gpt-5" };
 await modelRows[1].onclick();
 check("selected a model and refreshed its visible name",
   !menuOpen() && elementFor("model-value").textContent === "GPT 5" &&
-    projectCalls("set_model").at(-1)?.[1].model === "gpt-5");
+    app.visibleThread().turnOptions?.model === "gpt-5" &&
+    app.state.currentModel === "gpt-5");
 await app.openModels();
 await elementFor("models-refresh").onclick();
 check("forced a fresh provider catalog from the model picker",
@@ -10434,8 +10483,8 @@ optionsThread.busy = false;
 calls.length = 0;
 await app.startPrompt("continue reviewing", [], false, optionsThread);
 check("kept a background follow-up's agent and reasoning in its own conversation",
-  projectCalls("send_prompt").at(-1)?.[1].agent === "review" &&
-    projectCalls("send_prompt").at(-1)?.[1].reasoning === "high" &&
+  projectCalls("send_prompt").at(-1)?.[1].profile.agent === "review" &&
+    projectCalls("send_prompt").at(-1)?.[1].profile.reasoning === "high" &&
     projectCalls("send_prompt").at(-1)?.[1].session === "options-chat" &&
     app.state.session === "other-options-chat" && !app.state.busy,
   JSON.stringify(projectCalls("send_prompt").at(-1)));
@@ -12592,6 +12641,61 @@ check(
 );
 memoriesError = null;
 app.closeSettings();
+
+console.log("work items and delivery");
+{
+  const project = app.state.project;
+  const worktree = app.state.worktree;
+  const session = app.state.session;
+  workItemRows = [];
+  app.state.project = "/work/oxide";
+  app.state.worktree = null;
+  app.state.session = "work-thread";
+  app.state.git = { repo: true, branch: "oxide/checkout-retry" };
+  elementFor("work-item-name").value = "Fix checkout retries";
+  elementFor("work-item-brief").value = "Retry transient checkout failures once.";
+  elementFor("work-item-acceptance").value = "Focused tests pass\nDraft PR is linked";
+  calls.length = 0;
+  await app.createWorkItemFromForm({ preventDefault() {} });
+  await nextTick();
+  check(
+    "created a durable work item and bound it to the thread",
+    workItemRows[0]?.title === "Fix checkout retries" &&
+      workItemRows[0]?.acceptance.length === 2 &&
+      app.visibleThread().workItem === workItemRows[0].id &&
+      elementFor("work-item-label").textContent === "Fix checkout retries",
+    JSON.stringify(workItemRows[0]),
+  );
+  calls.length = 0;
+  await app.dispatchCurrentWorkItem();
+  check(
+    "dispatched the work item in an isolated worker checkout",
+    projectCalls("dispatch_work_item").at(-1)?.[1].id === workItemRows[0].id &&
+      projectCalls("dispatch_work_item").at(-1)?.[1].project === "/work/oxide",
+    JSON.stringify(projectCalls("dispatch_work_item").at(-1)),
+  );
+
+  calls.length = 0;
+  app.openDeliver();
+  check(
+    "prefilled delivery from the work item contract",
+    !elementFor("deliver-modal").hidden &&
+      elementFor("deliver-name").value === "Fix checkout retries" &&
+      elementFor("deliver-body").value.includes("Focused tests pass"),
+  );
+  await app.submitDelivery();
+  check(
+    "committed only through the delivery bridge and linked its draft PR",
+    projectCalls("deliver_change").at(-1)?.[1].workItem === workItemRows[0].id &&
+      projectCalls("deliver_change").at(-1)?.[1].draft === true &&
+      projectCalls("deliver_change").at(-1)?.[1].project === "/work/oxide",
+    JSON.stringify(projectCalls("deliver_change").at(-1)),
+  );
+  app.state.project = project;
+  app.state.worktree = worktree;
+  app.state.session = session;
+  workItemRows = [];
+}
 
 console.log("staging a change from the review");
 // The action a row offers is the one that applies: a staged change can be taken

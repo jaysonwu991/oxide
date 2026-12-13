@@ -11,6 +11,7 @@ pub mod approvals;
 pub mod ask;
 pub mod at;
 pub mod auth;
+pub mod browser;
 pub mod cache_warmer;
 pub mod catalog;
 pub mod changes;
@@ -52,6 +53,8 @@ pub mod tools;
 pub mod trust;
 pub mod update_notice;
 pub mod updates;
+pub mod work_items;
+pub mod workers;
 pub mod workspaces;
 pub mod worktree;
 

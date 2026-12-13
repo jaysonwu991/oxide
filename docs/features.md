@@ -72,7 +72,9 @@ and [vscode.md](vscode.md).
   `find`, `ls`, `webfetch`. See [tools.md](tools.md).
 - Agent-level tools: `task` (subagents), `skill` (on-demand skill loading),
   `command` (model-invoked commands), `memory` (cross-session notes),
-  and `ask` (a question put to the user by a front-end that can answer it).
+  `ask` (a question put to the user by a front-end that can answer it),
+  `work_item` (durable scope, acceptance checks, checkout and delivery state),
+  and `worker` (list, read, message and wait for persisted worker sessions).
 - MCP servers over stdio or Streamable HTTP, loaded on demand with automatic
   tool selection, OAuth discovery, and session handling, exposed as
   `<server>__<tool>`. `exposure` and `toolExposure` choose between deferred
@@ -99,6 +101,27 @@ and [vscode.md](vscode.md).
   `oxide -t read,grep,find,ls -p "review this"`.
 - Tool selection: `--tools`/`-t` allowlists and `--exclude-tools`/`-x` disables
   tools; disabled tools are hidden from the model and refused if requested.
+
+## Coordinated work
+
+- Durable work items bind a title and brief to acceptance checks, dependencies,
+  a worker session, checkout, branch, status and pull request. They are stored
+  in the shared local config and exposed to the agent through `work_item`, so a
+  task keeps its delivery contract across turns and front-ends.
+- Persisted sessions can coordinate through a local mailbox. The `worker` tool
+  can queue a child work item for an isolated desktop worker, list sibling
+  sessions, read their recent turns, send a message and wait for a worker log to
+  change. A message sent to a running session is injected between model steps;
+  otherwise it waits durably for the next turn.
+- Desktop turns are bounded by a configurable concurrency limit. A turn over the
+  limit keeps its queue and checkpoint state and reports that it is waiting for
+  an execution slot instead of starting every provider stream and shell at once.
+- The optional `browser` tool starts a local Chrome/Chromium sidecar on demand,
+  using an isolated profile. It supports navigation, page snapshots, selector
+  clicks and typing, and screenshots. It is opt-in: set
+  `OXIDE_BROWSER_SIDECAR=1`, or name `browser` in `--tools`. An external sidecar can be used with
+  `OXIDE_BROWSER_SIDECAR_URL` and `OXIDE_BROWSER_SIDECAR_TOKEN`; `OXIDE_BROWSER_BIN`
+  selects a non-standard Chrome executable.
 ## Evidence-based completion
 
 The system prompt's Definition of Done requires the model to confirm the outcome
