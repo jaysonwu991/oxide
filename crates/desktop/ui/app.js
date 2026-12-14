@@ -7716,12 +7716,10 @@ function toggleRailPanel(control) {
     el(control).focus();
     return;
   }
-  closeSettings();
-  closeCustomize();
   open();
-  // A missing project opens the project picker instead of the worktree list.
   if (panel.hidden) return;
   panel.classList.add("rail-panel");
+  placeSidebarCard(panel, el(control));
   syncRailPanels();
   if (!panel.contains(document.activeElement)) {
     panel.querySelector("input, button, [tabindex='0']")?.focus();
@@ -11330,6 +11328,8 @@ function commandMatches() {
 }
 
 function openCommandMenu() {
+  el("command-menu").style.removeProperty("left");
+  el("command-menu").style.removeProperty("top");
   closeOverlays("command-menu");
   el("command-menu").hidden = false;
   el("command-input").value = "";
@@ -15501,6 +15501,12 @@ function init() {
         return;
       }
       const railControl = Object.entries(RAIL_PANELS).find(([, [id]]) => !el(id).hidden && el(id).classList.contains("rail-panel"))?.[0];
+      if (railControl) {
+        event.preventDefault();
+        closeOverlays();
+        el(railControl).focus();
+        return;
+      }
       el("message-preview").hidden = true;
       const modalOpen = OVERLAYS.some((id) => !el(id).hidden);
       closeSidebarCards();
@@ -15525,7 +15531,6 @@ function init() {
         control?.focus();
         return;
       }
-      if (railControl) el(railControl).focus();
       if (!modalOpen) {
         if (!el("projects-page").hidden) { closeProjectDirectory(); el("rail-projects").focus(); }
         closeReview();

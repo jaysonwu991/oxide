@@ -1746,8 +1746,7 @@ folderRun.pendingSends = [{
   showBubble: true,
 }];
 app.setBusy();
-folderRun.waitingForSlot = true;
-await app.renderProjectsTree();
+await emit("run-queued", { runId: folderRun.runId, waiting: 1, limit: 3 });
 const queuedRows = () => [...elementFor("projects-tree").querySelectorAll(".session-item"),
   ...elementFor("projects-tree").querySelectorAll(".recent-session-item")]
   .filter((row) => row.dataset.session === folderRun.session);
@@ -1758,8 +1757,7 @@ check("marked a scheduled thread as waiting in both sidebar views",
 const waitingRow = queuedRows()[0];
 await app.renderProjectsTree();
 check("retained queued sidebar nodes on unchanged refresh", queuedRows()[0] === waitingRow);
-folderRun.waitingForSlot = false;
-await app.renderProjectsTree();
+await emit("run-admitted", { runId: folderRun.runId });
 check("replaced the queue mark when the scheduler admitted a thread",
   queuedRows().length === 2 && queuedRows().every((row) =>
     row.querySelector(".spinner") && !row.querySelector(".session-queued")));
@@ -11489,6 +11487,19 @@ check("the rail opens the existing command menu", elementFor("command-menu").hid
 app.closeCommandMenu();
 elementFor("settings").onclick();
 check("the rail opens the existing settings sheet", elementFor("settings-modal").hidden === false);
+elementFor("rail-more").onclick();
+check("More opened over Settings without navigating away",
+  !elementFor("settings-modal").hidden && !elementFor("command-menu").hidden);
+document.fire("keydown", { key: "Escape", preventDefault() {} });
+check("Escape dismissed only More and restored its keyboard focus",
+  !elementFor("settings-modal").hidden && elementFor("command-menu").hidden &&
+    document.activeElement === elementFor("rail-more"));
+elementFor("window-commands").onclick();
+check("reopened the global command menu without a stale sidebar position",
+  !elementFor("command-menu").classList.contains("rail-panel") &&
+    !elementFor("command-menu").style.getPropertyValue("left") &&
+    !elementFor("command-menu").style.getPropertyValue("top"));
+app.closeCommandMenu();
 elementFor("settings").onclick();
 check("the rail's Settings control closes the sheet", elementFor("settings-modal").hidden === true);
 app.closeSettings();
@@ -12847,13 +12858,18 @@ app.state.sessions = [];
 threads = [];
 elementFor("prompt").value = "Keep my unfinished draft";
 const homeLeavingThread = app.visibleThread();
+homeLeavingThread.busy = true;
+homeLeavingThread.runId = 777001;
 await elementFor("rail-home").onclick();
 check("Home returned to the project list without starting a chat or losing its thread",
   app.state.project === null && app.state.session === null &&
     homeLeavingThread.session === "interaction-chat" &&
     homeLeavingThread.project === "/tmp/sidebar-0" &&
+    homeLeavingThread.busy && homeLeavingThread.runId === 777001 &&
     elementFor("projects-modal").hidden &&
     elementFor("rail-home").getAttribute("aria-current") === "page");
+homeLeavingThread.busy = false;
+homeLeavingThread.runId = null;
 await app.selectProject({ path: "/tmp/sidebar-0", name: "stable" });
 await app.openSession({ id: "interaction-chat", cwd: "/tmp/sidebar-0" });
 check("restored the conversation draft after returning from Home",

@@ -108,7 +108,9 @@ project directory), Code Review, Plugins and More have labeled icon rows. The
 Oxide heading returns Home to the project-independent welcome, preserving the
 conversation and composer draft being left. Settings and update access sit at
 the foot. Settings, Space and Plugins retain the shared navigation; plugin
-categories and installed entries sit inside the Plugins page.
+categories and installed entries sit inside the Plugins page. More opens beside
+its row without leaving the current destination; Escape dismisses it and returns
+keyboard focus to More.
 
 Navigation selection follows the visible page. Reading a chat does not select
 New Chat; closing a destination clears its selection. Back returns from Space
