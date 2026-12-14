@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 /// How long the forge's CLI gets before it is treated as not answering: a
 /// listing the pane waits on must not hang on a network that is not there.
 const TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_OUTPUT_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The fields the pane paints, and the JSON names they come from. Keeping the
 /// list here means a forge that renames one is a parsing failure the pane reports
@@ -78,6 +79,129 @@ pub struct PullDetail {
     pub files: Vec<ChangedFile>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct InboxGroup {
+    pub title: String,
+    pub pulls: Vec<PullRequest>,
+    pub error: Option<String>,
+}
+
+pub fn inbox() -> Vec<InboxGroup> {
+    let cwd = std::env::temp_dir();
+    let mut groups = Vec::new();
+    for (title, qualifier) in [
+        ("Authored by me", "author:@me"),
+        ("Needs my review", "user-review-requested:@me"),
+    ] {
+        groups.push(inbox_group(title, &[qualifier.to_string()], &cwd));
+    }
+    let teams = run(
+        "gh",
+        &[
+            "api",
+            "user/teams",
+            "--paginate",
+            "--jq",
+            ".[] | .organization.login + \"/\" + .slug",
+        ],
+        &cwd,
+    );
+    let group = match teams {
+        Ok(teams) => {
+            let mut query = vec!["(".to_string()];
+            for team in teams.lines().filter(|line| !line.is_empty()) {
+                if query.len() > 1 {
+                    query.push("OR".to_string());
+                }
+                query.push(format!("team-review-requested:{team}"));
+            }
+            if query.len() == 1 {
+                InboxGroup {
+                    title: "Needs my team's review".into(),
+                    pulls: vec![],
+                    error: None,
+                }
+            } else {
+                query.push(")".to_string());
+                inbox_group("Needs my team's review", &query, &cwd)
+            }
+        }
+        Err(error) => InboxGroup {
+            title: "Needs my team's review".into(),
+            pulls: vec![],
+            error: Some(error.to_string()),
+        },
+    };
+    groups.push(group);
+    groups
+}
+
+fn inbox_group(title: &str, query: &[String], cwd: &Path) -> InboxGroup {
+    let result = (|| -> Result<Vec<PullRequest>> {
+        let mut args = vec!["search", "prs"];
+        args.extend(query.iter().map(String::as_str));
+        args.extend([
+            "--state",
+            "open",
+            "--sort",
+            "updated",
+            "--limit",
+            "100",
+            "--json",
+            "number,title,state,isDraft,url,author",
+        ]);
+        let answer = run("gh", &args, cwd)?;
+        let value: Value = serde_json::from_str(&answer).context("reading review inbox")?;
+        value
+            .as_array()
+            .context("review inbox was not a list")?
+            .iter()
+            .map(|row| pull(row, "gh"))
+            .collect()
+    })();
+    match result {
+        Ok(pulls) => InboxGroup {
+            title: title.into(),
+            pulls,
+            error: None,
+        },
+        Err(error) => InboxGroup {
+            title: title.into(),
+            pulls: vec![],
+            error: Some(error.to_string()),
+        },
+    }
+}
+
+pub fn view_url(url: &str) -> Result<PullDetail> {
+    let pull = oxide_core::pulls::link(url)
+        .context("enter a GitHub pull request or GitLab merge request URL")?;
+    let noun = if pull.cli == "gh" { "pr" } else { "mr" };
+    let args = if pull.cli == "gh" {
+        vec![noun, "view", &pull.url, "--json", VIEW_FIELDS]
+    } else {
+        vec![noun, "view", &pull.url, "--output", "json"]
+    };
+    let answer = run(pull.cli, &args, &std::env::temp_dir())?;
+    detail(
+        &serde_json::from_str(&answer).context("reading pull request")?,
+        pull.cli,
+    )
+}
+
+pub fn diff_url(url: &str) -> Result<String> {
+    let pull = oxide_core::pulls::link(url).context("enter a pull request URL")?;
+    run(
+        pull.cli,
+        &[
+            if pull.cli == "gh" { "pr" } else { "mr" },
+            "diff",
+            &pull.url,
+        ],
+        &std::env::temp_dir(),
+    )
+}
+
 /// The forge and the command each answer needs. Both CLIs take the same JSON
 /// request in their own spelling, and both answer a request's number the same
 /// way, which is what keeps one pane over two forges honest.
@@ -98,18 +222,22 @@ fn run(cli: &str, args: &[&str], cwd: &Path) -> Result<String> {
         .stderr(Stdio::piped())
         .spawn()
         .with_context(|| format!("running `{cli}` — is the CLI installed?"))?;
+    // Drain both pipes while the CLI runs; a large PR can fill a pipe before
+    // the process exits, so waiting first would deadlock until the timeout.
+    let stdout = child.stdout.take().context("reading forge stdout")?;
+    let stderr = child.stderr.take().context("reading forge stderr")?;
+    let output = std::thread::spawn(move || read_output(stdout));
+    let errors = std::thread::spawn(move || read_output(stderr));
     let deadline = Instant::now() + TIMEOUT;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let mut answer = String::new();
-                let mut error = String::new();
-                if let Some(mut stdout) = child.stdout.take() {
-                    stdout.read_to_string(&mut answer)?;
-                }
-                if let Some(mut stderr) = child.stderr.take() {
-                    stderr.read_to_string(&mut error)?;
-                }
+                let answer = output
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("forge stdout reader stopped"))??;
+                let error = errors
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("forge stderr reader stopped"))??;
                 if !status.success() {
                     let reason = error.trim();
                     bail!(
@@ -132,6 +260,19 @@ fn run(cli: &str, args: &[&str], cwd: &Path) -> Result<String> {
             Err(error) => return Err(error).context("waiting for the forge's CLI"),
         }
     }
+}
+
+fn read_output(reader: impl Read) -> Result<String> {
+    let mut answer = String::new();
+    reader
+        .take(MAX_OUTPUT_BYTES + 1)
+        .read_to_string(&mut answer)?;
+    if answer.len() as u64 > MAX_OUTPUT_BYTES {
+        bail!(
+            "forge output exceeds the 8 MiB limit; open the pull request on the forge to read it"
+        );
+    }
+    Ok(answer)
 }
 
 /// The repository's open requests, newest first as the forge lists them.
@@ -347,6 +488,28 @@ fn detail(value: &Value, cli: &str) -> Result<PullDetail> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn forge_output_is_bounded_and_urls_are_validated_before_execution() {
+        assert!(read_output(vec![b'a'; MAX_OUTPUT_BYTES as usize + 1].as_slice()).is_err());
+        assert!(view_url("--help").is_err());
+        assert!(diff_url("file:///tmp/request").is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn large_forge_output_drains_both_pipes_before_waiting() {
+        let answer = run(
+            "sh",
+            &[
+                "-c",
+                "head -c 262144 /dev/zero; head -c 262144 /dev/zero >&2",
+            ],
+            &std::env::temp_dir(),
+        )
+        .unwrap();
+        assert_eq!(answer.len(), 262144);
+    }
 
     fn gh_list_row() -> Value {
         json!({

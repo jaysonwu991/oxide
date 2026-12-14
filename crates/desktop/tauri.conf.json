@@ -20,6 +20,7 @@
         "maximized": true,
         "visible": false,
         "acceptFirstMouse": true,
+        "dragDropEnabled": false,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": {

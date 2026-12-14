@@ -426,11 +426,27 @@ pub(crate) fn prune_tool_history(
         .saturating_sub(config.keep_recent);
     let measured_at = measured_at.min(messages.len());
     let before = crate::compact::estimate_tokens(&messages[..measured_at]);
+    // Skill results are active instructions, and later loads may refer back
+    // to them. Let semantic compaction handle them instead of log truncation.
+    let skill_calls: HashSet<String> = messages
+        .iter()
+        .filter_map(|message| message.tool_calls.as_ref())
+        .flatten()
+        .filter(|call| call.function.name == "skill")
+        .map(|call| call.id.clone())
+        .collect();
     let mut seen = 0;
     for message in messages.iter_mut().filter(|m| m.role == "tool") {
         seen += 1;
         if seen > recent {
             break;
+        }
+        if message
+            .tool_call_id
+            .as_ref()
+            .is_some_and(|id| skill_calls.contains(id))
+        {
+            continue;
         }
         match &mut message.content {
             Some(MessageContent::Text(text)) => {
@@ -761,6 +777,39 @@ mod tests {
             .previous(&ReadVersion::capture(&dir, &stale_args).unwrap())
             .is_none());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pruning_retains_skill_instructions_while_shortening_logs() {
+        let instructions = "Follow the audit workflow.\n".repeat(500);
+        let log = "Verbose script output.\n".repeat(500);
+        let mut messages = vec![
+            Message::assistant(
+                "",
+                vec![tool_call("skill-1", "skill", r#"{"name":"audit"}"#)],
+            ),
+            Message::tool("skill-1", &instructions),
+            Message::tool("log", &log),
+            Message::tool("reuse", "Skill instructions are already in context."),
+        ];
+        let config = ToolHistory {
+            prune_above_tokens: 1,
+            keep_recent: 1,
+            ..Default::default()
+        };
+        let mut saved = Vec::new();
+        assert!(
+            prune_tool_history(&mut messages, usize::MAX, &config, 0, |text| {
+                saved.push(text.to_string());
+                Some(PathBuf::from("/tmp/full-log.txt"))
+            }) > 0
+        );
+        assert_eq!(saved, vec![log]);
+        assert_eq!(messages[1].display().unwrap(), instructions);
+        assert!(messages[2]
+            .display()
+            .unwrap()
+            .starts_with("[tool output compacted;"));
     }
 
     #[test]

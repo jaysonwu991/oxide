@@ -2683,6 +2683,29 @@ pub async fn dispatch(
             command_value(forget_memory(arg(&args, "id")?, optional_arg(&args, "project")?).await)
         }
         "pull_requests" => command_value(pull_requests(arg(&args, "project")?, &state).await),
+        "review_inbox" => command_value(
+            tokio::task::spawn_blocking(crate::review::inbox)
+                .await
+                .map_err(err),
+        ),
+        "review_pull" => {
+            let url: String = arg(&args, "url")?;
+            command_value(
+                tokio::task::spawn_blocking(move || crate::review::view_url(&url))
+                    .await
+                    .map_err(err)?
+                    .map_err(err),
+            )
+        }
+        "review_diff" => {
+            let url: String = arg(&args, "url")?;
+            command_value(
+                tokio::task::spawn_blocking(move || crate::review::diff_url(&url))
+                    .await
+                    .map_err(err)?
+                    .map_err(err),
+            )
+        }
         "pull_request" => {
             command_value(pull_request(arg(&args, "project")?, arg(&args, "number")?, &state).await)
         }

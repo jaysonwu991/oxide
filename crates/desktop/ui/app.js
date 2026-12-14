@@ -4029,12 +4029,13 @@ function bubble(kind, text, attachments = [], phase = "final_answer") {
   body.className = "body";
   paintMarkdown(body, text);
   if (kind === "user") wrap.dataset.prompt = text;
-  const images = attachments.filter((attachment) => isPaintableImage(attachment.dataUrl));
-  if (images.length) {
+  if (attachments.length) {
     const strip = document.createElement("div");
     strip.className = "msg-attachments";
-    for (const attachment of images) {
-      strip.appendChild(openableImage(attachment.dataUrl, attachment.name));
+    for (const attachment of attachments) {
+      strip.appendChild(isPaintableImage(attachment.dataUrl)
+        ? openableImage(attachment.dataUrl, attachment.name)
+        : attachmentFileCard(attachment));
     }
     body.appendChild(strip);
   }
@@ -5259,8 +5260,14 @@ async function resizeImageDataUrl(dataUrl, mime) {
 }
 
 async function addAttachmentFiles(files, { fallbackToClipboard = false } = {}) {
+  const draft = state.attachments;
   let failed = false;
   for (const file of files) {
+    if (state.attachments !== draft) return;
+    if (draft.length >= 8) {
+      setStatus(t("ui.atMost8AttachmentsPerMessage", "At most 8 attachments per message"));
+      break;
+    }
     if (file.size > MAX_ATTACHMENT_BYTES) {
       setStatus(
         t("ui.isTheAttachmentLimitIs", "{value0} is {value1}; the attachment limit is {value2}", { value0: file.name, value1: formatBytes(file.size), value2: formatBytes(MAX_ATTACHMENT_BYTES) }),
@@ -5276,8 +5283,10 @@ async function addAttachmentFiles(files, { fallbackToClipboard = false } = {}) {
       if (mime.startsWith("image/")) {
         dataUrl = await resizeImageDataUrl(dataUrl, mime);
       }
+      if (state.attachments !== draft) return;
       addAttachment(file.name, dataUrl);
     } catch (error) {
+      if (state.attachments !== draft) return;
       failed = true;
       setStatus(t("ui.couldNotRead", "Could not read {value0}: {value1}", { value0: file.name, value1: error }), "error");
     }
@@ -5286,19 +5295,35 @@ async function addAttachmentFiles(files, { fallbackToClipboard = false } = {}) {
   // Downloads folder, but the harness reads the pasteboard through the same
   // core read the terminal's Ctrl+V uses, so what the pasteboard itself
   // carries is attached rather than the paste failing.
-  if (failed && fallbackToClipboard) await addClipboardAttachment();
+  if (failed && fallbackToClipboard && state.attachments === draft) await addClipboardAttachment();
 }
 
 /// The clipboard as the harness reads it, for a paste the webview had no bytes
 /// for. A text paste never reaches here: only a paste that named a file does.
 async function addClipboardAttachment() {
+  const draft = state.attachments;
   let attachment;
   try {
     attachment = await invoke("read_clipboard");
   } catch (error) {
     return;
   }
-  if (attachment) addAttachment(attachment.name, attachment.dataUrl);
+  if (attachment && state.attachments === draft) addAttachment(attachment.name, attachment.dataUrl);
+}
+
+function attachmentFileCard(attachment) {
+  const card = document.createElement("div");
+  card.className = "attachment";
+  const icon = document.createElement("div");
+  icon.className = "att-file";
+  icon.innerHTML = ICONS.file;
+  icon.setAttribute("aria-hidden", "true");
+  const label = document.createElement("div");
+  label.className = "att-name";
+  label.textContent = attachment.name || t("composer.attachment", "Attachment");
+  label.title = label.textContent;
+  card.append(icon, label);
+  return card;
 }
 
 function renderAttachments() {
@@ -5319,11 +5344,13 @@ function renderAttachments() {
     const label = document.createElement("div");
     label.className = "att-name";
     label.textContent = attachment.name;
+    label.title = attachment.name;
     chip.appendChild(label);
     const remove = document.createElement("button");
     remove.className = "att-remove";
     remove.innerHTML = ICONS.close;
     remove.title = t("ui.removeAttachment", "Remove attachment");
+    remove.setAttribute("aria-label", `${remove.title}: ${attachment.name}`);
     remove.onclick = () => {
       state.attachments.splice(index, 1);
       renderAttachments();
@@ -9215,6 +9242,166 @@ function mono(value) {
 
 // ---------- customization pages ----------
 
+let reviewPulls = [];
+let pullsGeneration = 0;
+let pullSelectionGeneration = 0;
+let selectedPull = null;
+
+function closePulls() {
+  pullsGeneration++;
+  pullSelectionGeneration++;
+  el("pulls-page").hidden = true;
+  document.body.classList.remove("pulls-open");
+  paintNavigation();
+}
+
+function pullPlaceholder() {
+  const box = el("pulls-detail");
+  box.replaceChildren();
+  const empty = document.createElement("div");
+  empty.className = "pulls-empty";
+  const icon = document.createElement("div");
+  icon.innerHTML = ICONS.pull;
+  const title = document.createElement("h2");
+  title.textContent = t("review.select", "Select a pull request");
+  const hint = document.createElement("p");
+  hint.textContent = t("review.selectHint", "Choose one from the sidebar to review its changes.");
+  empty.append(icon, title, hint);
+  box.appendChild(empty);
+}
+
+async function openPulls() {
+  closeCustomize();
+  closeOverlays();
+  closeReview();
+  document.body.classList.add("pulls-open");
+  el("pulls-page").hidden = false;
+  const generation = ++pullsGeneration;
+  selectedPull = null;
+  reviewPulls = [];
+  el("pulls-search").value = "";
+  el("pulls-list").replaceChildren();
+  el("pulls-message").textContent = "";
+  pullPlaceholder();
+  paintNavigation();
+  el("pulls-search").focus();
+  el("pulls-message").textContent = t("review.loading", "Loading pull requests…");
+  try {
+    const rows = await invoke("review_inbox");
+    if (generation !== pullsGeneration) return;
+    reviewPulls = rows;
+    el("pulls-message").textContent = "";
+    renderPulls();
+  } catch (error) {
+    if (generation === pullsGeneration) el("pulls-message").textContent = String(error);
+  }
+}
+
+function renderPulls() {
+  const box = el("pulls-list");
+  box.replaceChildren();
+  const query = el("pulls-search").value.trim().toLowerCase();
+  let shown = 0;
+  for (const group of reviewPulls) {
+    const section = document.createElement("section");
+    const heading = document.createElement("h3");
+    const key = { "Authored by me": "review.authored", "Needs my review": "review.requested", "Needs my team's review": "review.team" }[group.title];
+    heading.textContent = key ? t(key, group.title) : group.title;
+    section.appendChild(heading);
+    const rows = group.pulls.filter((pull) =>
+      `${pull.title} #${pull.number} ${pull.author} ${pull.url}`.toLowerCase().includes(query));
+    shown += rows.length;
+    for (const pull of rows) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "pulls-row";
+      row.setAttribute("aria-current", selectedPull === pull.url ? "true" : "false");
+      const title = document.createElement("span");
+      title.textContent = pull.title;
+      const meta = document.createElement("small");
+      meta.textContent = `#${pull.number} · ${pull.author}${pull.draft ? " · Draft" : ""}`;
+      row.append(title, meta);
+      row.onclick = () => selectPull(pull.url);
+      section.appendChild(row);
+    }
+    if (group.error) {
+      const error = document.createElement("p");
+      error.textContent = group.error;
+      section.appendChild(error);
+    }
+    box.appendChild(section);
+  }
+  el("pulls-message").textContent = reviewPulls.some((group) => group.error)
+    ? t("review.partial", "Some review groups could not be loaded. See the errors below.")
+    : shown ? "" : query
+    ? t("review.noMatches", "No pull requests match your search.")
+    : t("review.empty", "No open pull requests.");
+}
+
+async function selectPull(url) {
+  const generation = ++pullSelectionGeneration;
+  selectedPull = url;
+  renderPulls();
+  const box = el("pulls-detail");
+  box.textContent = t("review.loading", "Loading pull requests…");
+  try {
+    const pull = await invoke("review_pull", { url });
+    if (generation !== pullSelectionGeneration || el("pulls-page").hidden) return;
+    box.replaceChildren();
+    const title = document.createElement("h1");
+    title.textContent = pull.title;
+    const meta = document.createElement("p");
+    meta.textContent = `#${pull.number} · ${pull.author} · ${pull.head} → ${pull.base} · ${pull.state}`;
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = t("review.open", "Open pull request");
+    open.onclick = () => openExternal(pull.url);
+    const body = document.createElement("div");
+    body.className = "body";
+    paintMarkdown(body, pull.body || "");
+    box.append(title, meta, open, body);
+    const section = (label) => {
+      const heading = document.createElement("h2");
+      heading.textContent = label;
+      box.appendChild(heading);
+    };
+    section(t("review.checks", "Checks"));
+    for (const check of pull.checks || []) {
+      const row = document.createElement("p");
+      row.textContent = `${check.name} · ${check.state}`;
+      box.appendChild(row);
+    }
+    section(t("review.changes", "Changed files"));
+    for (const file of pull.files || []) {
+      const row = document.createElement("p");
+      row.textContent = `${file.path}  +${file.additions} −${file.deletions}`;
+      box.appendChild(row);
+    }
+    const diff = document.createElement("div");
+    box.appendChild(diff);
+    section(t("review.comments", "Comments and reviews"));
+    for (const comment of pull.comments || []) {
+      const row = document.createElement("article");
+      const author = document.createElement("h3");
+      author.textContent = `${comment.author}${comment.review ? ` · ${comment.review}` : ""}`;
+      const text = document.createElement("div");
+      text.className = "body";
+      paintMarkdown(text, comment.body);
+      row.append(author, text);
+      box.appendChild(row);
+    }
+    try {
+      const patch = await invoke("review_diff", { url });
+      if (generation !== pullSelectionGeneration || el("pulls-page").hidden) return;
+      diff.appendChild(diffBlock({ path: `#${pull.number}`, text: patch }));
+    } catch (error) {
+      if (generation === pullSelectionGeneration) diff.textContent = String(error);
+    }
+  } catch (error) {
+    if (generation === pullSelectionGeneration) box.textContent = String(error);
+  }
+}
+
 let customizeView = "";
 let customizeGeneration = 0;
 let pluginCatalog = { installed: [], marketplaces: [] };
@@ -9222,6 +9409,7 @@ let pluginSource = "all";
 let pluginBusy = false;
 
 function closeCustomize() {
+  closePulls();
   closeProjectDirectory();
   closeSettings();
   customizeView = "";
@@ -9330,6 +9518,8 @@ function pluginButton(label, action, name, marketplace) {
 }
 
 function renderPlugins() {
+  const management = el("plugin-marketplaces");
+  management.replaceChildren();
   const installed = el("customize-installed");
   installed.innerHTML = "";
   for (const plugin of pluginCatalog.installed) {
@@ -9388,6 +9578,7 @@ function renderPlugins() {
       name.textContent = plugin.name;
       const description = document.createElement("p");
       description.textContent = plugin.description || "No description provided.";
+      description.title = description.textContent;
       const detail = document.createElement("small");
       const local = pluginCatalog.installed.find((entry) => entry.name === plugin.name);
       detail.textContent = [
@@ -9416,13 +9607,15 @@ function renderPlugins() {
     const source = document.createElement("span");
     source.textContent = `${marketplace.name} · ${marketplace.source}`;
     controls.append(source, pluginButton("Update", "update_marketplace", marketplace.name), pluginButton("Remove marketplace", "remove_marketplace", marketplace.name));
-    box.appendChild(controls);
+    management.appendChild(controls);
     if (marketplace.error) {
       const error = document.createElement("p");
       error.textContent = marketplace.error;
       box.appendChild(error);
     }
-    appendGroup(marketplace.name, marketplace.plugins, marketplace.name);
+    appendGroup(marketplace.name, pluginSource === "all"
+      ? marketplace.plugins.filter((plugin) => !pluginCatalog.installed.some((local) => local.name === plugin.name))
+      : marketplace.plugins, marketplace.name);
   }
   if (!shown) {
     const empty = document.createElement("p");
@@ -10895,13 +11088,14 @@ function paintNavigation() {
   const projects = !el("projects-page").hidden;
   const settings = !el("settings-modal").hidden;
   const customizing = !el("customize-page").hidden;
-  const page = customizing ? "rail-plugins" : settings ? "settings" : projects ? "rail-projects"
+  const reviewing = !el("pulls-page").hidden;
+  const page = reviewing ? "rail-review" : customizing ? "rail-plugins" : settings ? "settings" : projects ? "rail-projects"
     : view.project && (view.session || visibleThread().busy) ? null : "rail-home";
-  for (const id of ["rail-home", "rail-projects", "rail-plugins", "settings"]) {
+  for (const id of ["rail-home", "rail-projects", "rail-review", "rail-plugins", "settings"]) {
     if (id === page) el(id).setAttribute("aria-current", "page");
     else el(id).removeAttribute("aria-current");
   }
-  el("nav-back").disabled = !projects && !settings && !customizing && state.navIndex <= 0;
+  el("nav-back").disabled = !reviewing && !projects && !settings && !customizing && state.navIndex <= 0;
   el("nav-forward").disabled = state.navIndex >= state.navStack.length - 1;
 }
 
@@ -10920,6 +11114,7 @@ async function navTo(index) {
 }
 
 function navBack() {
+  if (!el("pulls-page").hidden) { closePulls(); return; }
   if (!el("projects-page").hidden) { closeProjectDirectory(); return; }
   if (!el("settings-modal").hidden) { closeSettings(); return; }
   if (customizeView) { closeCustomize(); return; }
@@ -14747,7 +14942,18 @@ function init() {
     control.innerHTML = ICONS[icon];
     if (id !== "plugins-refresh") control.appendChild(label);
   }
-  el("rail-review").onclick = () => { closeCustomize(); return openRepositoryChanges(); };
+  el("rail-review").onclick = openPulls;
+  el("pulls-refresh").onclick = openPulls;
+  el("pulls-search").oninput = renderPulls;
+  el("pulls-search").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    const query = el("pulls-search").value.trim();
+    if (/^https:\/\/[^\s]+\/(?:pull|merge_requests)\/\d+\/?(?:[?#].*)?$/.test(query)) {
+      event.preventDefault();
+      void selectPull(query);
+    }
+  });
+  el("settings-back").onclick = closeSettings;
   el("rail-plugins").onclick = () => openCustomize("plugins");
   el("rail-projects").onclick = () => {
     if (el("projects-page").hidden) openProjectDirectory();
@@ -15333,12 +15539,10 @@ function init() {
   });
   el("prompt").addEventListener("click", () => requestAt());
   el("prompt").addEventListener("paste", (event) => {
-    // A pasted image becomes an attachment; a text paste keeps its default
-    // behavior. The platform's own paste shortcut (⌘V / Ctrl+V) triggers this.
     const items = event.clipboardData?.items || [];
-    const files = [];
-    for (const item of items) {
-      if (item.kind === "file" && item.type.startsWith("image/")) {
+    const files = Array.from(event.clipboardData?.files || []);
+    for (const item of files.length ? [] : items) {
+      if (item.kind === "file") {
         const file = item.getAsFile();
         if (file) files.push(file);
       }
@@ -15350,9 +15554,40 @@ function init() {
   });
   el("attach").onclick = () => el("attach-input").click();
   el("attach-input").addEventListener("change", async (event) => {
-    await addAttachmentFiles(Array.from(event.target.files || []));
+    const files = Array.from(event.target.files || []);
     event.target.value = "";
+    await addAttachmentFiles(files);
   });
+  const composer = el("composer");
+  const fileDrag = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
+  composer.dataset.dropLabel = t("composer.dropFiles", "Drop files to attach");
+  composer.addEventListener("dragover", (event) => {
+    if (!fileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    composer.dataset.dropLabel = t("composer.dropFiles", "Drop files to attach");
+    composer.classList.add("file-drag-over");
+  });
+  composer.addEventListener("dragleave", (event) => {
+    if (!composer.contains(event.relatedTarget)) composer.classList.remove("file-drag-over");
+  });
+  composer.addEventListener("drop", (event) => {
+    composer.classList.remove("file-drag-over");
+    const files = Array.from(event.dataTransfer?.files || []);
+    if (!files.length) return;
+    event.preventDefault();
+    void addAttachmentFiles(files);
+  });
+  for (const type of ["dragover", "drop"]) {
+    document.addEventListener(type, (event) => {
+      if (!fileDrag(event)) return;
+      event.preventDefault();
+      if (!composer.contains(event.target)) {
+        composer.classList.remove("file-drag-over");
+        if (type === "dragover") event.dataTransfer.dropEffect = "none";
+      }
+    });
+  }
   el("image-view-close").onclick = closeImage;
   el("image-modal").onclick = (event) => {
     if (event.target === el("image-modal")) closeImage();
@@ -15532,6 +15767,7 @@ function init() {
         return;
       }
       if (!modalOpen) {
+        if (!el("pulls-page").hidden) { closePulls(); return; }
         if (!el("projects-page").hidden) { closeProjectDirectory(); el("rail-projects").focus(); }
         closeReview();
       }

@@ -65,7 +65,11 @@ impl Config {
             let mut list = String::from(
                 "# Available skills\nLoad a skill with the `skill` tool when its description \
                  matches the task; users can also force one by naming it after a slash \
-                 (`/<name>`, which every front-end lists).",
+                 (`/<name>`, which every front-end lists). Reuse instructions already in \
+                 context, including those supplied by a slash invocation. Read supporting \
+                 references only as needed; prefer bundled scripts over reading or rewriting \
+                 their implementation. Request concise script results and inspect detailed \
+                 logs only for failures or missing evidence.",
             );
             for skill in &self.ecosystem.skills {
                 let description = skill.description.clone().unwrap_or_default();
