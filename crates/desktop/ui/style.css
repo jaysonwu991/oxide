@@ -1086,6 +1086,19 @@ button.details-row:disabled:hover { color: var(--text); }
    moving into a box leaves its border alone, so every box looks the same
    whether the caret is in it or not. */
 .composer.filled { border-color: color-mix(in srgb, var(--dim) 40%, transparent); }
+.composer.file-drag-over { border-color: var(--accent); }
+.composer.file-drag-over::after {
+  content: attr(data-drop-label);
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: inherit;
+  background: var(--panel-2);
+  color: var(--text);
+}
 /* The composer's own top row is a bar of its own sitting on the box's top edge,
    the way Codex's composer carries its own: a surface of its own, rounded at the
    top, with the box's own top border as the line between them. It is narrower than
@@ -4945,21 +4958,47 @@ body.pointer-input :focus-visible { outline: none; box-shadow: none; }
 .project-item .name { font-size: 14px; font-weight: 400; }
 .rail-utilities { flex: none; align-items: stretch; padding: 8px 12px; }
 .rail-utilities .rail-button { width: 32px; height: 32px; padding: 7px; }
-body.settings-open,
 body.projects-open { grid-template-columns: var(--rail-width) auto 7px minmax(0, 1fr); }
-body.settings-open > .sidebar:not(.customize-sidebar),
 body.projects-open > .sidebar { display: flex; }
-body.settings-open > .sidebar-resizer,
 body.projects-open > .sidebar-resizer { display: block; }
-.settings-destination,
 .projects-destination { grid-column: 4; }
+body.settings-open { grid-template-columns: minmax(0, 1fr); }
+body.settings-open > .sidebar:not(.customize-sidebar),
+body.settings-open > .sidebar-resizer { display: none; }
+.settings-destination { grid-column: 1 / -1; }
+.settings-head { flex-direction: column; align-items: stretch; }
+#settings-back { text-align: left; }
 
 body.customizing > .sidebar:not(.customize-sidebar) { display: flex; }
-.customize-page { display: flex; align-items: stretch; gap: 28px; padding: 28px; }
-.customize-page .customize-sidebar { width: 180px; min-width: 140px; flex: none; padding: 0; background: transparent; }
+.customize-page { display: flex; flex-direction: column; align-items: stretch; gap: 24px; padding: 28px 48px; }
+.customize-page .customize-sidebar { width: auto; min-width: 0; flex: none; padding: 0; background: transparent; }
+.customize-sidebar nav { flex-direction: row; gap: 12px; }
+.customize-tabs button { border-radius: 24px; }
+.customize-installed { max-height: 240px; }
+.plugin-management > summary { cursor: pointer; color: var(--dim); padding: 8px 0; }
 .customize-page .customize-content { flex: 1; min-width: 0; margin: 0; }
+.plugin-card { background: transparent; border-radius: 0; padding: 16px 0; }
+.plugin-card p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plugin-actions { flex-direction: row; gap: 6px; }
+.pulls-page { grid-column: 4; grid-row: 2; display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); min-height: 0; }
+body.pulls-open > .main { display: none; }
+.pulls-sidebar { min-width: 0; padding: 20px 14px; border-right: 1px solid var(--border); overflow-y: auto; }
+.pulls-heading { display: flex; align-items: center; justify-content: space-between; }
+.pulls-heading h2 { font-size: 16px; font-weight: 500; }
+.pulls-sidebar label { display: block; font-size: 12px; color: var(--dim); margin: 10px 0; }
+#pulls-search { width: 100%; border-radius: 24px; }
+.pulls-row { display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: left; padding: 16px 10px; margin: 6px 0; }
+.pulls-row small { color: var(--dim); }
+.pulls-row[aria-current="true"] { background: var(--panel-3); }
+.pulls-detail { min-width: 0; padding: 32px; overflow-y: auto; }
+.pulls-detail h1 { font-size: 24px; }
+.pulls-detail h2 { font-size: 18px; }
+.pulls-detail > p, .pulls-empty p { color: var(--dim); }
+.pulls-empty { display: grid; place-content: center; text-align: center; min-height: 65vh; }
+.pulls-empty svg { width: 32px; height: 32px; color: var(--dim); }
 @media (max-width: 1100px) {
-  .customize-page { flex-direction: column; }
-  .customize-page .customize-sidebar { width: auto; }
-  .customize-sidebar nav { flex-direction: row; flex-wrap: wrap; }
+  .customize-page { padding: 24px; }
+  .customize-sidebar nav { flex-wrap: wrap; }
+  .pulls-page { grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); }
+  .pulls-detail { padding: 20px; }
 }

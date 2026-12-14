@@ -20,6 +20,7 @@ const check = (name, condition, detail = "") => {
 
 const manifest = read(`${here}Cargo.toml`);
 const config = JSON.parse(read(`${here}tauri.conf.json`));
+check("enabled HTML file drops for the composer", config.app.windows[0].dragDropEnabled === false);
 const main = read(`${here}src/main.rs`);
 const menu = read(`${here}src/menu.rs`);
 const firstClick = read(`${here}src/first_click.rs`);

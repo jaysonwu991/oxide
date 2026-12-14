@@ -413,6 +413,7 @@ const shaped = [];
 let pullsList = [];
 let pullsDetail = {};
 let pullsError = null;
+let reviewPullGate = null;
 const pullAsked = [];
 // The memories the agent wrote, as the settings section lists them.
 let memoryRows = [];
@@ -1228,6 +1229,22 @@ const invoke = async (command, args = {}) => {
       memoryRows = memoryRows.filter((row) => row.id !== args.id);
       return true;
     }
+    case "review_inbox":
+      if (pullsError) throw pullsError;
+      return [
+        { title: "Authored by me", pulls: pullsList.filter((pull) => !pull.requested), error: null },
+        { title: "Needs my review", pulls: pullsList.filter((pull) => pull.requested), error: null },
+        { title: "Needs my team's review", pulls: [], error: null },
+      ];
+    case "review_pull": {
+      if (pullsError) throw pullsError;
+      const found = pullsList.find((pull) => pull.url === args.url);
+      if (!found) throw "request not found";
+      if (reviewPullGate) await reviewPullGate;
+      return { ...found, ...pullsDetail };
+    }
+    case "review_diff":
+      return "@@ -1 +1 @@\n-old\n+new\n";
     case "pull_requests":
       if (pullsError) throw pullsError;
       return pullsList.map((pull) => ({ ...pull }));
@@ -1376,8 +1393,10 @@ globalThis.addEventListener = () => {};
 
 /// `readFileAsDataUrl` resolves `reader.result`, so the stub fills that in from
 /// the file's own data URL.
+let attachmentFileReads = 0;
 globalThis.FileReader = class {
   readAsDataURL(file) {
+    attachmentFileReads += 1;
     setTimeout(() => {
       if (!file.dataUrl) {
         this.error = new Error("read failed");
@@ -1402,7 +1421,7 @@ vm.runInThisContext(
     " openEditProject, projectActivity, formatTime, openCreateProject, addCreateProjectTypedPath, saveCreateProject, openModels," +
     " openAgents, openThemes, selectTheme, loadTheme, openPermissions, clearApprovals, loadCommands, openConnect, renderProviders, saveConnect, renderLoginFields," +
     " refreshPaletteEntries, paletteMatches, renderPalette, runPaletteEntry," +
-    " addAttachment, addAttachmentFiles, el, showQuestion, showQuestionStep, questionNext," +
+    " addAttachment, addAttachmentFiles, openPulls, closePulls, selectPull, openRepositoryChanges, el, showQuestion, showQuestionStep, questionNext," +
     " answerQuestion, collectAnswers, requestAt, acceptAt, moveAt, closeAt, atKey," +
     " showApproval, loadLanguage, openLanguage, switchLanguage, renderLanguageRows," +
     " resetTranscript, renderChanges, closeReview, undoChanges," +
@@ -2700,7 +2719,7 @@ check(
 );
 // Utility controls stay icon-only; model and reasoning expose their values.
 for (const [id, title, label] of [
-  ["attach", "Attach images or PDFs (paste with the platform paste shortcut)", "Attach images or PDFs"],
+  ["attach", "Attach files (images, PDFs, text or code; drop or paste files here)", "Attach files"],
   ["connect", "Connect a provider", "Connect a provider"],
   ["trust", "Project access", "Project access"],
   ["permissions", "Tool approvals", "Tool approvals"],
@@ -4098,6 +4117,8 @@ check(
 );
 app.openSettings("appearance");
 check("gave Settings its own page and selected rail icon", document.body.classList.contains("settings-open") && elementFor("customize-page").hidden && elementFor("settings").getAttribute("aria-current") === "page");
+elementFor("settings-back").onclick();
+check("returned from Settings with Back to app", elementFor("settings-modal").hidden && !document.body.classList.contains("settings-open"));
 await app.openCustomize();
 check("switched from Settings to Customize without overlapping pages", elementFor("settings-modal").hidden && !document.body.classList.contains("settings-open") && !elementFor("customize-page").hidden);
 await app.mutatePlugin("install", "search-tools", "team");
@@ -4640,6 +4661,63 @@ check(
   JSON.stringify(app.state.attachments),
 );
 clipboardAnswer = null;
+
+check("opened the picker to core-supported text and source files",
+  !/<input\b[^>]*id="attach-input"[^>]*\baccept=/.test(shell));
+const pastedDocument = { name: "pasted.pdf", size: 12, dataUrl: "data:application/pdf;base64,cGRm" };
+let filePastePrevented = false;
+elementFor("prompt").fire("paste", {
+  clipboardData: { files: [pastedDocument], items: [] },
+  preventDefault() { filePastePrevented = true; },
+});
+await nextTick();
+check("pasted a PDF file without inserting it as text",
+  filePastePrevented && app.state.attachments[0]?.name === "pasted.pdf");
+app.state.attachments = [];
+
+const dragTransfer = { types: ["Files"], files: [
+  { name: "dropped.rs", size: 10, dataUrl: "data:text/plain;base64,Zm4gbWFpbigpe30=" },
+] };
+let fileDragPrevented = false;
+elementFor("composer").fire("dragover", {
+  dataTransfer: dragTransfer,
+  preventDefault() { fileDragPrevented = true; },
+});
+check("showed a copy target while dragging files over the composer",
+  fileDragPrevented && dragTransfer.dropEffect === "copy" &&
+  elementFor("composer").classList.contains("file-drag-over"));
+let fileDropPrevented = false;
+elementFor("composer").fire("drop", {
+  dataTransfer: dragTransfer,
+  preventDefault() { fileDropPrevented = true; },
+});
+await nextTick();
+check("attached dropped source files and cleared the drop target",
+  fileDropPrevented && app.state.attachments[0]?.name === "dropped.rs" &&
+  !elementFor("composer").classList.contains("file-drag-over"));
+const documentBubble = app.bubble("user", "Review this", app.state.attachments);
+check("kept source file cards visible after sending",
+  documentBubble.querySelector(".att-name")?.textContent === "dropped.rs");
+let textDragPrevented = false;
+elementFor("composer").fire("dragover", {
+  dataTransfer: { types: ["text/plain"] },
+  preventDefault() { textDragPrevented = true; },
+});
+check("left text dragging to the editor", !textDragPrevented);
+app.state.attachments = [];
+
+const pendingFileRead = app.addAttachmentFiles([pastedDocument]);
+app.state.attachments = [];
+await pendingFileRead;
+check("did not attach a late file read to a different draft", app.state.attachments.length === 0);
+app.state.attachments = Array.from({ length: 8 }, (_, index) => ({
+  name: `file-${index}.txt`, dataUrl: `data:text/plain;base64,${index}`,
+}));
+const readsBeforeLimit = attachmentFileReads;
+await app.addAttachmentFiles([pastedDocument]);
+check("stopped at eight attachments before reading another file",
+  attachmentFileReads === readsBeforeLimit && app.state.attachments.length === 8);
+app.state.attachments = [];
 
 // A chip is [thumbnail, name, remove]: each button is clicked on its own, and
 // the browser delivers the click to the one under the pointer rather than to
@@ -6098,10 +6176,53 @@ check(
   elementFor("review-files").children.filter((row) => row.className === "change-actions").length === 1,
   elementFor("review-files").children.map((row) => row.className).join(" / "),
 );
+const reviewProjectBefore = app.state.project;
+app.state.project = null;
+pullsList = [
+  { number: 18, title: "Account PR", author: "author", url: "https://github.com/acme/one/pull/18", head: "feature", base: "main", state: "open" },
+  { number: 18, title: "Requested PR", author: "reviewer", requested: true, url: "https://github.com/acme/two/pull/18", head: "fix", base: "main", state: "open" },
+];
+pullsDetail = {
+  body: "A description", checks: [{ name: "CI", state: "pending" }],
+  files: [{ path: "src/new.rs", additions: 1, deletions: 1 }],
+  comments: [{ author: "teammate", body: "Please review", review: "COMMENTED" }],
+};
 await elementFor("rail-review").onclick();
-check("opened Code Review from the sidebar",
-  !elementFor("review-modal").hidden && elementFor("review-scope").value === "repository" &&
-  elementFor("worktrees-modal").hidden);
+check("opened a project-independent PR inbox instead of local Changes",
+  !elementFor("pulls-page").hidden && elementFor("review-modal").hidden &&
+  elementFor("rail-review").getAttribute("aria-current") === "page" &&
+  elementFor("pulls-detail").outline().includes("Select a pull request"));
+check("grouped authored, requested and team reviews", elementFor("pulls-list").querySelectorAll("section").length === 3);
+await elementFor("pulls-list").querySelectorAll(".pulls-row")[1].onclick();
+check("selected requests by URL across repositories with the same PR number",
+  elementFor("pulls-detail").outline().includes("Requested PR") &&
+  !elementFor("pulls-detail").outline().includes("Account PR"));
+check("loaded description, pending checks, comments, files and the diff",
+  ["A description", "pending", "src/new.rs", "teammate", "dline add"].every((text) => elementFor("pulls-detail").outline().includes(text)));
+elementFor("pulls-search").value = "Account PR";
+elementFor("pulls-search").oninput();
+check("filtered the PR inbox", elementFor("pulls-list").querySelectorAll(".pulls-row").length === 1);
+elementFor("pulls-search").value = pullsList[0].url;
+elementFor("pulls-search").fire("keydown", { key: "Enter", preventDefault() {} });
+await nextTick();
+check("opened a pasted PR URL", elementFor("pulls-detail").outline().includes("Account PR"));
+let releaseReviewPull;
+reviewPullGate = new Promise((resolve) => { releaseReviewPull = resolve; });
+const lateReviewPull = app.selectPull(pullsList[1].url);
+app.closePulls();
+const closedReviewDetail = elementFor("pulls-detail").outline();
+releaseReviewPull();
+await lateReviewPull;
+reviewPullGate = null;
+check("discarded a PR response after leaving Code Review",
+  elementFor("pulls-page").hidden && elementFor("pulls-detail").outline() === closedReviewDetail);
+pullsError = "GitHub authentication required";
+await app.openPulls();
+check("reported an inbox failure instead of an empty result", elementFor("pulls-message").textContent.includes("authentication required"));
+pullsError = null;
+app.closePulls();
+app.state.project = reviewProjectBefore;
+await app.openRepositoryChanges();
 repositoryChanges = { files: [file("src/agent.rs", "modified", 11, 5)], added: 11, removed: 5 };
 const openReviewEdit = app.startTool("bash", JSON.stringify({ command: "format" }));
 app.finishTool(openReviewEdit, "Formatted files.");

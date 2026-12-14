@@ -88,6 +88,16 @@ through the `command` tool, and skills load on demand with `skill` or via
 its questions and confirmation gates. Loaded instructions name the source file
 and directory used to resolve supporting scripts and resources.
 
+Skills use progressive disclosure: the system prompt lists only names and
+descriptions, and invoking a skill loads its instructions. Supporting references
+are read only when needed; bundled scripts should return concise results rather
+than their implementation or full logs. The `skill` tool reuses identical full
+instructions already present in the current conversation, including slash
+invocations, instead of returning a second copy. Pass `fresh: true` to request
+the full instructions again. Skill instructions are retained through tool-log
+pruning; after conversation compaction removes the full text, the next
+invocation returns it normally.
+
 ## Plugin packages
 
 Installed via `oxide plugin` (or `/plugins`), plugin packages bundle commands,

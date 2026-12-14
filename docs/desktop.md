@@ -6,6 +6,13 @@ engine in-process, so projects, sessions, turns, approvals, preferences, themes,
 plugins and configuration are the same stores the terminal and editor extension
 use.
 
+Attach files from the paperclip or Sources menu, paste copied files, or drop
+files onto the composer. Images, PDFs and text/source files use the shared core
+attachment loader, with up to eight files and 20 MiB per file. File cards remain
+visible in sent messages; image thumbnails open a larger preview. Text paste
+keeps its normal editing behaviour. Switching drafts or sending while a file is
+being read cancels that pending read rather than attaching it to another draft.
+
 The composer's Work item chip opens the project's durable work items. An item
 records the brief, acceptance checks, dependencies, worker session, checkout,
 branch, status and pull request; selecting one binds it to the thread. Activity
@@ -103,19 +110,32 @@ action and the sidebar scroll position. Temporarily narrowing the window clamps
 the sidebar without losing its preferred width. The project disclosure button
 resets generic icon padding so its SVG retains its full width.
 
-The navigation and project tree share one sidebar. New Chat, Space (the local
+The navigation and project tree share one sidebar. New Chat, Projects (the local
 project directory), Code Review, Plugins and More have labeled icon rows. The
 Oxide heading returns Home to the project-independent welcome, preserving the
 conversation and composer draft being left. Settings and update access sit at
-the foot. Settings, Space and Plugins retain the shared navigation; plugin
-categories and installed entries sit inside the Plugins page. More opens beside
+the foot. Settings has its own navigation and a **Back to app** action. Projects
+and Plugins retain the chat sidebar; Plugins, Skills and MCP servers use
+horizontal navigation, with installed plugins and marketplace controls under
+**Manage**. The All plugin view lists an installed plugin once. More opens beside
 its row without leaving the current destination; Escape dismisses it and returns
 keyboard focus to More.
 
 Navigation selection follows the visible page. Reading a chat does not select
-New Chat; closing a destination clears its selection. Back returns from Space
+New Chat; closing a destination clears its selection. Back returns from Projects
 when no chat history exists. Pointer activation suppresses focus outlines left
 by scripted focus returns; keyboard input restores the normal focus indicators.
+
+Code Review is an account-wide GitHub inbox, separate from local Changes. It
+uses the authenticated `gh` account to list up to 100 open requests in each of
+Authored by me, Needs my review and Needs my team's review. Team discovery uses
+the account's team memberships; denied scopes or unavailable searches are shown
+as group errors, with successful groups still usable. Search filters the loaded
+requests, and pressing Enter on a PR URL loads it directly, including requests
+outside the listing. GitLab merge request URLs use `glab`. The right pane reads
+the request's description, checks, changed files, diff and comments. Reads that
+finish after selecting another request or leaving the page are discarded. Back
+and Escape return to the mounted conversation and its draft.
 
 Streaming events do not rebuild unchanged chat tabs or scroll their strip.
 Actual title/status changes retain the focused control and horizontal position.

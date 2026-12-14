@@ -1859,6 +1859,13 @@ async fn run_loop(
                     };
                     failure_loop.observe(&original.function.name, arguments, &output);
                     output.text = tools::truncate(&original.function.name, output.text);
+                    reuse_skill_output(
+                        &config,
+                        &messages,
+                        &original.function.name,
+                        arguments,
+                        &mut output,
+                    );
                     let preview_media = output.media.clone();
                     omit_duplicate_media(&mut output, &mut seen_media);
                     let args = serde_json::from_str::<Value>(&original.function.arguments)
@@ -2011,6 +2018,13 @@ async fn run_loop(
                     }
                     failure_loop.observe(&name, &call.function.arguments, &output);
                     output.text = tools::truncate(&name, output.text);
+                    reuse_skill_output(
+                        &config,
+                        &messages,
+                        &name,
+                        &call.function.arguments,
+                        &mut output,
+                    );
                     let preview_media = output.media.clone();
                     omit_duplicate_media(&mut output, &mut seen_media);
                     let millis = started.elapsed().as_millis() as u64;
@@ -2462,7 +2476,7 @@ fn build_tool_specs(
         specs.push(task_spec(config));
     }
     if !config.ecosystem.skills.is_empty() {
-        specs.push(skill_spec(config));
+        specs.push(skill_spec());
     }
     if !config.ecosystem.commands.is_empty() || !config.ecosystem.prompt_templates.is_empty() {
         specs.push(command_spec(config));
@@ -4493,6 +4507,61 @@ async fn task_inner(
     Ok(output)
 }
 
+fn reuse_skill_output(
+    config: &Config,
+    messages: &[Message],
+    name: &str,
+    arguments: &str,
+    output: &mut tools::ToolOutput,
+) {
+    if name != "skill" || output.is_error || !output.media.is_empty() {
+        return;
+    }
+    let Ok(args) = serde_json::from_str::<Value>(arguments) else {
+        return;
+    };
+    if args.get("fresh").and_then(Value::as_bool) == Some(true) {
+        return;
+    }
+    let Some(skill) = config.ecosystem.skills.iter().find(|skill| {
+        Some(skill.name.as_str()) == args.get("name").and_then(Value::as_str)
+            && skill.content == output.text
+    }) else {
+        return;
+    };
+    let note = format!(
+        "Skill `{}` instructions are already in context; reuse them. Set fresh: true to load them again.",
+        skill.name
+    );
+    if note.len() >= output.text.len() {
+        return;
+    }
+    let inline = format!(
+        "<skill_instructions>\n{}\n</skill_instructions>",
+        skill.content
+    );
+    let loaded = messages.iter().any(|message| {
+        let Some(MessageContent::Text(text)) = &message.content else {
+            return false;
+        };
+        if message.role == "user" {
+            return text.contains(&inline);
+        }
+        message.role == "tool"
+            && text == &skill.content
+            && message.tool_call_id.as_ref().is_some_and(|id| {
+                messages
+                    .iter()
+                    .filter_map(|m| m.tool_calls.as_ref())
+                    .flatten()
+                    .any(|call| &call.id == id && call.function.name == "skill")
+            })
+    });
+    if loaded {
+        output.text = note;
+    }
+}
+
 fn skill(config: &Config, arguments: &str) -> String {
     match skill_inner(config, arguments) {
         Ok(content) => content,
@@ -4694,28 +4763,22 @@ fn command_spec(config: &Config) -> ToolSpec {
     }
 }
 
-fn skill_spec(config: &Config) -> ToolSpec {
-    let available: Vec<&str> = config
-        .ecosystem
-        .skills
-        .iter()
-        .map(|skill| skill.name.as_str())
-        .collect();
-
+fn skill_spec() -> ToolSpec {
     ToolSpec {
         kind: "function",
         function: FunctionSpec {
             name: "skill".to_string(),
-            description: format!(
-                "Load the full instructions for a skill by name before doing work that matches it. Available skills: {}.",
-                available.join(", ")
-            ),
+            description: "Load instructions for a skill from Available skills. Reuse instructions already in context.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "name": {
                         "type": "string",
                         "description": "Name of the skill to load"
+                    },
+                    "fresh": {
+                        "type": "boolean",
+                        "description": "Return full instructions even if already in context (default false)"
                     }
                 },
                 "required": ["name"]
@@ -6003,6 +6066,90 @@ mod tests {
     fn skill_tool_reports_unknown() {
         let config = config_with_skill();
         assert!(skill(&config, r#"{"name":"missing"}"#).starts_with("error: unknown skill"));
+    }
+
+    #[test]
+    fn skill_reuse_requires_full_instructions_in_current_context() {
+        let mut config = config_with_skill();
+        config.ecosystem.skills[0].content =
+            "Audit dependencies and report evidence.\n".repeat(100);
+        let content = config.ecosystem.skills[0].content.clone();
+        let mut call = tool_call("skill");
+        call.function.arguments = r#"{"name":"audit"}"#.into();
+        let history = vec![
+            Message::assistant(String::new(), vec![call.clone()]),
+            Message::tool(call.id.clone(), content.clone()),
+        ];
+        let inline = vec![Message::user(
+            config.ecosystem.resolve_command("/audit").unwrap().prompt,
+        )];
+        for messages in [&history, &inline] {
+            let mut output = tools::ToolOutput::text(content.clone());
+            reuse_skill_output(
+                &config,
+                messages,
+                "skill",
+                &call.function.arguments,
+                &mut output,
+            );
+            assert!(output.text.contains("already in context"));
+            assert!(output.text.len() * 10 < content.len());
+
+            let mut fresh = tools::ToolOutput::text(content.clone());
+            reuse_skill_output(
+                &config,
+                messages,
+                "skill",
+                r#"{"name":"audit","fresh":true}"#,
+                &mut fresh,
+            );
+            assert_eq!(fresh.text, content);
+        }
+
+        let absent = vec![];
+        let compacted = vec![Message::user("Previously used the audit skill.")];
+        let truncated = vec![
+            history[0].clone(),
+            Message::tool(call.id.clone(), "Audit dependencies…"),
+        ];
+        let unrelated = vec![Message::user(content.clone())];
+        let orphan = vec![history[1].clone()];
+        for messages in [&absent, &compacted, &truncated, &unrelated, &orphan] {
+            let mut output = tools::ToolOutput::text(content.clone());
+            reuse_skill_output(
+                &config,
+                messages,
+                "skill",
+                &call.function.arguments,
+                &mut output,
+            );
+            assert_eq!(output.text, content);
+        }
+
+        config.ecosystem.skills[0]
+            .content
+            .push_str("Updated instructions.");
+        let updated = config.ecosystem.skills[0].content.clone();
+        let mut output = tools::ToolOutput::text(updated.clone());
+        reuse_skill_output(
+            &config,
+            &history,
+            "skill",
+            &call.function.arguments,
+            &mut output,
+        );
+        assert_eq!(output.text, updated);
+
+        let mut error = tools::ToolOutput::error(content.clone());
+        reuse_skill_output(
+            &config,
+            &history,
+            "skill",
+            &call.function.arguments,
+            &mut error,
+        );
+        assert!(error.is_error);
+        assert_eq!(error.text, content);
     }
 
     #[test]
