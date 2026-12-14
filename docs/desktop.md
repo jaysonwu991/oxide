@@ -116,10 +116,10 @@ Oxide heading returns Home to the project-independent welcome, preserving the
 conversation and composer draft being left. Settings and update access sit at
 the foot. Settings has its own navigation and a **Back to app** action. Projects
 and Plugins retain the chat sidebar; Plugins, Skills and MCP servers use
-horizontal navigation, with installed plugins and marketplace controls under
-**Manage**. The All plugin view lists an installed plugin once. More opens beside
-its row without leaving the current destination; Escape dismisses it and returns
-keyboard focus to More.
+horizontal navigation and fill the available content width, with installed
+plugins and marketplace controls under **Manage**. The All plugin view lists an
+installed plugin once. More opens beside its row without leaving the current
+destination; Escape dismisses it and returns keyboard focus to More.
 
 Navigation selection follows the visible page. Reading a chat does not select
 New Chat; closing a destination clears its selection. Back returns from Projects
@@ -132,10 +132,12 @@ Authored by me, Needs my review and Needs my team's review. Team discovery uses
 the account's team memberships; denied scopes or unavailable searches are shown
 as group errors, with successful groups still usable. Search filters the loaded
 requests, and pressing Enter on a PR URL loads it directly, including requests
-outside the listing. GitLab merge request URLs use `glab`. The right pane reads
-the request's description, checks, changed files, diff and comments. Reads that
-finish after selecting another request or leaving the page are discarded. Back
-and Escape return to the mounted conversation and its draft.
+outside the listing. GitLab merge request URLs use `glab`.
+Both CLIs use the shared command PATH, including Homebrew and user tool
+directories, so launching Desktop from Finder can find installed forge tools.
+The right pane reads the request's description, checks, changed files, diff and
+comments. Reads that finish after selecting another request or leaving the page
+are discarded. Back and Escape return to the mounted conversation and its draft.
 
 Streaming events do not rebuild unchanged chat tabs or scroll their strip.
 Actual title/status changes retain the focused control and horizontal position.

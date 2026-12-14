@@ -214,14 +214,18 @@ fn forge(project: &Path) -> (&'static str, &'static str) {
 }
 
 fn run(cli: &str, args: &[&str], cwd: &Path) -> Result<String> {
-    let mut child = Command::new(cli)
+    let mut command = Command::new(cli);
+    if let Some(path) = oxide_core::tools::user_command_path(cwd) {
+        command.env("PATH", path);
+    }
+    let mut child = command
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .with_context(|| format!("running `{cli}` — is the CLI installed?"))?;
+        .map_err(|error| anyhow::anyhow!("running `{cli}`: {error}"))?;
     // Drain both pipes while the CLI runs; a large PR can fill a pipe before
     // the process exits, so waiting first would deadlock until the timeout.
     let stdout = child.stdout.take().context("reading forge stdout")?;
@@ -488,6 +492,51 @@ fn detail(value: &Value, cli: &str) -> Result<PullDetail> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    #[cfg(unix)]
+    fn forge_commands_use_desktop_command_paths() {
+        const CHILD: &str = "OXIDE_REVIEW_PATH_FIXTURE";
+        if let Some(dir) = std::env::var_os(CHILD) {
+            let answer = run(
+                "oxide-review-path-fixture",
+                &["pr", "view", "a value with spaces"],
+                Path::new(&dir),
+            )
+            .unwrap();
+            assert_eq!(answer, "pr\nview\na value with spaces\n");
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("oxide_review_desktop_path_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".local/bin")).unwrap();
+        std::fs::write(dir.join("cwd-marker"), "project").unwrap();
+        let program = dir.join(".local/bin/oxide-review-path-fixture");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\n[ -f cwd-marker ] || exit 23\nprintf '%s\\n' \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "forge_commands_use_desktop_command_paths",
+                "--test-threads=1",
+            ])
+            .env(CHILD, &dir)
+            .env("HOME", &dir)
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 
     #[test]
     fn forge_output_is_bounded_and_urls_are_validated_before_execution() {
