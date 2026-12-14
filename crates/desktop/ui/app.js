@@ -278,6 +278,7 @@ const ICONS = {
   back: glyphBody(GLYPHS.back),
   globe: glyphBody(GLYPHS.globe),
   folder: glyphBody(GLYPHS.folder),
+  projectFolder: glyphBody('<path d="M3 9V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v1"/><path d="M5 10h15a1 1 0 0 1 1 1.4l-3 7.2a2 2 0 0 1-1.8 1.4H4a2 2 0 0 1-2-2V9a1 1 0 0 1 1.4-.9Z"/>'),
   file: glyphBody(GLYPHS.file),
   search: glyphBody(GLYPHS.search),
   close: glyphBody(GLYPHS.close),
@@ -3993,6 +3994,16 @@ async function newTaskIn(project) {
   newChat();
 }
 
+async function openHome() {
+  if (tabChangeBlocked()) return;
+  closeCustomize();
+  closeOverlays();
+  closeActivity();
+  if (!state.prefs.sidebar_visible) await savePrefs({ sidebar_visible: true });
+  if (state.project) await selectProject({ path: null, name: "" });
+  paintNavigation();
+}
+
 /// The sidebar's head: a thread in the project this window is in, and, when
 /// nothing is open yet, the picker that asks which folder to run in. A project is
 /// not chosen for the reader on the way in, so it is not chosen here either —
@@ -7705,12 +7716,10 @@ function toggleRailPanel(control) {
     el(control).focus();
     return;
   }
-  closeSettings();
-  closeCustomize();
   open();
-  // A missing project opens the project picker instead of the worktree list.
   if (panel.hidden) return;
   panel.classList.add("rail-panel");
+  placeSidebarCard(panel, el(control));
   syncRailPanels();
   if (!panel.contains(document.activeElement)) {
     panel.querySelector("input, button, [tabindex='0']")?.focus();
@@ -9226,6 +9235,7 @@ function closeCustomize() {
 }
 
 async function openCustomize(view = "plugins") {
+  closeProjectDirectory();
   closeSettings();
   closeOverlays();
   customizeView = view;
@@ -10885,9 +10895,9 @@ function paintNavigation() {
   const projects = !el("projects-page").hidden;
   const settings = !el("settings-modal").hidden;
   const customizing = !el("customize-page").hidden;
-  const page = settings || customizing ? "settings" : projects ? "rail-projects"
+  const page = customizing ? "rail-plugins" : settings ? "settings" : projects ? "rail-projects"
     : view.project && (view.session || visibleThread().busy) ? null : "rail-home";
-  for (const id of ["rail-home", "rail-projects", "settings"]) {
+  for (const id of ["rail-home", "rail-projects", "rail-plugins", "settings"]) {
     if (id === page) el(id).setAttribute("aria-current", "page");
     else el(id).removeAttribute("aria-current");
   }
@@ -11318,6 +11328,8 @@ function commandMatches() {
 }
 
 function openCommandMenu() {
+  el("command-menu").style.removeProperty("left");
+  el("command-menu").style.removeProperty("top");
   closeOverlays("command-menu");
   el("command-menu").hidden = false;
   el("command-input").value = "";
@@ -13963,6 +13975,7 @@ async function initEvents() {
       setStatus(`Waiting for an execution slot · ${payload.waiting || 1} queued · limit ${payload.limit || "?"}`);
     }
     renderActivity();
+    void renderProjectsTree();
   });
   await listen("run-admitted", (event) => {
     const payload = event.payload || {};
@@ -13971,6 +13984,7 @@ async function initEvents() {
     record.waitingForSlot = false;
     if (record === visibleThread() && record.busy) setStatus(idleStatus());
     renderActivity();
+    void renderProjectsTree();
   });
   await listen("agent-event", (event) => {
     const payload = event.payload || {};
@@ -14280,8 +14294,7 @@ function initSidebarResize() {
   const MIN = 160;
   const STEP = 16;
   const STORAGE_KEY = "oxide.sidebarWidth";
-  const activeSidebar = () =>
-    document.body.classList.contains("customizing") ? customizeSidebar : chatSidebar;
+  const activeSidebar = () => chatSidebar;
   // Keep a comfortable reading column for the transcript.
   const maxWidth = () => Math.max(MIN, window.innerWidth - 475);
   const clamp = (width) => Math.max(MIN, Math.min(maxWidth(), Math.round(width)));
@@ -14289,7 +14302,6 @@ function initSidebarResize() {
   const apply = (width, persist) => {
     const next = clamp(width);
     chatSidebar.style.width = `${next}px`;
-    customizeSidebar.style.width = `${next}px`;
     document.body.style.setProperty("--sidebar-width", `${next}px`);
     // The separator advertises a resize affordance, so keep its value in sync
     // for screen readers.
@@ -14709,7 +14721,7 @@ function init() {
   el("nav-forward").onclick = navForward;
   el("sidebar-toggle").onclick = toggleSidebar;
   el("window-commands").onclick = openCommandMenu;
-  el("rail-home").onclick = () => { closeCustomize(); void newChatFromSidebar(); };
+  el("rail-home").onclick = openHome;
   for (const [control, [id]] of Object.entries(RAIL_PANELS)) {
     el(control).setAttribute("aria-controls", id);
     el(control).setAttribute("aria-expanded", "false");
@@ -14735,6 +14747,8 @@ function init() {
     control.innerHTML = ICONS[icon];
     if (id !== "plugins-refresh") control.appendChild(label);
   }
+  el("rail-review").onclick = () => { closeCustomize(); return openRepositoryChanges(); };
+  el("rail-plugins").onclick = () => openCustomize("plugins");
   el("rail-projects").onclick = () => {
     if (el("projects-page").hidden) openProjectDirectory();
     else { closeProjectDirectory(); el("rail-projects").focus(); }
@@ -15487,6 +15501,12 @@ function init() {
         return;
       }
       const railControl = Object.entries(RAIL_PANELS).find(([, [id]]) => !el(id).hidden && el(id).classList.contains("rail-panel"))?.[0];
+      if (railControl) {
+        event.preventDefault();
+        closeOverlays();
+        el(railControl).focus();
+        return;
+      }
       el("message-preview").hidden = true;
       const modalOpen = OVERLAYS.some((id) => !el(id).hidden);
       closeSidebarCards();
@@ -15511,7 +15531,6 @@ function init() {
         control?.focus();
         return;
       }
-      if (railControl) el(railControl).focus();
       if (!modalOpen) {
         if (!el("projects-page").hidden) { closeProjectDirectory(); el("rail-projects").focus(); }
         closeReview();
@@ -16457,16 +16476,31 @@ function appendSidebarPin(row, session) {
   row.appendChild(pin);
 }
 
+function sidebarRunMark(status) {
+  const mark = document.createElement("span");
+  mark.className = status === "queued" ? "session-queued" : "spinner";
+  mark.setAttribute("role", "img");
+  const label = status === "queued"
+    ? t("sidebar.queued", "Waiting for an execution slot")
+    : t("ui.aTurnIsRunningInThisThread", "A turn is running in this thread");
+  mark.setAttribute("aria-label", label);
+  mark.title = label;
+  return mark;
+}
+
 let sidebarTreePaintKey = "";
 async function renderProjectsTree() {
   if (!el("projects-page").hidden) renderProjectDirectory();
   const container = el("projects-tree");
   if (!container) return;
   const sessions = listedSessions();
+  const runStates = new Map([...threads.values()]
+    .filter((record) => record.session && record.busy)
+    .map((record) => [record.session, record.waitingForSlot ? "queued" : "running"]));
   const key = JSON.stringify([state.language, state.projects, state.project, state.session,
     sessions.map((session) => session.unstored
       ? { ...session, created_at: 0, modified_at: 0 } : session),
-    sessions.map((session) => Boolean(turnInThread(session.id))),
+    sessions.map((session) => runStates.get(session.id) || ""),
     state.chatSort, state.chatFilter, state.manualChatOrder, state.sidebarView,
     [...state.collapsedSidebarProjects], [...state.expandedSidebarProjects]]);
   if (key === sidebarTreePaintKey && container.children.length) return;
@@ -16499,7 +16533,7 @@ async function renderProjectsTree() {
     sessionsByProject[project.path] = [];
   }
   
-  for (const session of listedSessions()) {
+  for (const session of sessions) {
     // A thread in a worktree is the project's own thread: the host names the
     // project it was made from, so it is listed under that project rather than
     // under a row of its own per checkout.
@@ -16530,7 +16564,13 @@ async function renderProjectsTree() {
     const disclosure = document.createElement("button");
     disclosure.type = "button";
     disclosure.className = "icon project-collapse";
-    disclosure.innerHTML = ICONS.caret;
+    for (const [className, icon] of [["project-folder", ICONS.projectFolder], ["project-caret", ICONS.caret]]) {
+      const glyph = document.createElement("span");
+      glyph.className = className;
+      glyph.setAttribute("aria-hidden", "true");
+      glyph.innerHTML = icon;
+      disclosure.appendChild(glyph);
+    }
     disclosure.title = t("ui.toggleProjectChats", "Expand or collapse chats in {value0}", { value0: project.name });
     disclosure.setAttribute("aria-label", disclosure.title);
     disclosure.setAttribute("aria-expanded", String(!collapsed));
@@ -16673,6 +16713,7 @@ async function renderProjectsTree() {
     };
     disclosure.onclick = (event) => {
       event.stopPropagation();
+      closeSidebarCards();
       toggleProject();
     };
     projectItem.onclick = () => {
@@ -16710,7 +16751,8 @@ async function renderProjectsTree() {
       // The thread a turn is running in says so on its own row, wherever the
       // reader is: the transcript they are looking at may be another thread's,
       // so this is what tells them which conversation is still working.
-      const running = turnInThread(session.id);
+      const runStatus = runStates.get(session.id);
+      const running = Boolean(runStatus);
       const sessionItem = document.createElement("div");
       sessionItem.className =
         "session-item" +
@@ -16776,7 +16818,7 @@ async function renderProjectsTree() {
       sessionItem.setAttribute("aria-label", label);
       sessionItem.setAttribute("aria-description", `${
         session.worktree ? `${label} — worktree ${session.worktree}` : label
-      }${running ? " — a turn is running" : ""}`);
+      }${runStatus ? ` — ${runStatus === "queued" ? t("sidebar.queued", "Waiting for an execution slot") : t("ui.aTurnIsRunningInThisThread", "A turn is running in this thread")}` : ""}`);
       sessionItem.appendChild(sessionName);
 
       // Inline actions overlay the title's tail without changing its width.
@@ -16788,11 +16830,7 @@ async function renderProjectsTree() {
       if (running) {
         const mark = document.createElement("span");
         mark.className = "session-run";
-        mark.title = t("ui.aTurnIsRunningInThisThread", "A turn is running in this thread");
-        mark.setAttribute("aria-hidden", "true");
-        const spinner = document.createElement("span");
-        spinner.className = "spinner";
-        mark.appendChild(spinner);
+        mark.appendChild(sidebarRunMark(runStatus));
         actions.appendChild(mark);
         actions.classList.add("has-run");
       }
@@ -16882,8 +16920,8 @@ async function renderProjectsTree() {
   recentSection.appendChild(recentTitle);
 
   const recentSessions = state.sidebarView === "list"
-    ? arrangedSessions(listedSessions())
-    : arrangedSessions(listedSessions())
+    ? arrangedSessions(sessions)
+    : arrangedSessions(sessions)
       .sort((a, b) => (b.modified_at || b.created_at || 0) - (a.modified_at || a.created_at || 0))
       .slice(0, SIDEBAR_RECENT_LIMIT);
   for (const session of recentSessions) {
@@ -16895,7 +16933,7 @@ async function renderProjectsTree() {
     row.className =
       "recent-session-item" +
       (session.id === state.session ? " active" : "") +
-      (turnInThread(session.id) ? " running" : "");
+      (runStates.has(session.id) ? " running" : "");
     row.dataset.session = session.id;
     row.dataset.project = sessionProject(session);
     row.draggable = state.chatSort === "manual";
@@ -16946,12 +16984,7 @@ async function renderProjectsTree() {
       mark.innerHTML = ICONS.pull;
       row.appendChild(mark);
     }
-    if (turnInThread(session.id)) {
-      const spinner = document.createElement("span");
-      spinner.className = "spinner";
-      spinner.setAttribute("aria-hidden", "true");
-      row.appendChild(spinner);
-    }
+    if (runStates.has(session.id)) row.appendChild(sidebarRunMark(runStates.get(session.id)));
     const actions = document.createElement("span");
     actions.className = "recent-session-actions";
     appendThreadControls(actions, session, row);

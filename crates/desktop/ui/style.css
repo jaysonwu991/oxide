@@ -30,7 +30,7 @@
   --composer-ring-size: 26px;
   --composer-ring-stroke: 1.5px;
   --control-icon-size: 18px;
-  --sidebar-title-indent: 28px;
+  --sidebar-title-indent: 32px;
   --ui-line-height: 1.4;
   --terminal-font: "Oxide Terminal", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --terminal-font-size: 12.5px;
@@ -2084,7 +2084,14 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
   cursor: pointer;
 }
 .project-item .project-collapse svg { flex: none; width: 14px; height: 14px; }
-.project-collapse[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.project-collapse { position: relative; }
+.project-collapse > span { display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.project-collapse .project-caret { position: absolute; opacity: 0; }
+.project-collapse[aria-expanded="false"] .project-caret svg { transform: rotate(-90deg); }
+.project-item:hover .project-folder,
+.project-item:focus-within .project-folder { opacity: 0; }
+.project-item:hover .project-caret,
+.project-item:focus-within .project-caret { opacity: 1; }
 .project-collapse:hover { background: var(--panel-3); color: var(--text); }
 .project-collapse:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
@@ -4032,7 +4039,7 @@ select:focus-visible {
   border-bottom-color: var(--border);
   padding-right: 10px;
 }
-.topbar-leading { flex-basis: calc(var(--sidebar-width, 300px) + var(--rail-width) + 6px); padding-left: 10px; }
+.topbar-leading { flex-basis: calc(var(--sidebar-width, 360px) + var(--rail-width) + 6px); padding-left: 10px; }
 .platform-mac .topbar-leading { padding-left: 86px; }
 .topbar-content { gap: 9px; padding-left: 12px; }
 .thread-title { font-size: 14px; font-weight: 500; }
@@ -4063,7 +4070,7 @@ select:focus-visible {
 .rail-utilities { gap: 5px; padding-top: 8px; }
 
 .sidebar {
-  width: 300px;
+  width: 360px;
   background: var(--sidebar);
 }
 .sidebar-top {
@@ -4413,21 +4420,40 @@ body.projects-open { grid-template-columns: var(--rail-width) minmax(0, 1fr); }
 body.projects-open :is(.topbar-home, .topbar-project) { display: none; }
 body:not(.chat-open) .topbar-content { padding-left: 18px; }
 
-.sidebar-top { padding: 12px 12px 8px; }
+.sidebar-top { padding: 8px 12px; border-bottom: 0; }
 .new-chat {
-  margin-top: 6px;
-  padding: 9px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  margin-top: 2px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
 }
 .new-chat:hover { background: var(--panel-3); }
 .new-chat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.projects-header { padding: 2px 12px 8px; color: var(--faint); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; }
+.projects-header { padding: 2px 12px 8px; color: var(--dim); font-size: 12px; letter-spacing: normal; text-transform: none; }
 .projects-header span { letter-spacing: inherit; }
 .project-item, .session-item, .recent-session-item { border-radius: 8px; }
 .project-item:hover, .session-item:hover, .recent-session-item:hover { background: color-mix(in srgb, var(--panel-3) 72%, transparent); }
-.session-item.active, .recent-session-item.active { box-shadow: inset 2px 0 0 var(--accent); }
+.session-item.active, .recent-session-item.active { background: var(--panel-3); box-shadow: none; }
+.session-queued {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--dim);
+  border-radius: 50%;
+  position: relative;
+}
+.session-queued::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  width: 3px;
+  height: 4px;
+  border-left: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+}
 
 /* Home is a launch surface: a short editorial header and two useful panels,
    rather than a narrow stack floating in the middle of an empty transcript. */
@@ -4876,4 +4902,64 @@ body.pointer-input :focus-visible { outline: none; box-shadow: none; }
 }
 #review-deliver {
   margin-left: auto;
+}
+
+/* The primary destinations and project tree share one sidebar. */
+:root { --rail-width: 0px; }
+.navigation-rail {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 0;
+  margin: 8px 12px 18px;
+  padding: 0;
+  border-right: 0;
+  overflow: visible;
+}
+.navigation-rail .rail-button,
+.navigation-rail .new-chat {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 6px 4px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+}
+.navigation-rail svg { width: 16px; height: 16px; flex: none; color: var(--dim); }
+.sidebar-top { padding: 8px 12px 4px; }
+.sidebar-brand { gap: 8px; padding: 2px 4px; border: 0; background: none; font-size: 20px; font-weight: 600; }
+.sidebar-brand-mark { display: none; }
+.brand-caret { color: var(--dim); font-size: 14px; font-weight: 400; }
+.projects-section { padding-top: 0; }
+.projects-header { padding: 0 16px 12px; font-size: 13px; }
+.projects-tree { padding: 0 12px 12px 8px; }
+.project-group { margin-bottom: 8px; }
+.project-item .project-collapse svg { width: 16px; height: 16px; }
+.project-item .name { font-size: 14px; font-weight: 400; }
+.rail-utilities { flex: none; align-items: stretch; padding: 8px 12px; }
+.rail-utilities .rail-button { width: 32px; height: 32px; padding: 7px; }
+body.settings-open,
+body.projects-open { grid-template-columns: var(--rail-width) auto 7px minmax(0, 1fr); }
+body.settings-open > .sidebar:not(.customize-sidebar),
+body.projects-open > .sidebar { display: flex; }
+body.settings-open > .sidebar-resizer,
+body.projects-open > .sidebar-resizer { display: block; }
+.settings-destination,
+.projects-destination { grid-column: 4; }
+
+body.customizing > .sidebar:not(.customize-sidebar) { display: flex; }
+.customize-page { display: flex; align-items: stretch; gap: 28px; padding: 28px; }
+.customize-page .customize-sidebar { width: 180px; min-width: 140px; flex: none; padding: 0; background: transparent; }
+.customize-page .customize-content { flex: 1; min-width: 0; margin: 0; }
+@media (max-width: 1100px) {
+  .customize-page { flex-direction: column; }
+  .customize-page .customize-sidebar { width: auto; }
+  .customize-sidebar nav { flex-direction: row; flex-wrap: wrap; }
 }
