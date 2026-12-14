@@ -103,14 +103,27 @@ action and the sidebar scroll position. Temporarily narrowing the window clamps
 the sidebar without losing its preferred width. The project disclosure button
 resets generic icon padding so its SVG retains its full width.
 
-Rail selection follows the visible page. Reading a chat does not select the
-New Chat action, and closing Settings or Projects clears that page's selection.
-Back also returns from Projects when no chat history exists. New Chat has a
-neutral resting appearance. Pointer activation suppresses focus outlines left
+The navigation and project tree share one sidebar. New Chat, Space (the local
+project directory), Code Review, Plugins and More have labeled icon rows. The
+Oxide heading returns Home to the project-independent welcome, preserving the
+conversation and composer draft being left. Settings and update access sit at
+the foot. Settings, Space and Plugins retain the shared navigation; plugin
+categories and installed entries sit inside the Plugins page.
+
+Navigation selection follows the visible page. Reading a chat does not select
+New Chat; closing a destination clears its selection. Back returns from Space
+when no chat history exists. Pointer activation suppresses focus outlines left
 by scripted focus returns; keyboard input restores the normal focus indicators.
 
 Streaming events do not rebuild unchanged chat tabs or scroll their strip.
 Actual title/status changes retain the focused control and horizontal position.
+The sidebar uses sentence-case section labels, a borderless New Chat action,
+and neutral filled selection. Project folders reveal their disclosure arrow on
+hover or keyboard focus inside the same button, keeping the hit target stable.
+Scheduled threads show a static waiting clock in both project groups and Recents;
+admission replaces it with the running spinner. Sidebar refreshes index live run
+states once and reuse the same session listing for both views.
+
 Unchanged sidebar refreshes retain their nodes and open menus. Overlapping
 session listings accept only the latest response, preventing an older result
 from rolling the sidebar back.

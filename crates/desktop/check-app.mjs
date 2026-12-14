@@ -1508,8 +1508,11 @@ restoredProject.onkeydown({
 check("expanded the same project again",
   disclosurePrevented && !elementFor("projects-tree").children[0].children[1].hidden && restoredProject.getAttribute("aria-expanded") === "true");
 check(
-  "drew project disclosure with the app's own glyph",
-  String(firstProjectRow.querySelector(".icon").innerHTML) === app.ICONS.caret,
+  "drew the folder and disclosure inside the same stable control",
+  firstProjectRow.querySelector(".project-folder")?.innerHTML === app.ICONS.projectFolder &&
+    firstProjectRow.querySelector(".project-caret")?.innerHTML === app.ICONS.caret &&
+    firstProjectRow.querySelector(".project-folder")?.getAttribute("aria-hidden") === "true" &&
+    firstProjectRow.querySelector(".project-caret")?.getAttribute("aria-hidden") === "true",
   firstProjectRow.outline(),
 );
 // Both of the row's Codex-style controls are drawings too: project options and
@@ -1743,6 +1746,23 @@ folderRun.pendingSends = [{
   showBubble: true,
 }];
 app.setBusy();
+folderRun.waitingForSlot = true;
+await app.renderProjectsTree();
+const queuedRows = () => [...elementFor("projects-tree").querySelectorAll(".session-item"),
+  ...elementFor("projects-tree").querySelectorAll(".recent-session-item")]
+  .filter((row) => row.dataset.session === folderRun.session);
+check("marked a scheduled thread as waiting in both sidebar views",
+  queuedRows().length === 2 && queuedRows().every((row) =>
+    row.querySelector(".session-queued")?.getAttribute("aria-label") === "Waiting for an execution slot" &&
+    !row.querySelector(".spinner")));
+const waitingRow = queuedRows()[0];
+await app.renderProjectsTree();
+check("retained queued sidebar nodes on unchanged refresh", queuedRows()[0] === waitingRow);
+folderRun.waitingForSlot = false;
+await app.renderProjectsTree();
+check("replaced the queue mark when the scheduler admitted a thread",
+  queuedRows().length === 2 && queuedRows().every((row) =>
+    row.querySelector(".spinner") && !row.querySelector(".session-queued")));
 calls.length = 0;
 el("project").onclick();
 elementFor("project-list").children[0].onclick();
@@ -2617,7 +2637,7 @@ check(
   `${buttonFor("review-refresh")} / ${buttonFor("review-close")}`,
 );
 
-const railUtilities = shell.slice(shellAt('class="rail-utilities"'), shellAt("</nav>"));
+const railUtilities = shell.slice(shellAt('class="rail-utilities"'), shellAt('id="sidebar-resizer"'));
 const composerLeft = shell.slice(shellAt('class="composer-left"'), shellAt('class="composer-right"'));
 const idsIn = (markup) => (markup.match(/id="[a-z-]+"/g) || []).join(" ");
 check(
@@ -2632,8 +2652,8 @@ check(
 );
 const railNavigation = shell.slice(shellAt('class="navigation-rail"'), shellAt('class="rail-utilities"'));
 check(
-  "kept the rail to Codex's primary destinations",
-  ["rail-home", "rail-projects", "rail-more"].every((id, index, ids) =>
+  "placed Codex's labeled destinations in one sidebar",
+  ["new-chat", "rail-projects", "rail-review", "rail-plugins", "rail-more"].every((id, index, ids) =>
     index === 0 ||
     railNavigation.indexOf(`id="${ids[index - 1]}"`) < railNavigation.indexOf(`id="${id}"`),
   ) &&
@@ -2648,15 +2668,15 @@ check(
 check(
   "pinned Settings to the rail footer without duplicate chat exits",
   /\.rail-utilities \{[^}]*margin-top: auto;/.test(sheet) &&
-    /\.navigation-rail \{[^}]*padding: 12px 8px 0;/.test(sheet) &&
+    shellAt('<aside class="sidebar">') < shellAt('class="navigation-rail"') &&
     !shell.includes('id="customize-chat"') &&
     !shell.includes('id="settings-close"') &&
     !shell.includes("Back to chat"),
 );
 check(
-  "separated the rail from the sidebar without splitting the workspace",
+  "removed the separate icon rail and its divider",
   /\.sidebar-resizer \{[^}]*border: 0;/.test(sheet) &&
-    /\.navigation-rail \{[^}]*border-right: 1px solid var\(--border\);/.test(
+    /\.navigation-rail \{[^}]*border-right: 0;/.test(
       sheet.slice(sheet.lastIndexOf(".navigation-rail {")),
     ) &&
     /\.topbar-content \{[^}]*border-left: 0;/.test(sheet),
@@ -2767,8 +2787,6 @@ const shellGlyphs = {
   "nav-back": "back",
   "nav-forward": "forward",
   "sidebar-toggle": "sidebar",
-  "rail-home": "pencil",
-  "rail-projects": "folder",
   "rail-update": "update",
   settings: "settings",
   "window-commands": "more",
@@ -3057,16 +3075,20 @@ check(
 // is how a press is let through what is drawn; and the `[hidden]` an overlay
 // carries is only what hides it while no later rule can outrank it, since a
 // dialog the app has put away must not be painted over the window again.
+const decorativeProjectGlyph = (selectors) =>
+  selectors.split(",").every((selector) =>
+    /^\.project-collapse > span$|^\.project-collapse \.project-caret$|^\.project-item:(?:hover|focus-within) \.project-folder$/.test(selector.trim()));
 const invisibleRules = [
   ...sheetRules
     .filter(([, body]) => /(^|[;\s])opacity:\s*0(?:[;\s]|$)/.test(body))
     .filter(([selectors, body]) => !inertSidebarActionSurface(selectors, body))
-    .filter(([selectors]) => !sidebarActionRule(selectors))
+    .filter(([selectors]) => !sidebarActionRule(selectors) && !decorativeProjectGlyph(selectors))
     .map(([selectors]) => `${selectors} { opacity: 0 }`),
   ...sheetRules
     .filter(([, body]) => /pointer-events/.test(body))
     .filter(([selectors, body]) => !inertSidebarActionSurface(selectors, body))
     .filter(([selectors, body]) => !hidesPullStatusForRowActions(selectors, body))
+    .filter(([selectors]) => !decorativeProjectGlyph(selectors))
     .map(([selectors]) => `${selectors} { pointer-events }`),
 ];
 check(
@@ -3196,7 +3218,7 @@ check(
 );
 check(
   "aligned project names with the session titles beneath them",
-  /--sidebar-title-indent:\s*28px;/.test(sheet) &&
+  /--sidebar-title-indent:\s*32px;/.test(sheet) &&
     /\.project-item \{\s*padding:\s*5px 8px 5px calc\(var\(--sidebar-title-indent\) - 22px\);/.test(
       sheet,
     ) &&
@@ -3283,7 +3305,7 @@ check(
     shellAt('class="sidebar-brand"') < shellAt('id="filter-chats"') &&
     shellAt('id="filter-chats"') < shellAt('id="search-chats"') &&
     shellAt('id="search-chats"') < shellAt('id="new-chat"') &&
-    shell.includes('<span class="sidebar-brand"><span id="sidebar-brand-mark" class="sidebar-brand-mark" aria-hidden="true"></span><span>Oxide</span></span>') &&
+    shell.includes('id="rail-home" class="sidebar-brand"') &&
     !shell.includes('id="activity"') &&
     /id="filter-chats"[\s\S]*?id="activity-dot"/.test(shell) &&
     !shell.includes('id="rail-activity"') && !source.includes('"rail-activity"') &&
@@ -3363,7 +3385,7 @@ for (const selector of scrolledRows) {
   check(
     `kept ${selector}'s rows clear of the scrollbar's lane`,
     Number.isFinite(padding) && Number.isFinite(laneWidth) &&
-      (selector === ".projects-tree" ? padding === 4 : padding >= laneWidth + 2),
+      padding >= laneWidth + 2,
     `lane ${laneWidth} · padding-right ${padding}`,
   );
 }
@@ -4037,11 +4059,13 @@ app.state.runId = null;
 console.log("customization pages");
 app.state.project = null;
 calls.length = 0;
-await app.openCustomize();
+app.openProjectDirectory();
+await elementFor("rail-plugins").onclick();
+check("Plugins replaced Space without leaving a second destination open", elementFor("projects-page").hidden);
 check("opened Customize without a project", !elementFor("customize-page").hidden && !elementFor("customize-sidebar").hidden);
 check(
-  "marked Settings active on the Customize page",
-  elementFor("settings").getAttribute("aria-current") === "page",
+  "marked Plugins active on the Customize page",
+  elementFor("rail-plugins").getAttribute("aria-current") === "page",
 );
 check("focused the Plugins title for the new page", document.activeElement === elementFor("plugins-title"));
 check(
@@ -6076,8 +6100,8 @@ check(
   elementFor("review-files").children.filter((row) => row.className === "change-actions").length === 1,
   elementFor("review-files").children.map((row) => row.className).join(" / "),
 );
-await app.openRepositoryChanges();
-check("kept Code Review reachable through Changes",
+await elementFor("rail-review").onclick();
+check("opened Code Review from the sidebar",
   !elementFor("review-modal").hidden && elementFor("review-scope").value === "repository" &&
   elementFor("worktrees-modal").hidden);
 repositoryChanges = { files: [file("src/agent.rs", "modified", 11, 5)], added: 11, removed: 5 };
@@ -12773,7 +12797,7 @@ elementFor("sidebar-resizer").fire("pointerdown", {
 });
 elementFor("sidebar-resizer").fire("pointermove", { clientX: 64 });
 check(
-  "resized the visible Customize sidebar rather than the hidden chat sidebar",
+  "resized the shared navigation sidebar on the Plugins page",
   elementFor("sidebar-resizer").getAttribute("aria-valuenow") === "324",
   String(elementFor("sidebar-resizer").getAttribute("aria-valuenow")),
 );
@@ -12817,8 +12841,23 @@ check("selected Settings without leaving Projects selected",
   elementFor("rail-projects").getAttribute("aria-current") === null);
 app.closeSettings();
 check("returned to the chat without a stale rail highlight",
-  ["rail-home", "rail-projects", "settings"].every((id) =>
+  ["rail-home", "rail-projects", "rail-plugins", "settings"].every((id) =>
     elementFor(id).getAttribute("aria-current") === null));
+app.state.sessions = [];
+threads = [];
+elementFor("prompt").value = "Keep my unfinished draft";
+const homeLeavingThread = app.visibleThread();
+await elementFor("rail-home").onclick();
+check("Home returned to the project list without starting a chat or losing its thread",
+  app.state.project === null && app.state.session === null &&
+    homeLeavingThread.session === "interaction-chat" &&
+    homeLeavingThread.project === "/tmp/sidebar-0" &&
+    elementFor("projects-modal").hidden &&
+    elementFor("rail-home").getAttribute("aria-current") === "page");
+await app.selectProject({ path: "/tmp/sidebar-0", name: "stable" });
+await app.openSession({ id: "interaction-chat", cwd: "/tmp/sidebar-0" });
+check("restored the conversation draft after returning from Home",
+  elementFor("prompt").value === "Keep my unfinished draft");
 app.state.session = null;
 app.paintNavigation();
 check("selected Home only on the welcome view",
