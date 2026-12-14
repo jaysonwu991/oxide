@@ -4086,9 +4086,9 @@ check(
 );
 check("focused the Plugins title for the new page", document.activeElement === elementFor("plugins-title"));
 check(
-  "gave Customize the same page frame as Settings",
-  /\.customize-page\s*\{\s*padding:\s*62px clamp\(38px, 6vw, 110px\) 80px;\s*\}/.test(sheet) &&
-    /\.customize-content\s*\{\s*max-width:\s*820px;\s*\}/.test(sheet),
+  "used the full content width for Plugins, Skills and MCP servers",
+  /\.customize-content\s*\{\s*width:\s*100%;\s*min-width:\s*0;\s*\}/.test(sheet) &&
+    !/\.customize-content\s*\{[^}]*max-width:/.test(sheet),
 );
 check(
   "drew skills as separate rows rather than one unbroken panel",
