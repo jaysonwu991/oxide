@@ -911,7 +911,12 @@ async fn run_loop(
     // cannot turn that fallback into an unbounded request loop.
     let mut title_attempted = false;
     let read_reuse = Arc::new(Mutex::new(crate::efficiency::ReadReuse::default()));
-    seed_read_reuse(&config, &cwd, &messages, &read_reuse).await;
+    if config.token_efficiency.reuse_reads && tool_enabled(&config, "read") {
+        read_reuse
+            .lock()
+            .expect("read reuse poisoned")
+            .seed(&cwd, &messages);
+    }
     let mut failure_loop = FailureLoop::default();
     // A title-only response is not a valid conversation message. Hold its
     // usage until a real assistant response arrives, then persist both API
@@ -1009,11 +1014,6 @@ async fn run_loop(
         if reclaimed > 0 {
             context_tokens = context_tokens.saturating_sub(reclaimed as u64);
         }
-        read_reuse
-            .lock()
-            .expect("read reuse poisoned")
-            .retain_context(&messages);
-
         // Pi-style auto-compaction: once the outgoing context approaches the
         // model window, replace older turns with a summary and keep the recent
         // tokens verbatim. The record is stored on the session branch.
@@ -1147,7 +1147,6 @@ async fn run_loop(
             .lock()
             .expect("read reuse poisoned")
             .retain_context(&messages);
-        let mut request = Vec::with_capacity(messages.len() + 3);
         let mut system = config.compose_system_prompt();
         system.push_str(&workspace_context);
         if verification.replies_requested {
@@ -1190,8 +1189,11 @@ async fn run_loop(
             system.push_str("\n\n");
             system.push_str(&notes);
         }
-        request.push(Message::system(system));
-        request.extend(messages.iter().cloned());
+        // Reuse the history buffer so large tool outputs and attachments
+        // aren't cloned on every model step.
+        let mut request = messages;
+        request.insert(0, Message::system(system));
+        let history_end = request.len();
         if std::mem::take(&mut mid_run_input_reminder) {
             request.push(Message::system(CUMULATIVE_INPUT_REMINDER));
         }
@@ -1277,6 +1279,10 @@ async fn run_loop(
                 .cancel
                 .until(client.stream_chat(&request, &tool_specs, &mut hooks))
                 .await;
+            // Restore before any cancellation, retry or error path records history.
+            request.truncate(history_end);
+            request.remove(0);
+            messages = request;
             let Some(response) = response else {
                 if let Some((held, usage)) = held_summary.take() {
                     record_usage(&runtime.session, depth, &held, usage);
@@ -2115,40 +2121,6 @@ fn budget_checkpoint(
     messages.push(message);
 }
 
-/// Points this run's read memory at the `read` results the conversation still
-/// holds, so a follow-up turn that reads the same unchanged file answers with
-/// the pointer instead of the file's content again. Each candidate is
-/// re-rendered from disk and kept only when it matches the recorded text, so
-/// this never offers a stale result; the work is local file I/O, bounded to
-/// the most recent reads.
-async fn seed_read_reuse(
-    config: &Config,
-    cwd: &Path,
-    messages: &[Message],
-    reuse: &Arc<Mutex<crate::efficiency::ReadReuse>>,
-) {
-    if !config.token_efficiency.reuse_reads || !tool_enabled(config, "read") {
-        return;
-    }
-    let reads = crate::efficiency::recorded_reads(messages, 64);
-    if reads.is_empty() {
-        return;
-    }
-    let cwd = cwd.to_path_buf();
-    let reuse = Arc::clone(reuse);
-    let _ = tokio::task::spawn_blocking(move || {
-        let render = |arguments: &str| {
-            let args: Value = serde_json::from_str(arguments).ok()?;
-            tools::read_text(&cwd, &args)
-        };
-        reuse
-            .lock()
-            .expect("read reuse poisoned")
-            .seed(&cwd, &reads, render);
-    })
-    .await;
-}
-
 /// A shell grep that is exactly a bounded search becomes the search tool before
 /// permissions, events or execution see it. The model still receives its result
 /// under the same call id, while every front-end paints `Search` rather than a
@@ -2189,9 +2161,16 @@ async fn dispatch_reusing_read(
     // file still holds exactly what the earlier read returned. Dropping every
     // entry after each `edit`, `write` or `bash` call instead sent the same
     // unchanged file back in full whenever a run interleaved reads with work.
+    if name != "read" || !config.token_efficiency.reuse_reads || !tool_enabled(config, name) {
+        return dispatch(config, cwd, runtime, events, call, depth, progress).await;
+    }
     let args: Value = serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
-    let cacheable =
-        name == "read" && tool_enabled(config, name) && config.token_efficiency.reuse_reads;
+    let fresh = args.get("fresh").and_then(Value::as_bool) == Some(true);
+    let pointer = |previous: &str| {
+        tools::ToolOutput::text(format!(
+            "Same read output; reuse read result `{previous}`. Use fresh:true to repeat."
+        ))
+    };
     let capture = || {
         let cwd = cwd.to_path_buf();
         let arguments = call.function.arguments.clone();
@@ -2199,12 +2178,8 @@ async fn dispatch_reusing_read(
             crate::efficiency::ReadVersion::capture(&cwd, &arguments)
         })
     };
-    let before = if cacheable {
-        capture().await.ok().flatten()
-    } else {
-        None
-    };
-    if args.get("fresh").and_then(Value::as_bool) != Some(true) {
+    let before = capture().await.ok().flatten();
+    if !fresh {
         if let Some(previous) = before.as_ref().and_then(|version| {
             reuse
                 .lock()
@@ -2212,19 +2187,30 @@ async fn dispatch_reusing_read(
                 .previous(version)
                 .map(str::to_string)
         }) {
-            return tools::ToolOutput::text(format!(
-                "Unchanged file and range; reuse read result `{previous}` already in context. Set fresh: true to retrieve the full content again."
-            ));
+            return pointer(&previous);
         }
     }
     let output = dispatch(config, cwd, runtime, events, call, depth, progress).await;
-    if !output.is_error && output.media.is_empty() {
+    if !output.is_error
+        && output.media.is_empty()
+        && output.text.len() > pointer(&call.id).text.len()
+    {
         if let Some(version) = before {
             if capture().await.ok().flatten().as_ref() == Some(&version) {
-                reuse
-                    .lock()
-                    .expect("read reuse poisoned")
-                    .remember(version, &call.id);
+                let mut cache = reuse.lock().expect("read reuse poisoned");
+                if !fresh {
+                    if let Some(id) =
+                        cache.historical_match(cwd, &call.function.arguments, &output.text)
+                    {
+                        let reference = pointer(id);
+                        if reference.text.len() < output.text.len() {
+                            let id = id.to_owned();
+                            cache.remember(version, &id);
+                            return reference;
+                        }
+                    }
+                }
+                cache.remember(version, &call.id);
             }
         }
     }
@@ -5526,13 +5512,29 @@ mod tests {
         let reused = read(call.clone()).await.text;
         assert!(reused.contains("reuse read result `first-read`"));
         assert!(reused.len() * 20 < first.len());
+        let history = vec![
+            Message::assistant("", vec![call.clone()]),
+            Message::tool("first-read", first.clone()),
+        ];
+        {
+            let mut cache = reuse.lock().unwrap();
+            *cache = Default::default();
+            cache.seed(&dir, &history);
+        }
+        call.id = "follow-up".into();
+        assert!(read(call.clone())
+            .await
+            .text
+            .contains("reuse read result `first-read`"));
         std::fs::write(dir.join("file.txt"), "modified").unwrap();
-        assert!(read(call.clone()).await.text.contains("modified"));
+        assert_eq!(read(call.clone()).await.text, "1|modified");
+        assert_eq!(read(call.clone()).await.text, "1|modified");
         call.function.arguments = r#"{"path":"file.txt","fresh":true}"#.into();
-        assert!(read(call.clone()).await.text.contains("modified"));
+        std::fs::write(dir.join("file.txt"), "original\n".repeat(2_000)).unwrap();
+        assert_eq!(read(call.clone()).await.text, first);
         reuse.lock().unwrap().retain_context(&[]);
         call.function.arguments = r#"{"path":"file.txt"}"#.into();
-        assert!(read(call).await.text.contains("modified"));
+        assert_eq!(read(call).await.text, first);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

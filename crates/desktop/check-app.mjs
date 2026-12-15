@@ -2741,13 +2741,11 @@ const footerSource = readFileSync(
   "utf8",
 );
 
-// Model and reasoning are one visible selector beside the single action icon,
-// "Model · Effort", the control the Tauri composer draws: the model by its
-// display name, and the effort half left off while the model offers only Auto.
 check(
-  "showed the current model and effort in one chip beside the action",
+  "showed the current model and effort in one capsule beside the action",
   buttonFor("model").includes('id="model-value"') &&
     buttonFor("model").includes('id="reasoning-value"') &&
+    !buttonFor("model").includes("selector-caret") && !shell.includes('id="effort"') &&
     !shell.includes('id="reasoning"') &&
     shellAt('id="model"') > shellAt('class="composer-right"') &&
     shellAt('id="model"') < shellAt('id="stop"') &&
@@ -2827,7 +2825,6 @@ const shellGlyphs = {
   agents: "chat",
   help: "keyboard",
   permissions: "lock",
-  model: "chevron-down",
   stop: "square",
   send: "arrow-up",
   "review-close": "close",
@@ -5300,20 +5297,35 @@ check(
   replayActivities.length === 2 &&
     replayActivities[0].querySelector(".tahead").hidden === false &&
     replayActivities[0].querySelector(".tabody").hidden === true &&
-    replayActivities[0].querySelector(".ta-label").textContent === "Read 2" &&
+    replayActivities[0].querySelector(".ta-label").textContent === "Inspecting files" &&
     replayActivities[0].querySelector(".tahead").getAttribute("aria-label").startsWith("2 tool calls") &&
     String(replayActivities[1].className).includes("single"),
   String(replayActivities.length),
 );
+const replayProgress = document.createElement("div");
+app.renderStoredTranscript(replayProgress, [
+  { role: "assistant", content: "Checking the implementation.", toolCalls: [{ id: "a", name: "grep", arguments: '{"pattern":"firstLine"}' }] },
+  { role: "tool", toolCallId: "a", content: "file" },
+  { role: "assistant", content: "Checking the fix.", toolCalls: [{ id: "b", name: "bash", arguments: '{"command":"~/.volta/bin/pnpm test 2>&1 | tail -30"}' }] },
+  { role: "tool", toolCallId: "b", content: "error: no match" },
+  { role: "assistant", content: "Final answer." },
+]);
+const steps = replayProgress.querySelectorAll(".tool-activity");
+check("kept each update next to its plain-language step and the answer separate",
+  replayProgress.children.length === 5 && replayProgress.children[1] === steps[0] && replayProgress.children[3] === steps[1] &&
+  steps[0].querySelector(".ta-label").textContent === "Searching the project" &&
+  steps[1].querySelector(".ta-label").textContent === "Running tests" &&
+  steps[1].querySelector(".ta-state").textContent === "1 failed" &&
+  steps[1].querySelector(".tabody").hidden && steps[1].querySelector(".tabody").outline().includes("no match") &&
+  replayProgress.children[4].classList.contains("final_answer"), replayProgress.outline());
+
 const unsafeCard = app.startTool("notes__screenshot", '{}');
 app.finishTool(unsafeCard, "image", { attachments: [{ dataUrl: "https://example.com/track.png" }] });
 check("refused remote tool images in previews", !unsafeCard.block.querySelector(".att-open"));
 
 // ---------- a run of tool calls ----------
 
-// Adjacent calls are one quiet activity row. The first call keeps the ordinary
-// card; a second folds the run behind a header, and text closes the run rather
-// than letting a later action absorb commentary that belongs between them.
+// Keep each progress update beside one expandable activity row.
 console.log("a run of tool calls");
 app.state.currentActivity = null;
 elementFor("transcript").replaceChildren();
@@ -5321,7 +5333,7 @@ const discovery = app.startTool("tool_search", '{"query":"docs"}');
 const remote = app.startTool("gateway__docs-v2_getContentFormatGuide", "{}");
 app.startTool("metrics__execute_nrql_query", "{}");
 check("summarized tool searches and MCP calls without wire identifiers",
-  discovery.activity.label.textContent === "Searched tools 1 · MCP calls 2" &&
+  discovery.activity.head.title.includes("Searched tools 1 · MCP calls 2") &&
     remote.block.querySelector(".tname").children[1].textContent === "Docs v2 get Content Format Guide" &&
     remote.block.querySelector(".tname").children[1].title === "gateway__docs-v2_getContentFormatGuide");
 app.state.currentActivity = null;
@@ -5340,15 +5352,13 @@ check(
   "showed only the activity row while its calls run",
   activity.head.hidden === false &&
     activity.body.hidden === true &&
-    activity.label.textContent === "Read 1 · Searched 1" &&
-    activity.label.hidden === false &&
-    activity.mark.hidden === false &&
-    activity.kinds.hidden === true &&
-    activity.status.innerHTML.includes("Running") &&
+    activity.label.textContent === "Searching the project" &&
+    activity.head.title.includes("Read 1 · Searched 1") &&
+    activity.head.getAttribute("aria-label").includes("Running") &&
     activity.head.getAttribute("aria-label").startsWith("2 tool calls") &&
     activity.head.getAttribute("role") === "button" &&
     activity.head.getAttribute("aria-expanded") === "false",
-  `${activity.label.textContent} / ${activity.kinds.textContent} / ${activity.status.textContent}`,
+  `${activity.label.textContent} / ${activity.status.textContent}`,
 );
 check(
   "kept a running call's output box hidden until it has output",
@@ -5367,7 +5377,7 @@ app.finishTool(activityFailure, "oldText matched twice", { isError: true });
 check(
   "counted a failed call in the activity row",
   activity.head.getAttribute("aria-label").startsWith("3 tool calls · 1 failed") &&
-    activity.status.innerHTML === "Failed" &&
+    activity.status.textContent === "1 failed" &&
     String(activity.block.className).includes("failed"),
   activity.head.getAttribute("aria-label"),
 );
@@ -5377,7 +5387,8 @@ check(
   "kept failed edits visible after an unrelated successful read",
   activity.head.getAttribute("aria-label").startsWith("4 tool calls · 1 failed") &&
     String(activity.block.className).includes("failed") &&
-    activity.label.textContent === "Read 2 · Searched 1 · Edited 1",
+    activity.label.textContent === "Reading two.rs" && activity.status.textContent === "1 failed" &&
+    activity.head.title.includes("Read 2 · Searched 1 · Edited 1"),
   `${activity.head.getAttribute("aria-label")} / ${activity.block.className}`,
 );
 activity.head.onclick();
@@ -5401,10 +5412,12 @@ check(
   "started a new activity after progress commentary",
   app.state.currentActivity !== activity &&
     afterCommentary.activity !== activity &&
-    afterCommentary.activity.head.hidden === true &&
-    afterCommentary.activity.body.hidden === false,
+    !afterCommentary.activity.head.hidden && afterCommentary.activity.body.hidden &&
+    afterCommentary.activity.label.textContent === "Reading three.rs",
 );
 activity.head.onclick();
+afterCommentary.activity.head.onkeydown({ key: "Enter", preventDefault() {} });
+check("opened a single tool with the keyboard", !afterCommentary.activity.body.hidden);
 app.finishTool(afterCommentary, "three");
 app.state.currentActivity = null;
 
@@ -6687,8 +6700,6 @@ check(
   elementFor("project-meta").textContent === "" && elementFor("project-meta").hidden === true,
   elementFor("project-meta").textContent,
 );
-// The chip carries the model and its effort as one control, and names both to
-// a screen reader.
 check(
   "named the composer's chip for the model it would run",
   elementFor("model").getAttribute("aria-label") === "model: deepseek-flash · 128k" &&
@@ -6699,8 +6710,8 @@ check(
 app.state.reasoning = "high";
 app.updateChips();
 check(
-  "named the same chip for the level it would think at",
-  elementFor("model").getAttribute("aria-label") === "model: deepseek-flash · 128k · thinking: high" &&
+  "included the active effort in the model button label",
+  elementFor("model").getAttribute("aria-label") === "model: deepseek-flash · 128k · thinking: High" &&
     elementFor("reasoning-value").textContent === "High" &&
     elementFor("reasoning-value").hidden === false,
   `${elementFor("model").getAttribute("aria-label")} / ${elementFor("reasoning-value").textContent}`,
@@ -6722,7 +6733,7 @@ await nextTick();
 check(
   "opened one menu for the level and the model",
   menuOpen() && elementFor("model-summary").hidden === false && elementFor("model-picker").hidden === true &&
-    stopNames().join(" ") === extensionLevels.join(" ") && activeStop() === "auto" &&
+    stopNames().join(" ") === extensionLevels.filter(level => level !== "auto").join(" ") && !activeStop() &&
     elementFor("effort-name").textContent === "Auto" &&
     elementFor("model-page-name").textContent === "DeepSeek Flash" &&
     elementFor("model").getAttribute("aria-expanded") === "true",
@@ -6764,12 +6775,12 @@ stops().find((s) => s.dataset.level === "medium").click();
 check(
   "took the level a stop named and kept the menu up",
   app.state.reasoning === "medium" && activeStop() === "medium" && menuOpen() &&
-    elementFor("model").getAttribute("aria-label").endsWith("thinking: medium") &&
+    elementFor("model").getAttribute("aria-label").endsWith("thinking: Medium") &&
     elementFor("reasoning-value").textContent === "Medium",
   `${app.state.reasoning} / ${activeStop()}`,
 );
 const effortSlider = elementFor("effort-slider");
-effortSlider.fire("pointerdown", { button: 0, pointerId: 1, clientX: 65, currentTarget: effortSlider, preventDefault() {} });
+effortSlider.fire("pointerdown", { button: 0, pointerId: 1, clientX: 25, currentTarget: effortSlider, preventDefault() {} });
 check("selected the nearest effort from the track between stops", app.state.reasoning === "off");
 effortSlider.fire("pointermove", { clientX: 287 });
 check("dragged the effort knob across the track", app.state.reasoning === "max" && activeStop() === "max");
@@ -6777,39 +6788,25 @@ document.fire("pointercancel", {});
 effortSlider.fire("pointermove", { clientX: 13 });
 check("stopped changing effort after a cancelled drag", app.state.reasoning === "max");
 elementFor("effort-reset").click();
-check("reset the level to Auto", app.state.reasoning === "auto" && activeStop() === "auto" && elementFor("effort-reset").disabled === true, app.state.reasoning);
+check("reset the level to Auto", app.state.reasoning === "auto" && !activeStop() && !effortSlider.querySelector(".effort-knob") && elementFor("effort-reset").disabled === true, app.state.reasoning);
 const switchModelButton = elementFor("model-page");
 const beforeHover = projectCalls("list_models").length;
 switchModelButton.fire("pointerenter", { pointerType: "mouse", buttons: 0 });
 await new Promise((resolve) => setTimeout(resolve, 270));
-check("opened the picker on the first hover and focused the filter",
-  menuOpen() && !elementFor("model-picker").hidden &&
-    document.activeElement === elementFor("model-filter") &&
-    projectCalls("list_models").length === beforeHover + 2);
-elementFor("models-back").click();
-switchModelButton.fire("pointerenter", { pointerType: "mouse", buttons: 0 });
-switchModelButton.fire("pointerleave", {});
-switchModelButton.fire("pointerenter", { pointerType: "touch", buttons: 0 });
-await new Promise((resolve) => setTimeout(resolve, 270));
-check("ignored a passing pointer and touch entry after returning to the summary",
-  !elementFor("model-summary").hidden && projectCalls("list_models").length === beforeHover + 2);
-switchModelButton.fire("pointerenter", { pointerType: "mouse", buttons: 0 });
+check("kept effort visible while hovering over the model",
+  !elementFor("model-summary").hidden && projectCalls("list_models").length === beforeHover &&
+  stops().every((stop) => !stop.textContent && stop.title));
 switchModelButton.click();
 await nextTick();
-check(
-  "opened the catalog from the model's name",
-  elementFor("model-picker").hidden === false && elementFor("model-summary").hidden === true && menuOpen(),
-  `${elementFor("model-picker").hidden} / ${elementFor("model-summary").hidden}`,
-);
+check("opened model search from the model name inside the popover",
+  menuOpen() && !elementFor("model-picker").hidden && document.activeElement === elementFor("model-filter") &&
+  elementFor("model").getAttribute("aria-expanded") === "true");
+document.fire("keydown", { key: "Escape", preventDefault() {} });
+check("returned to the slider without changing effort",
+  menuOpen() && !elementFor("model-summary").hidden && document.activeElement === switchModelButton && app.state.reasoning === "auto");
 document.fire("keydown", { key: "Escape", preventDefault() {} });
 check(
-  "stepped back to the summary on the first Escape",
-  menuOpen() && elementFor("model-summary").hidden === false && elementFor("model-picker").hidden === true,
-  `${menuOpen()} / ${elementFor("model-summary").hidden}`,
-);
-document.fire("keydown", { key: "Escape", preventDefault() {} });
-check(
-  "closed the menu on the second Escape and gave the keyboard back",
+  "closed the menu on Escape and gave the keyboard back",
   !menuOpen() && document.activeElement === elementFor("model") && elementFor("model").getAttribute("aria-expanded") === "false",
   `${menuOpen()} / ${document.activeElement?.id}`,
 );
@@ -6819,10 +6816,27 @@ elementFor("model-menu").fire("keydown", { key: "Tab", stopPropagation() {} });
 check("kept the menu open for keyboard navigation on Tab", menuOpen() && app.state.reasoning === "auto", app.state.reasoning);
 document.fire("keydown", { key: "Escape", preventDefault() {} });
 
+const beforeReferenceModel = app.state.currentModel;
+app.state.currentModel = "gpt-6.3-astra";
+app.state.reasoningLevels = ["auto", "low", "medium", "high", "xhigh", "max"];
+app.state.reasoning = "medium";
+app.updateChips();
+elementFor("model").click();
+await nextTick();
+check("aligned Medium with the second of five visible stops on the compact slider",
+  elementFor("model-value").textContent === "GPT-6.3 Astra" &&
+  elementFor("model-page-name").textContent === "GPT-6.3 Astra" &&
+  elementFor("model-menu").style.width.includes("256px") &&
+  stops().length === 5 && stops()[1].dataset.level === "medium" && activeStop() === "medium" &&
+  effortSlider.querySelector(".effort-knob") &&
+  effortSlider.style.getPropertyValue("--at") === stops()[1].style.getPropertyValue("--position"));
+elementFor("model").click();
+app.state.currentModel = beforeReferenceModel;
+app.state.reasoning = "auto";
 reasoningAnswer.reasoningLevels = ["off", "low", "high", "max"];
 app.state.reasoningLevels = null;
 await app.openReasoning();
-check("narrowed the slider to the levels the model advertised", stopNames().join(" ") === "auto off low high max", stopNames().join(" "));
+check("narrowed the slider to the levels the model advertised", stopNames().join(" ") === "off low high max", stopNames().join(" "));
 document.fire("keydown", { key: "Escape", preventDefault() {} });
 reasoningAnswer.reasoningLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 app.state.reasoningLevels = null;
@@ -6832,7 +6846,7 @@ reasoningAnswer.reasoningLevels = [];
 app.state.reasoning = "high";
 await app.openReasoning();
 check("offered Auto without clearing an explicit effort when reasoning is unsupported",
-  menuOpen() && app.state.reasoning === "high" && stopNames().join(" ") === "auto" && elementFor("reasoning-value").hidden === false,
+  menuOpen() && app.state.reasoning === "high" && effortSlider.hidden && !elementFor("effort-reset").disabled && elementFor("reasoning-value").hidden === false,
   `${app.state.reasoning} / ${stopNames()}`);
 await app.runSlashCommand("/reasoning high");
 check("refused a hidden selector without changing the explicit effort", app.state.reasoning === "high", app.state.reasoning);
@@ -6844,7 +6858,7 @@ await app.openReasoning();
 const effortWritesBefore = projectCalls("set_reasoning").length;
 await nextTick();
 check("offered only Auto when a support flag had no effort metadata",
-  menuOpen() && stopNames().join(" ") === "auto" && app.state.reasoning === "high" &&
+  menuOpen() && effortSlider.hidden && !elementFor("effort-reset").disabled && app.state.reasoning === "high" &&
     projectCalls("set_reasoning").length === effortWritesBefore);
 document.fire("keydown", { key: "Escape", preventDefault() {} });
 Object.assign(reasoningAnswer, savedReasoningAnswer);
@@ -6869,7 +6883,7 @@ await app.runSlashCommand("/reasoning low");
 check(
   "took a level typed after the command",
   app.state.reasoning === "low" && !menuOpen() &&
-    elementFor("model").getAttribute("aria-label").endsWith("thinking: low"),
+    elementFor("model").getAttribute("aria-label").endsWith("thinking: Low"),
   `${app.state.reasoning} / ${menuOpen()}`,
 );
 await app.runSlashCommand("/reasoning nope");
@@ -6883,7 +6897,7 @@ app.updateChips();
 document.fire("keydown", { key: "Tab", shiftKey: true, target: elementFor("prompt"), preventDefault() {} });
 check(
   "walked the levels on Shift+Tab in the composer when no menu is up",
-  app.state.reasoning === "high" && elementFor("model").getAttribute("aria-label").endsWith("thinking: high"),
+  app.state.reasoning === "high" && elementFor("model").getAttribute("aria-label").endsWith("thinking: High"),
   `${app.state.reasoning} / ${elementFor("model").getAttribute("aria-label")}`,
 );
 check(
@@ -10487,7 +10501,7 @@ projectInfo = { ...projectFacts(128000), model: "gpt-5", reasoning: "high", supp
 await app.loadInfo();
 check("kept the initial model's configured effort", app.state.reasoning === "high", app.state.reasoning);
 check("loaded project details without a header error",
-  elementFor("project-meta").hidden && elementFor("model-value").textContent === "GPT 5",
+  elementFor("project-meta").hidden && elementFor("model-value").textContent === "GPT-5",
   `${elementFor("project-meta").textContent} / ${elementFor("model-value").textContent}`);
 let releaseReasoningReply;
 reasoningReplyGate = new Promise((resolve) => { releaseReasoningReply = resolve; });
@@ -10528,8 +10542,8 @@ app.state.reasoning = "medium";
 app.updateChips();
 await app.openReasoning();
 check("offered Auto to recover from a saved effort the backend rejects",
-  !elementFor("reasoning-value").hidden && menuOpen() && stopNames().join(" ") === "auto");
-stops()[0].click();
+  !elementFor("reasoning-value").hidden && menuOpen() && effortSlider.hidden && !elementFor("effort-reset").disabled);
+elementFor("effort-reset").click();
 await nextTick();
 check("saved Auto explicitly without silently disabling the selected effort",
   app.state.reasoning === "auto" && app.state.reasoningPicked &&
@@ -10548,7 +10562,7 @@ check("read the shared effort when the model changed elsewhere",
 await app.openReasoning();
 check("showed cached effort levels after a model switch and opened its picker without a metadata request",
   projectCalls("reasoning_levels").length === cachedLevelsReadsBefore &&
-    menuOpen() && stopNames().length === 4);
+    menuOpen() && stopNames().length === 3);
 document.fire("keydown", { key: "Escape", preventDefault() {} });
 
 calls.length = 0;
@@ -10572,16 +10586,26 @@ check("marked the model currently selected by the active provider",
   modelRows[0]?.getAttribute("aria-pressed") === "true" && modelRows[1]?.getAttribute("aria-pressed") === "false");
 elementFor("model-menu").fire("keydown", { key: "ArrowDown", preventDefault() {} });
 check("walked the model dropdown with the keyboard", document.activeElement === modelRows[0]);
+elementFor("model-filter").focus();
+elementFor("model-menu").fire("keydown", { key: "ArrowUp", preventDefault() {} });
+check("reached the last model from search with ArrowUp", document.activeElement === modelRows.at(-1));
 elementFor("model-filter").value = "gpt-5";
 elementFor("model-filter").fire("input", {});
 check("filtered the model dropdown", elementFor("model-list").children.filter((row) => row.tagName === "BUTTON").length === 1);
-projectInfo = { ...projectInfo, model: "gpt-5" };
-await modelRows[1].onclick();
+const draftModelDefault = projectInfo.model;
+await elementFor("model-list").children.find((row) => row.dataset.model === "gpt-5").onclick();
 check("selected a model and refreshed its visible name",
-  !menuOpen() && elementFor("model-value").textContent === "GPT 5" &&
+  !menuOpen() && elementFor("model-value").textContent === "GPT-5" &&
     app.visibleThread().turnOptions?.model === "gpt-5" &&
     app.state.currentModel === "gpt-5");
+await app.refreshContextWindow();
+await app.loadInfo();
 await app.openModels();
+check("kept the draft model and its checkmark across refreshes without changing project defaults",
+  !app.visibleThread().session && projectInfo.model === draftModelDefault && draftModelDefault !== "gpt-5" &&
+  projectCalls("project_info").at(-1)[1].profile?.model === "gpt-5" &&
+  app.state.currentModel === "gpt-5" &&
+  elementFor("model-list").children.find((row) => row.dataset.model === "gpt-5")?.getAttribute("aria-pressed") === "true");
 await elementFor("models-refresh").onclick();
 check("forced a fresh provider catalog from the model picker",
   projectCalls("list_models").at(-1)?.[1].refresh === true);
@@ -10607,6 +10631,7 @@ app.state.supportsReasoning = false;
 await app.openModels(true);
 await nextTick();
 check("retried missing effort metadata when refreshing the model catalog",
+  projectCalls("reasoning_levels").at(-1)[1].profile?.model === "gpt-5" &&
   app.state.supportsReasoning && app.state.reasoningLevels.includes("high"));
 elementFor("prompt").focus();
 document.fire("click", { target: elementFor("prompt") });
@@ -10614,10 +10639,11 @@ check("dismissed the model dropdown outside without taking focus",
   !menuOpen() && document.activeElement === elementFor("prompt") &&
     elementFor("model").getAttribute("aria-expanded") === "false");
 await app.openReasoning();
-check("announced the menu as expanded from the one chip", elementFor("model").getAttribute("aria-expanded") === "true");
+check("announced the menu as expanded from the model button", elementFor("model").getAttribute("aria-expanded") === "true");
+const effortBeforeTab = app.state.reasoning;
 elementFor("model-menu").fire("keydown", { key: "Tab", stopPropagation() {} });
-check("kept model switching reachable with Tab",
-  menuOpen() && app.state.reasoning === "high" &&
+check("kept model switching reachable with Tab without changing effort",
+  menuOpen() && app.state.reasoning === effortBeforeTab &&
     elementFor("model").getAttribute("aria-expanded") === "true");
 await app.openReasoning();
 document.fire("click", { target: elementFor("prompt") });

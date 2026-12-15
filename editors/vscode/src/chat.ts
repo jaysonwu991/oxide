@@ -1426,7 +1426,7 @@ export class ChatController {
     // A walk that outlived the folder it started in answers nothing: the list is
     // the project's, and the panel is no longer on that project.
     if (this.folder()?.uri.fsPath !== root) return [];
-    this.pathCache = { root, paths: [...paths] };
+    this.pathCache = { root, paths: [...paths].sort() };
     return this.pathCache.paths;
   }
 

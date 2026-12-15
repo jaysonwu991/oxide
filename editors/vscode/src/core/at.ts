@@ -75,13 +75,14 @@ export function atSuggestions(
 ): AtSuggestion[] {
   if (!token || limit <= 0) return [];
   const query = token.query.toLowerCase();
-  const ranked: { rank: number; path: string }[] = [];
+  // The workspace cache sorts once, so ties retain lexical order.
+  const groups: string[][] = [[], [], [], [], []];
   for (const path of paths) {
-    const rank = rankOf(path, query);
-    if (rank >= 0) ranked.push({ rank, path });
+    const rank = query ? rankOf(path, query) : 0;
+    if (rank >= 0 && groups[rank].length < limit) groups[rank].push(path);
+    if (groups[0].length === limit) break;
   }
-  ranked.sort((a, b) => a.rank - b.rank || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return ranked.slice(0, limit).map(({ path }) => {
+  return groups.flat().slice(0, limit).map((path) => {
     const folder = path.endsWith("/");
     const reference = /\s/.test(path) ? `@"${path}${folder ? "" : '"'}` : `@${path}`;
     return {
@@ -92,24 +93,16 @@ export function atSuggestions(
   });
 }
 
-/// How well a path answers a query: the nearest name first (`agent.rs` for
-/// `age`), then a path that starts with it, then one that mentions it anywhere.
-/// A query already carrying a `/` is a path being walked, so the whole prefix
-/// is what counts. `-1` is no match.
+/// Keep the rank order in sync with oxide_core::at.
 function rankOf(path: string, query: string): number {
   const whole = path.toLowerCase();
-  // A folder the reference already spells exactly is what taking its row would
-  // give back — the query itself. Leaving it out is what makes the row take the
-  // reference *into* the folder and offer what is inside it, rather than
-  // running a completion that changes nothing.
-  if (whole.endsWith("/") && whole === query) return -1;
-  const trimmed = whole.endsWith("/") ? whole.slice(0, -1) : whole;
-  const name = trimmed.slice(trimmed.lastIndexOf("/") + 1);
-  if (query.includes("/")) {
-    if (whole.startsWith(query)) return 0;
-    return whole.includes(query) ? 1 : -1;
+  if (whole === query) return whole.endsWith("/") ? -1 : 0;
+  if (!query.includes("/")) {
+    const trimmed = whole.endsWith("/") ? whole.slice(0, -1) : whole;
+    const name = trimmed.slice(trimmed.lastIndexOf("/") + 1);
+    if (name === query) return 1;
+    if (name.startsWith(query)) return 2;
   }
-  if (name.startsWith(query)) return 0;
-  if (whole.startsWith(query)) return 1;
-  return whole.includes(query) ? 2 : -1;
+  if (whole.startsWith(query)) return 3;
+  return whole.includes(query) ? 4 : -1;
 }

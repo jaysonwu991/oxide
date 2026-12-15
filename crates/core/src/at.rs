@@ -206,7 +206,7 @@ pub fn token(value: &str, cursor: usize) -> Option<AtToken> {
     None
 }
 
-/// The rows to offer for a token, best first and cut to `limit`.
+/// Rank a lexically sorted workspace path list, returning at most `limit` rows.
 pub fn suggestions(paths: &[String], token: Option<&AtToken>, limit: usize) -> Vec<AtSuggestion> {
     let Some(token) = token else {
         return Vec::new();
@@ -215,13 +215,22 @@ pub fn suggestions(paths: &[String], token: Option<&AtToken>, limit: usize) -> V
         return Vec::new();
     }
     let query = token.query.to_lowercase();
-    let mut ranked: Vec<(u8, &str)> = paths
-        .iter()
-        .filter_map(|path| rank_of(path, &query).map(|rank| (rank, path.as_str())))
-        .collect();
-    ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
-    ranked.truncate(limit);
-    ranked.into_iter().map(|(_, path)| row(path)).collect()
+    // workspace_paths returns lexical order, so ties are already sorted.
+    if query.is_empty() {
+        return paths.iter().take(limit).map(|path| row(path)).collect();
+    }
+    let mut groups: [Vec<&str>; 5] = Default::default();
+    for path in paths {
+        if let Some(rank) = rank_of(path, &query) {
+            if groups[rank].len() < limit {
+                groups[rank].push(path);
+            }
+            if groups[0].len() == limit {
+                break;
+            }
+        }
+    }
+    groups.into_iter().flatten().take(limit).map(row).collect()
 }
 
 fn row(path: &str) -> AtSuggestion {
@@ -242,38 +251,26 @@ fn row(path: &str) -> AtSuggestion {
     }
 }
 
-/// How well a path answers a query: the nearest name first (`agent.rs` for
-/// `age`), then a path that starts with it, then one that mentions it anywhere.
-/// A query already carrying a `/` is a path being walked, so the whole prefix is
-/// what counts. `None` is no match.
-fn rank_of(path: &str, query: &str) -> Option<u8> {
+/// Exact path, exact basename, basename prefix, path prefix, then substring.
+/// A completed folder opens its children instead of suggesting itself.
+fn rank_of(path: &str, query: &str) -> Option<usize> {
     let whole = path.to_lowercase();
-    // A folder the reference already spells exactly is what taking its row would
-    // give back — the query itself. Leaving it out is what makes the row take the
-    // reference *into* the folder and offer what is inside it, rather than
-    // running a completion that changes nothing.
-    if whole.ends_with('/') && whole == query {
-        return None;
+    if whole == query {
+        return (!whole.ends_with('/')).then_some(0);
     }
-    let trimmed = whole.strip_suffix('/').unwrap_or(&whole);
-    let name = trimmed.rsplit('/').next().unwrap_or(trimmed);
-    if query.contains('/') {
-        return if whole.starts_with(query) {
-            Some(0)
-        } else if whole.contains(query) {
-            Some(1)
-        } else {
-            None
-        };
+    if !query.contains('/') {
+        let name = whole.trim_end_matches('/').rsplit('/').next()?;
+        if name == query {
+            return Some(1);
+        }
+        if name.starts_with(query) {
+            return Some(2);
+        }
     }
-    if name.starts_with(query) {
-        Some(0)
-    } else if whole.starts_with(query) {
-        Some(1)
-    } else if whole.contains(query) {
-        Some(2)
+    if whole.starts_with(query) {
+        Some(3)
     } else {
-        None
+        whole.contains(query).then_some(4)
     }
 }
 
@@ -479,6 +476,15 @@ mod tests {
         assert_eq!(token("@src ", 5), None);
         assert_eq!(token("@src", 0), None);
         assert_eq!(token("no reference here", 17), None);
+    }
+
+    #[test]
+    fn exact_paths_and_names_survive_the_completion_limit() {
+        let mut files: Vec<_> = (0..500).map(|i| format!("a/{i:03}/lib.rs.bak")).collect();
+        files.extend(["b/lib.rs".into(), "lib.rs".into()]);
+        let rows = suggestions(&files, token("@LIB.RS", 7).as_ref(), 2);
+        assert_eq!(rows[0].label, "lib.rs");
+        assert_eq!(rows[1].label, "b/lib.rs");
     }
 
     #[test]
