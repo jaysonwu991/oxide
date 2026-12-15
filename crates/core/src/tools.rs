@@ -197,6 +197,8 @@ pub fn activity_action(name: &str) -> Option<&'static str> {
         "bash" => "ui.toolAction.ran",
         "write" | "edit" => "ui.toolAction.edited",
         "find" | "grep" => "ui.toolAction.searched",
+        "tool_search" => "ui.toolAction.searchedTools",
+        name if is_mcp_tool(name) => "ui.toolAction.mcpCalls",
         "ls" => "ui.toolAction.listed",
         "web_search" => "ui.toolAction.searchedWeb",
         "web_fetch" | "webfetch" => "ui.toolAction.fetched",

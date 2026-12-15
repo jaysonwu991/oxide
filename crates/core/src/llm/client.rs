@@ -211,7 +211,21 @@ impl LlmClient {
     /// existed, or one the provider answered without it) must not keep them from
     /// asking again.
     pub async fn refresh_models(&self) -> Result<Vec<String>> {
-        let (models, reasoning) = self.fetch_models().await?;
+        let (models, reasoning) = match self.fetch_models().await {
+            // Some Portkey routes allow inference but cannot enumerate Bedrock
+            // models. A fallback must never replace the last live cache entry.
+            Err(error)
+                if self.config.is_portkey()
+                    && error
+                        .downcast_ref::<reqwest::Error>()
+                        .and_then(reqwest::Error::status)
+                        == Some(reqwest::StatusCode::FORBIDDEN)
+                    && error.to_string().contains("bedrock:ListFoundationModels") =>
+            {
+                return Ok(self.remembered_models());
+            }
+            result => result?,
+        };
         if !models.is_empty() {
             store_cached_models(&model_cache_key(&self.config), &models, &reasoning);
         }
@@ -3258,6 +3272,30 @@ mod tests {
             requests
         });
         (addr, server)
+    }
+
+    #[tokio::test]
+    async fn portkey_refresh_uses_fallback_when_bedrock_cannot_list_models() {
+        let (addr, server) = status_server(vec![(
+            403,
+            r#"{"error":{"message":"not authorized to perform: bedrock:ListFoundationModels"}}"#
+                .into(),
+        )])
+        .await;
+        let config = Config {
+            provider: "portkey".into(),
+            base_url: format!("http://{addr}/v1"),
+            api_key: "pk-test".into(),
+            ..Config::default()
+        };
+        let key = model_cache_key(&config);
+        let fallback = config.model_catalog();
+        let catalogs =
+            crate::config::provider_catalogs(vec![("portkey".into(), config)], true).await;
+        assert!(catalogs[0].error.is_none());
+        assert_eq!(catalogs[0].models, fallback);
+        assert!(cached_models(&key).is_none());
+        assert_eq!(server.await.unwrap().len(), 1);
     }
 
     #[tokio::test]

@@ -5842,10 +5842,11 @@ function toolSummary(name, argsJson) {
   };
 }
 
-/// The names and marks Codex gives a tool call. MCP tools keep their own name,
-/// while the built-ins say what the reader asked for rather than exposing the
-/// engine's wire name.
 function toolDisplayName(name) {
+  if (isMcpTool(name)) {
+    const words = name.split("__").at(-1).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
+    return words.charAt(0).toUpperCase() + words.slice(1) || "MCP";
+  }
   return {
     tool: "Tool result",
     "": "Tool result",
@@ -5855,6 +5856,7 @@ function toolDisplayName(name) {
     edit: "Edit",
     find: "Find",
     grep: "Search",
+    tool_search: "Search tools",
     ls: "List",
     web_search: "Web search",
     web_fetch: "Web fetch",
@@ -5866,7 +5868,7 @@ function toolDisplayIcon(name) {
   if (isMcpTool(name)) return ICONS.plug;
   if (name === "read") return ICONS.file;
   if (name === "write" || name === "edit") return ICONS.compose;
-  if (name === "find" || name === "grep") return ICONS.search;
+  if (name === "find" || name === "grep" || name === "tool_search") return ICONS.search;
   if (name === "ls") return ICONS.folder;
   if (name === "web_search" || name === "web_fetch" || name === "webfetch") return ICONS.globe;
   if (name === "bash") return ICONS.terminal;
@@ -5885,6 +5887,9 @@ function toolActivitySummary(names) {
 }
 
 function toolActivityAction(name) {
+  if (isMcpTool(name)) {
+    return { action: t("ui.toolAction.mcpCalls", "MCP calls"), icon: ICONS.plug };
+  }
   const action = {
     read: t("ui.toolAction.read", "Read"),
     bash: t("ui.toolAction.ran", "Ran"),
@@ -5892,6 +5897,7 @@ function toolActivityAction(name) {
     edit: t("ui.toolAction.edited", "Edited"),
     find: t("ui.toolAction.searched", "Searched"),
     grep: t("ui.toolAction.searched", "Searched"),
+    tool_search: t("ui.toolAction.searchedTools", "Searched tools"),
     ls: t("ui.toolAction.listed", "Listed"),
     web_search: t("ui.toolAction.searchedWeb", "Searched web"),
     web_fetch: t("ui.toolAction.fetched", "Fetched"),
@@ -6127,6 +6133,7 @@ function createToolCard(name, args) {
   nameIcon.innerHTML = toolDisplayIcon(name);
   const nameText = document.createElement("span");
   nameText.textContent = toolDisplayName(name);
+  if (isMcpTool(name)) nameText.title = name;
   tname.append(nameIcon, nameText);
   const targ = document.createElement("span");
   targ.className = "targ";
@@ -7776,6 +7783,7 @@ function positionSettingsDropdowns() {
 /// through here — a model, Escape, Tab, or the chip — so a reader who chose is
 /// not left at the top of the page behind it.
 function closeModelMenu(restoreFocus = true) {
+  cancelModelHover();
   if (!modelMenuOpen()) return;
   modelCatalogEpoch += 1;
   effortDragging = false;
@@ -8005,6 +8013,11 @@ let modelMenuReturnFocus = null;
 // A press on one of the slider's stops is held until the button comes up, so a
 // drag across the track walks the levels the way the Tauri slider does.
 let effortDragging = false;
+let modelHoverTimer;
+
+function cancelModelHover() {
+  clearTimeout(modelHoverTimer);
+}
 // The newest read of the model's levels. A response that arrives after the
 // project or model moved on is dropped rather than painting its levels over the
 // new selection's.
@@ -8096,6 +8109,7 @@ function openReasoning() {
 /// The summary page, with the keyboard on the slider — the control a reader
 /// who opened the menu is there for — or on the model when there is no effort.
 function showModelSummary() {
+  cancelModelHover();
   modelCatalogEpoch += 1;
   el("model-picker").hidden = true;
   el("model-summary").hidden = false;
@@ -8105,6 +8119,7 @@ function showModelSummary() {
 }
 
 async function showModelPicker(refresh = false) {
+  cancelModelHover();
   el("model-summary").hidden = true;
   el("model-picker").hidden = false;
   el("model-list").innerHTML = `<div class="empty" style="margin:14px">${escapeHtml(t("desktop.empty.loadingModels", "Loading\u2026"))}</div>`;
@@ -15082,7 +15097,18 @@ function init() {
   });
   document.addEventListener("pointercancel", () => { effortDragging = false; });
   el("effort-reset").onclick = () => chooseEffort("auto");
-  el("model-page").onclick = () => showModelPicker();
+  const modelPage = el("model-page");
+  modelPage.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "touch" || event.buttons || effortDragging) return;
+    cancelModelHover();
+    modelHoverTimer = setTimeout(() => {
+      if (modelMenuOpen() && !el("model-summary").hidden && !effortDragging) showModelPicker();
+    }, 220);
+  });
+  for (const type of ["pointerleave", "pointerdown", "pointercancel"]) {
+    modelPage.addEventListener(type, cancelModelHover);
+  }
+  modelPage.onclick = () => showModelPicker();
   el("models-back").innerHTML = ICONS.back;
   el("models-back").onclick = () => {
     showModelSummary();
@@ -16252,10 +16278,7 @@ function startTitleMarquee(row, name) {
   for (const action of row.querySelectorAll(".row-thread-action, .session-run, .session-pull")) {
     const left = action.getBoundingClientRect?.().left;
     if (Number.isFinite(left) && Number.isFinite(nameRight) && left < nameRight) {
-      // A running row's strip fades in ahead of its mark, so the title's end
-      // rests clear of that fade rather than inside it.
-      const fade = action.parentElement?.classList?.contains("has-run") ? 12 : 0;
-      reserve = Math.max(reserve, nameRight - left + 4 + fade);
+      reserve = Math.max(reserve, nameRight - left + 4);
     }
   }
   const shift = Math.ceil(full - Math.max(0, visible - reserve));
