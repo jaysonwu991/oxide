@@ -3227,7 +3227,7 @@ check(
     !/\.session-item\.(?:has-pull|running)[^{]*\{[^}]*padding-right/.test(sheet) &&
     /\.project-item::after,[\s\S]*?\.session-item::after \{[^}]*width: 54px;[^}]*pointer-events: none;/.test(sheet) &&
     !/\.session-item\.has-pull::after/.test(sheet) &&
-    /\.session-item\.running::after \{ width: 76px; \}/.test(sheet) &&
+    /\.session-item\.running::after \{ display: none; \}/.test(sheet) &&
     /\.project-item:hover::after,[\s\S]*?\.session-item:focus-within::after \{ opacity: 1; \}/.test(sheet) &&
     /z-index: 1/.test(rowRule(".row-more")) &&
     /z-index: 1/.test(rowRule(".session-item .session-actions")),
@@ -3264,15 +3264,11 @@ check(
   /grid-column: 1/.test(rowBodies(".session-actions .session-run")) &&
     !/position:/.test(rowRule(".session-item .session-run")),
 );
-// The thread menu is transparent at rest, so the mark's own cell alone would
-// leave the title showing on both sides of the spinner.
 check(
-  "covered the title from the running mark to the row's end",
-  /background: var\(--session-control-bg\)/.test(rowBodies(".session-item .session-actions.has-run")) &&
-    /linear-gradient\(90deg, transparent, var\(--session-control-bg\)\)/.test(
-      rowBodies(".session-item .session-actions.has-run::before"),
-    ),
-  rowRule(".session-item .session-actions.has-run"),
+  "reserved space for the spinner without overlaying the title or showing disabled archive",
+  /position: static/.test(rowBodies(".session-item .session-actions.has-run")) &&
+    /flex-direction: row-reverse/.test(rowBodies(".session-item .session-actions.has-run")) &&
+    /display: none/.test(rowBodies(".session-item .has-run .row-archive:disabled")),
 );
 check(
   "covered sidebar titles with opaque request and row-action backgrounds",
@@ -5321,6 +5317,15 @@ check("refused remote tool images in previews", !unsafeCard.block.querySelector(
 console.log("a run of tool calls");
 app.state.currentActivity = null;
 elementFor("transcript").replaceChildren();
+const discovery = app.startTool("tool_search", '{"query":"docs"}');
+const remote = app.startTool("gateway__docs-v2_getContentFormatGuide", "{}");
+app.startTool("metrics__execute_nrql_query", "{}");
+check("summarized tool searches and MCP calls without wire identifiers",
+  discovery.activity.label.textContent === "Searched tools 1 · MCP calls 2" &&
+    remote.block.querySelector(".tname").children[1].textContent === "Docs v2 get Content Format Guide" &&
+    remote.block.querySelector(".tname").children[1].title === "gateway__docs-v2_getContentFormatGuide");
+app.state.currentActivity = null;
+elementFor("transcript").replaceChildren();
 const activityRead = app.startTool("read", JSON.stringify({ path: "src/one.rs" }));
 const activitySearch = app.startTool("grep", JSON.stringify({ pattern: "needle", path: "src" }));
 const activity = activityRead.activity;
@@ -5584,6 +5589,7 @@ for (const [name, mark] of [
   ["web_search", "globe"],
   ["web_fetch", "globe"],
   ["webfetch", "globe"],
+  ["tool_search", "search"],
   ["mock__echo", "plug"],
   ["read_mcp_resource", "plug"],
   ["task", "tool"],
@@ -6772,7 +6778,23 @@ effortSlider.fire("pointermove", { clientX: 13 });
 check("stopped changing effort after a cancelled drag", app.state.reasoning === "max");
 elementFor("effort-reset").click();
 check("reset the level to Auto", app.state.reasoning === "auto" && activeStop() === "auto" && elementFor("effort-reset").disabled === true, app.state.reasoning);
-elementFor("model-page").click();
+const switchModelButton = elementFor("model-page");
+const beforeHover = projectCalls("list_models").length;
+switchModelButton.fire("pointerenter", { pointerType: "mouse", buttons: 0 });
+await new Promise((resolve) => setTimeout(resolve, 270));
+check("opened the picker on the first hover and focused the filter",
+  menuOpen() && !elementFor("model-picker").hidden &&
+    document.activeElement === elementFor("model-filter") &&
+    projectCalls("list_models").length === beforeHover + 2);
+elementFor("models-back").click();
+switchModelButton.fire("pointerenter", { pointerType: "mouse", buttons: 0 });
+switchModelButton.fire("pointerleave", {});
+switchModelButton.fire("pointerenter", { pointerType: "touch", buttons: 0 });
+await new Promise((resolve) => setTimeout(resolve, 270));
+check("ignored a passing pointer and touch entry after returning to the summary",
+  !elementFor("model-summary").hidden && projectCalls("list_models").length === beforeHover + 2);
+switchModelButton.fire("pointerenter", { pointerType: "mouse", buttons: 0 });
+switchModelButton.click();
 await nextTick();
 check(
   "opened the catalog from the model's name",
@@ -10686,7 +10708,7 @@ const actionContract = readFileSync(join(root, "crates/core/src/tools.rs"), "utf
 const actionKeys = [...actionContract.slice(actionContract.indexOf("pub fn activity_action("),
   actionContract.indexOf("pub fn search_tool_summary(")).matchAll(/"(ui\.toolAction\.[^"]+)"/g)].map((match) => match[1]);
 check("used the shared terminal action vocabulary in both graphical transcripts",
-  actionKeys.length === 7 && actionKeys.every((key) =>
+  actionKeys.length === 9 && actionKeys.every((key) =>
     functionCode(source, "toolActivityAction").includes(`"${key}"`) &&
     functionCode(extensionIcons, "toolActivityAction").includes(`"${key}"`)));
 const constCode = (code, name) => stripIndent((code.match(new RegExp(`^ *const ${name} = .*$`, "m")) || [""])[0]);

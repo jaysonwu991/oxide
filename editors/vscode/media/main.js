@@ -1683,6 +1683,10 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   }
 
   function toolDisplayName(name) {
+    if (isMcpTool(name)) {
+      const words = name.split("__").at(-1).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
+      return words.charAt(0).toUpperCase() + words.slice(1) || "MCP";
+    }
     return {
       tool: "Tool result",
       "": "Tool result",
@@ -1692,6 +1696,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
       edit: "Edit",
       find: "Find",
       grep: "Search",
+      tool_search: "Search tools",
       ls: "List",
       web_search: "Web search",
       web_fetch: "Web fetch",
@@ -1703,7 +1708,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     if (isMcpTool(name)) return TOOL_ICONS.plug;
     if (name === "read") return TOOL_ICONS.file;
     if (name === "write" || name === "edit") return TOOL_ICONS.edit;
-    if (name === "find" || name === "grep") return TOOL_ICONS.search;
+    if (name === "find" || name === "grep" || name === "tool_search") return TOOL_ICONS.search;
     if (name === "ls") return TOOL_ICONS.folder;
     if (name === "web_search" || name === "web_fetch" || name === "webfetch") return TOOL_ICONS.globe;
     if (name === "bash") return TOOL_ICONS.terminal;
@@ -1720,6 +1725,9 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   }
 
   function toolActivityAction(name) {
+    if (isMcpTool(name)) {
+      return { action: t("ui.toolAction.mcpCalls", "MCP calls"), icon: TOOL_ICONS.plug };
+    }
     const action = {
       read: t("ui.toolAction.read", "Read"),
       bash: t("ui.toolAction.ran", "Ran"),
@@ -1727,6 +1735,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
       edit: t("ui.toolAction.edited", "Edited"),
       find: t("ui.toolAction.searched", "Searched"),
       grep: t("ui.toolAction.searched", "Searched"),
+      tool_search: t("ui.toolAction.searchedTools", "Searched tools"),
       ls: t("ui.toolAction.listed", "Listed"),
       web_search: t("ui.toolAction.searchedWeb", "Searched web"),
       web_fetch: t("ui.toolAction.fetched", "Fetched"),
@@ -1889,6 +1898,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     nameIcon.innerHTML = toolIcon(item.name);
     const nameText = document.createElement("span");
     nameText.textContent = toolDisplayName(String(item.name || "tool"));
+    if (isMcpTool(item.name || "")) nameText.title = item.name;
     name.append(nameIcon, nameText);
     const arg = document.createElement("span");
     arg.className = "targ";

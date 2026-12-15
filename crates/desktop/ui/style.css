@@ -1864,7 +1864,7 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 .effort-title { grid-column: 2; display: flex; flex-direction: column; align-items: center; justify-self: center; min-width: 0; max-width: 100%; gap: 1px; padding: 4px 12px; border-radius: 7px; background: var(--panel-3); }
 .effort-name { color: var(--accent); font-size: 13px; font-weight: 600; }
 .model-page { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 1px 4px; border: 0; border-radius: 5px; background: transparent; color: var(--dim); font-size: 11.5px; }
-.model-page:hover { color: var(--text); background: var(--panel-3); }
+.model-page:hover, .model-page:focus-visible { color: var(--text); background: var(--panel-2); }
 .model-page #model-page-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-page-caret svg { display: block; width: 12px; height: 12px; }
 .effort-reset { grid-column: 3; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border-radius: 6px; color: var(--dim); }
@@ -2162,23 +2162,15 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
   border-radius: 5px;
 }
 .session-item .session-run .spinner { border-color: var(--accent); border-top-color: transparent; }
-/* A running mark rests on the title while the thread menu beside it is still
-   transparent, so the strip it sits in is opaque from the mark to the row's
-   end: the title runs under it, fading out just before the mark, instead of
-   showing on both sides of the spinner. */
+/* Keep the running mark at the edge, outside the title's ellipsis. */
 .session-item .session-actions.has-run {
-  background: var(--session-control-bg);
-  border-radius: 5px;
+  position: static;
+  transform: none;
+  flex: none;
+  display: flex;
+  flex-direction: row-reverse;
 }
-.session-item .session-actions.has-run::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 100%;
-  width: 12px;
-  background: linear-gradient(90deg, transparent, var(--session-control-bg));
-}
+.session-item .has-run .row-archive:disabled { display: none; }
 /* The title remains the flexible cell: a long one ellipsizes rather than
    pushing the pin and archive actions out of the row. */
 .session-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2213,7 +2205,7 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
   pointer-events: none;
   transition: opacity 0.12s;
 }
-.session-item.running::after { width: 76px; }
+.session-item.running::after { display: none; }
 .session-item.active::after { background: linear-gradient(90deg, transparent, var(--panel-3) 34%); }
 .project-item:hover::after,
 .project-item:focus-within::after,

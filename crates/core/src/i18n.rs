@@ -1330,6 +1330,8 @@ pub const CATALOG: &[(&str, &str, &str)] = &[
     ("ui.toolAction.read", "Read", "读取"),
     ("ui.toolAction.ran", "Ran", "执行"),
     ("ui.toolAction.edited", "Edited", "修改"),
+    ("ui.toolAction.searchedTools", "Searched tools", "搜索工具"),
+    ("ui.toolAction.mcpCalls", "MCP calls", "MCP 调用"),
     ("ui.toolAction.searched", "Searched", "搜索"),
     ("ui.toolAction.listed", "Listed", "列出"),
     ("ui.toolAction.searchedWeb", "Searched web", "搜索网页"),
