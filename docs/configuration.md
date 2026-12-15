@@ -741,13 +741,13 @@ must be positive, or `null` for unlimited. `maxDeclaredMcpTools` accepts 1–64;
 `keepRecent` and `pruneAboveTokens` must be positive, `pruneAboveWindowPercent`
 at most 100, and `maxResultBytes` at least 256. Invalid values are reported instead of silently disabling limits.
 
-Unchanged text-file reads return a short reference to an earlier result still
-in context. The file's bytes and canonical path are checked, so external edits
-and symlink changes invalidate reuse; offset/limit are part of the key. Use
-`read` with `fresh: true` to retrieve full content again. Directories, attachments,
-files over 8 MiB and remote queries are read normally. Reuse survives unrelated
-writes and shell commands: each read checks the file's current digest, so changed
-content is returned in full. Compaction drops references to removed or shortened
+Repeated text reads can return a shorter reference to a result still in context.
+Within a turn, Oxide checks the canonical path, file digest, offset and limit.
+On follow-up turns, Oxide indexes up to 64 recent read results from the
+conversation without reopening files. A requested range must render the same
+text before its historical result can be reused. Use `fresh: true` to always
+receive the content. Directories, attachments, files over 8 MiB and remote
+queries are read normally. Compaction drops references to removed or shortened
 results.
 
 Once history reaches `pruneAboveTokens` and `pruneAboveWindowPercent` of the

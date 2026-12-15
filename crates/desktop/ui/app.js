@@ -2876,6 +2876,12 @@ function applyContextInfo(info) {
   state.contextWindow = correctionWindow() ?? state.catalogWindow;
 }
 
+function modelInfoArgs(project) {
+  const record = visibleThread();
+  const options = record.profileBound && record.turnOptions;
+  return options?.model ? { project, profile: { provider: options.provider, model: options.model } } : { project };
+}
+
 let projectInfoRead = 0;
 async function loadInfo() {
   if (!state.project) return;
@@ -2883,7 +2889,7 @@ async function loadInfo() {
   const choice = reasoningChoiceRevision;
   const project = state.project;
   try {
-    const info = await invoke("project_info", { project });
+    const info = await invoke("project_info", modelInfoArgs(project));
     // The selection can change while the request is in flight; a late reply
     // must not replace the new project's trust state or open its dialog.
     if (read !== projectInfoRead || project !== state.project) return;
@@ -2948,9 +2954,10 @@ async function refreshContextWindow() {
   const provider = state.currentProvider;
   const model = state.currentModel;
   try {
-    const info = await invoke("project_info", { project });
+    const info = await invoke("project_info", modelInfoArgs(project));
     if (read !== contextWindowRead || project !== state.project || !info ||
         provider !== state.currentProvider || model !== state.currentModel) return;
+    if (visibleThread().profileBound && (info.model !== model || info.provider !== provider)) return;
     applyContextInfo(info);
     renderProjectMeta(info);
     paintUsage();
@@ -3079,15 +3086,12 @@ function currentTurnProfile() {
   };
 }
 
-/// The composer's one model control, `Model · Effort ⌄`, which the Tauri window
-/// draws from the same rules: the effort half is left off for a model that
-/// offers nothing but Auto.
 function updateChips() {
   const effort = hasReasoningLevels();
   el("model-value").textContent = state.currentModel ? modelDisplayName(state.currentModel) : t("composer.model", "Model");
   const model = state.currentModel ? t("ui.model", "model: {value0}{value1}", { value0: state.currentModel, value1: state.contextWindow ? ` · ${formatTokens(state.contextWindow)}` : "" }) : t("composer.model", "Model");
-  const thinking = effort ? ` · ${t("ui.thinking", "thinking: {value0}", { value0: t(`reasoning.${state.reasoning}`, state.reasoning) })}` : "";
-  labelControl("model", model + thinking, t("ui.switchModel", "Switch model"));
+  const thinking = effort ? " · " + t("ui.thinking", "thinking: {value0}", { value0: reasoningLabel(state.reasoning) }) : "";
+  labelControl("model", model + thinking, effort ? t("dialog.modelMenu.title", "Model and effort") : t("ui.switchModel", "Switch model"));
   el("reasoning-value").hidden = !effort;
   el("reasoning-value").textContent = reasoningLabel(state.reasoning);
   if (modelMenuOpen()) renderModelSummary();
@@ -5961,10 +5965,34 @@ function formatDuration(ms) {
   return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
 }
 
-/// A run of adjacent tools is one quiet activity row. The first call keeps its
-/// own card; when a second joins it the header replaces the separate rows until
-/// the reader opens it. Text or reasoning between calls closes the run, so
-/// progress commentary is never swallowed into a later activity.
+// Use the same short description for a live step and a saved call. Never
+// interpolate shell commands or search expressions into the collapsed row.
+function activityTitle(tool) {
+  const { name, args } = tool;
+  if (name === "bash") {
+    const command = toolSummary(name, args).text;
+    if (/^(?:\S*\/)?(?:(?:cargo|go|npm|yarn|pnpm|bun)\s+(?:run\s+)?test\b|pytest\b|node\s+--test\b)/.test(command)) {
+      return t("ui.step.tests", "Running tests");
+    }
+    if (/^(?:\S*\/)?(?:cargo|npm|yarn|pnpm|bun)\s+(?:run\s+)?build\b/.test(command)) {
+      return t("ui.step.build", "Building the project");
+    }
+    if (/^git\s+(?:diff|status|show)\b/.test(command)) return t("ui.step.changes", "Reviewing changes");
+    return t("ui.step.command", "Running a command");
+  }
+  if (["read", "edit", "write"].includes(name)) {
+    const file = String(toolArgs(args).path || "").split(/[\\/]/).pop();
+    if (name === "read") return file ? t("ui.step.read", "Reading {file}", { file }) : t("ui.step.files", "Inspecting files");
+    return file ? t("ui.step.edit", "Editing {file}", { file }) : t("ui.step.editFiles", "Editing files");
+  }
+  if (["find", "grep", "ls"].includes(name)) return t("ui.step.search", "Searching the project");
+  if (name === "tool_search") return t("ui.step.tools", "Finding available tools");
+  if (name === "web_search") return t("ui.step.web", "Searching the web");
+  if (name === "webfetch" || name === "web_fetch") return t("ui.step.fetch", "Reading a web page");
+  if (isMcpTool(name)) return toolDisplayName(name);
+  return t("ui.toolActivity", "Tool activity");
+}
+
 function createToolActivity(transcript) {
   const block = document.createElement("div");
   block.className = "tool-activity single";
@@ -5980,14 +6008,11 @@ function createToolActivity(transcript) {
   mark.setAttribute("aria-hidden", "true");
   const label = document.createElement("span");
   label.className = "ta-label";
-  const kinds = document.createElement("span");
-  kinds.className = "ta-kinds";
-  kinds.setAttribute("aria-hidden", "true");
-  const detail = document.createElement("span");
-  detail.className = "ta-detail";
   const status = document.createElement("span");
   status.className = "ta-state";
-  head.append(caret, mark, label, kinds, detail, status);
+  head.append(mark, label, status, caret);
+  head.setAttribute("role", "button");
+  head.tabIndex = 0;
   const body = document.createElement("div");
   body.className = "tabody";
   block.append(head, body);
@@ -5998,8 +6023,6 @@ function createToolActivity(transcript) {
     body,
     mark,
     label,
-    kinds,
-    detail,
     status,
     tools: [],
     expanded: false,
@@ -6017,56 +6040,35 @@ function createToolActivity(transcript) {
 function paintToolActivity(activity) {
   const count = activity.tools.length;
   const failed = activity.tools.filter((tool) => tool.isError).length;
-  const runningTool = [...activity.tools].reverse().find((tool) => !tool.done);
-  const current = runningTool || activity.tools.at(-1);
-  const unresolved = failed > 0;
+  const running = activity.tools.findLast((tool) => !tool.done);
+  const current = running || activity.tools.at(-1);
+  const counts = toolActivitySummary(activity.tools.map((tool) => tool.name));
+  const failures = failed ? t("ui.failedToolCalls", "{count} failed", { count: failed }) : "";
   let summary = t("ui.toolCalls", "{count} tool calls", { count });
-  if (failed) {
-    summary += ` · ${t("ui.failedToolCalls", "{count} failed", { count: failed })}`;
-  }
+  if (failures) summary += ` · ${failures}`;
+  const action = !running && count > 1 && activity.tools.every((tool) => ["read", "grep", "find", "ls"].includes(tool.name))
+    ? t("ui.step.files", "Inspecting files")
+    : activityTitle(current);
+  const toggle = activity.expanded
+    ? t("ui.hideToolActivity", "Hide tool activity")
+    : t("ui.showToolActivity", "Show tool activity");
   activity.block.classList.toggle("single", count === 1);
   activity.block.classList.toggle("multi", count > 1);
-  activity.block.classList.toggle("failed", unresolved);
-  activity.head.hidden = count === 1;
-  activity.body.hidden = count > 1 && !activity.expanded;
-  activity.head.tabIndex = count > 1 ? 0 : -1;
-  if (count > 1) {
-    activity.head.setAttribute("role", "button");
-    activity.head.setAttribute("aria-expanded", activity.expanded ? "true" : "false");
-  } else {
-    activity.head.removeAttribute("role");
-    activity.head.removeAttribute("aria-expanded");
-  }
-  activity.label.textContent = toolActivitySummary(activity.tools.map((tool) => tool.name));
-  activity.label.hidden = count <= 1;
-  activity.mark.innerHTML = current ? toolDisplayIcon(current.name) : ICONS.power;
-  activity.mark.hidden = false;
-  activity.kinds.hidden = true;
-  activity.kinds.replaceChildren();
-  activity.detail.textContent = current ? toolSummary(current.name, current.args).text : "";
-  activity.status.innerHTML = runningTool
-    ? `<span class="spinner"></span>${t("ui.running", "Running")}`
-    : unresolved
-      ? t("ui.failed", "Failed")
-      : "";
-  activity.head.setAttribute(
-    "aria-label",
-    count > 1
-      ? `${summary}${runningTool ? ", running" : ""}. ${activity.expanded ? "Collapse" : "Expand"} tool activity`
-      : summary,
-  );
-  activity.head.title = count > 1
-    ? `${summary} — ${activity.expanded
-      ? t("ui.hideToolActivity", "Hide tool activity")
-      : t("ui.showToolActivity", "Show tool activity")}`
-    : "";
+  activity.block.classList.toggle("failed", failed > 0);
+  activity.head.hidden = false;
+  activity.body.hidden = !activity.expanded;
+  activity.head.setAttribute("aria-expanded", String(activity.expanded));
+  activity.label.textContent = activity.expanded ? counts : action;
+  activity.mark.innerHTML = toolDisplayIcon(current.name);
+  activity.status.textContent = failures;
+  activity.status.hidden = !failures;
+  activity.head.setAttribute("aria-label", [summary, action, running && t("ui.running", "Running"), toggle].filter(Boolean).join(" · "));
+  activity.head.title = [counts, failures, toggle].filter(Boolean).join(" · ");
 }
 
 function toggleToolActivity(activity) {
-  if (activity.tools.length < 2) return;
   activity.expanded = !activity.expanded;
   paintToolActivity(activity);
-  scrollDown(runTranscript());
 }
 
 function placeTool(tool, transcript = runTranscript()) {
@@ -7760,30 +7762,25 @@ function toggleRailPanel(control) {
   }
 }
 
-const SETTINGS_DROPDOWNS = { "model-menu": "model" };
-
 function syncSettingsDropdowns() {
-  for (const [id, control] of Object.entries(SETTINGS_DROPDOWNS)) {
-    el(control).setAttribute("aria-expanded", String(!el(id).hidden));
-  }
+  el("model").setAttribute("aria-expanded", String(modelMenuOpen()));
 }
 
 function positionSettingsDropdowns() {
-  for (const [id, control] of Object.entries(SETTINGS_DROPDOWNS)) {
-    const box = el(id);
-    if (box.hidden) continue;
-    const anchor = el(control).getBoundingClientRect();
-    box.style.right = `${Math.max(12, window.innerWidth - anchor.right)}px`;
-    box.style.bottom = `${window.innerHeight - anchor.top + 8}px`;
-    box.style.maxHeight = `${Math.max(80, Math.min(380, anchor.top - 20))}px`;
-  }
+  if (!modelMenuOpen()) return;
+  const box = el("model-menu");
+  const anchor = el("model").getBoundingClientRect();
+  const width = modelPickerShown() ? 340 : 256;
+  box.style.width = `min(${width}px, calc(100vw - 24px))`;
+  box.style.right = `${Math.max(12, Math.min(window.innerWidth - width - 12, window.innerWidth - anchor.right))}px`;
+  box.style.bottom = `${window.innerHeight - anchor.top + 8}px`;
+  box.style.maxHeight = `${Math.max(80, Math.min(380, anchor.top - 20))}px`;
 }
 
 /// Closing hands the keyboard back to whatever opened the menu. Every path goes
 /// through here — a model, Escape, Tab, or the chip — so a reader who chose is
 /// not left at the top of the page behind it.
 function closeModelMenu(restoreFocus = true) {
-  cancelModelHover();
   if (!modelMenuOpen()) return;
   modelCatalogEpoch += 1;
   effortDragging = false;
@@ -8000,24 +7997,12 @@ async function saveConnect() {
 
 // ---------- model and effort ----------
 //
-// One menu, the one the Tauri window draws: the composer's model chip opens it on
-// a summary page — the effort in use above the model it runs on, a slider across
-// the model's levels and a reset to Auto — and the model's name opens the second
-// page, the catalog. A level is applied as the slider moves and the menu stays
-// up; a model is applied and puts the menu away. Escape steps back from the
-// catalog to the summary, then closes; Tab or a press outside closes.
-
 let modelCatalogEpoch = 0;
 // Where the keyboard was before the menu took it.
 let modelMenuReturnFocus = null;
 // A press on one of the slider's stops is held until the button comes up, so a
 // drag across the track walks the levels the way the Tauri slider does.
 let effortDragging = false;
-let modelHoverTimer;
-
-function cancelModelHover() {
-  clearTimeout(modelHoverTimer);
-}
 // The newest read of the model's levels. A response that arrives after the
 // project or model moved on is dropped rather than painting its levels over the
 // new selection's.
@@ -8033,14 +8018,14 @@ const MODEL_WORDS = {
   codex: "Codex",
 };
 
-/// A model id the way the chip and the catalog name it, by the rules the Tauri
-/// window's `model_display_name` follows: `gpt-5` reads as `GPT 5`.
+/// Keep the GPT version attached to its family in the composer and catalog.
 function modelDisplayName(model) {
   return String(model || "")
     .split(/[-_]/)
     .filter(Boolean)
     .map((part) => MODEL_WORDS[part.toLowerCase()] || part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
+    .join(" ")
+    .replace(/^GPT (?=\d)/, "GPT-");
 }
 
 /// A catalog entry is an id, or an object carrying one and the provider's own
@@ -8062,15 +8047,14 @@ function modelPickerShown() {
   return modelMenuOpen() && !el("model-picker").hidden;
 }
 
-/// The levels the slider walks: Auto, then the model's own advertised levels.
+/// Keyboard navigation includes Auto before the advertised levels.
 function reasoningChoices() {
   return state.supportsReasoning !== false && Array.isArray(state.reasoningLevels)
     ? state.reasoningLevels : ["auto"];
 }
 
 /// Whether the effort half of the menu is drawn: a model with a level beyond
-/// Auto, or a saved level the model no longer offers, which the slider's Auto
-/// stop and the reset recover from.
+/// Auto, or a saved level the model no longer offers, which the reset action can clear.
 function hasReasoningLevels() {
   return reasoningChoices().some((level) => level !== "auto") || state.reasoning !== "auto";
 }
@@ -8092,7 +8076,6 @@ async function openModelMenu(page = "summary", refresh = false) {
   const levelsReady = !state.reasoningLevels ? ensureReasoningLevels() : Promise.resolve();
   closeOverlays("model-menu");
   el("model-menu").hidden = false;
-  syncSettingsDropdowns();
   if (page === "models") await showModelPicker(refresh);
   else showModelSummary();
   await levelsReady;
@@ -8109,19 +8092,21 @@ function openReasoning() {
 /// The summary page, with the keyboard on the slider — the control a reader
 /// who opened the menu is there for — or on the model when there is no effort.
 function showModelSummary() {
-  cancelModelHover();
   modelCatalogEpoch += 1;
   el("model-picker").hidden = true;
+  syncSettingsDropdowns();
+  el("model-menu").scrollTop = 0;
   el("model-summary").hidden = false;
   renderModelSummary();
-  positionSettingsDropdowns();
-  (hasReasoningLevels() ? el("effort-slider") : el("model-page")).focus();
+  (el("effort-slider").hidden ? el("model-page") : el("effort-slider")).focus();
 }
 
 async function showModelPicker(refresh = false) {
-  cancelModelHover();
   el("model-summary").hidden = true;
   el("model-picker").hidden = false;
+  el("models-back").hidden = !hasReasoningLevels();
+  syncSettingsDropdowns();
+  el("model-menu").scrollTop = 0;
   el("model-list").innerHTML = `<div class="empty" style="margin:14px">${escapeHtml(t("desktop.empty.loadingModels", "Loading\u2026"))}</div>`;
   el("model-filter").value = "";
   positionSettingsDropdowns();
@@ -8173,46 +8158,52 @@ function renderModelMenu() {
 
 function renderModelSummary() {
   const effort = hasReasoningLevels();
-  for (const id of ["effort-icon", "effort-name", "effort-reset", "effort-slider"]) el(id).hidden = !effort;
-  el("effort-icon").innerHTML = ICONS.bolt;
+  el("effort-name").hidden = !effort;
+  el("effort-reset").hidden = !effort;
+  el("effort-slider").hidden = !effort || reasoningChoices().length <= 1;
   el("effort-name").textContent = reasoningLabel(state.reasoning);
   el("model-page-name").textContent = state.currentModel ? modelDisplayName(state.currentModel) : t("composer.model", "Model");
   el("model-page").setAttribute("aria-label", `${t("ui.switchModel", "Switch model")}: ${state.currentModel || t("composer.model", "Model")}`);
   el("model-page-caret").innerHTML = ICONS.chevronRight;
   el("effort-reset").innerHTML = ICONS.reset;
   el("effort-reset").disabled = state.reasoning === "auto";
-  renderEffortSlider(reasoningChoices());
+  renderEffortSlider();
+  if (!modelPickerShown()) positionSettingsDropdowns();
 }
 
-function effortOffset(index, count) {
-  const fraction = count > 1 ? index / (count - 1) : 0;
-  return `calc(${fraction * 100}% - ${fraction * 28}px)`;
+// Auto is the reset action. Only explicit levels occupy the track.
+function effortStops() {
+  return reasoningChoices().filter((level) => level !== "auto");
 }
 
-/// The slider: a dot for each level and the knob on the one in use, drawn first
-/// so the stops above it take every press. A saved level the model no longer
-/// offers has no stop, so the knob is left off until one is chosen.
-function renderEffortSlider(levels) {
+const EFFORT_INSET = 13;
+
+function renderEffortSlider() {
+  const levels = effortStops();
   const slider = el("effort-slider");
   const at = levels.indexOf(state.reasoning);
   slider.innerHTML = "";
+  const position = (index) => {
+    const fraction = levels.length === 1 ? 0.5 : index / (levels.length - 1);
+    return `calc(${EFFORT_INSET}px + (100% - ${2 * EFFORT_INSET}px) * ${fraction})`;
+  };
   const track = document.createElement("span");
   track.className = "effort-track";
-  if (at >= 0) track.style.setProperty("--at", effortOffset(at, levels.length));
-  track.classList.toggle("has-value", at >= 0);
   slider.appendChild(track);
   if (at >= 0) {
+    slider.style.setProperty("--at", position(at));
     const knob = document.createElement("span");
     knob.className = "effort-knob";
-    knob.style.setProperty("--at", effortOffset(at, levels.length));
     slider.appendChild(knob);
+  } else {
+    slider.style.removeProperty("--at");
   }
   levels.forEach((level, index) => {
     const stop = document.createElement("span");
     stop.className = "effort-stop" + (index === at ? " active" : "");
     stop.dataset.level = level;
     stop.title = `${reasoningLabel(level)} \u2014 ${reasoningHint(level)}`;
-    stop.style.setProperty("--at", effortOffset(index, levels.length));
+    stop.style.setProperty("--position", position(index));
     stop.onclick = (event) => {
       event?.stopPropagation();
       if (!effortDragging) chooseEffort(level);
@@ -8220,8 +8211,8 @@ function renderEffortSlider(levels) {
     slider.appendChild(stop);
   });
   slider.setAttribute("aria-valuemin", "0");
-  slider.setAttribute("aria-valuemax", String(Math.max(0, levels.length - 1)));
-  slider.setAttribute("aria-valuenow", String(Math.max(0, at)));
+  slider.setAttribute("aria-valuemax", String(levels.length));
+  slider.setAttribute("aria-valuenow", String(at + 1));
   slider.setAttribute("aria-valuetext", `${reasoningLabel(state.reasoning)}, ${reasoningHint(state.reasoning)}`);
 }
 
@@ -8234,11 +8225,11 @@ function chooseEffort(level) {
 function chooseEffortAt(clientX) {
   const slider = el("effort-slider");
   const rect = slider.getBoundingClientRect();
-  const levels = reasoningChoices();
-  const inset = 14;
-  const width = Math.max(1, rect.width - inset * 2);
-  const fraction = Math.max(0, Math.min(1, (clientX - rect.left - inset) / width));
-  chooseEffort(levels[Math.round(fraction * (levels.length - 1))]);
+  const levels = effortStops();
+  if (!levels.length) return;
+  const fraction = (clientX - rect.left - EFFORT_INSET) / Math.max(1, rect.width - 2 * EFFORT_INSET);
+  const index = Math.round(Math.min(1, Math.max(0, fraction)) * (levels.length - 1));
+  chooseEffort(levels[index]);
 }
 
 /// The slider's keys: Left/Down for less, Right/Up for more, Home and End for
@@ -8303,11 +8294,16 @@ function renderModels() {
       row.append(name, ...(model.detail ? [id] : []), check);
       row.onclick = async () => {
         row.disabled = true;
+        const record = visibleThread();
+        const project = state.project;
         try {
           await reasoningSave;
-          state.currentProvider = provider.provider;
-          state.currentModel = model.id;
-          await persistVisibleThreadProfile();
+          if (record !== visibleThread() || project !== state.project) return;
+          const profile = { ...currentTurnProfile(), provider: provider.provider, model: model.id };
+          await persistVisibleThreadProfile(profile);
+          if (record !== visibleThread() || project !== state.project) return;
+          applyThreadTurnOptions(record);
+          updateChips();
           closeModelMenu();
           await loadInfo();
         } catch (error) {
@@ -8331,7 +8327,7 @@ function ensureReasoningLevels(refresh = false) {
   if (!state.project || (!refresh && state.reasoningLevels)) return Promise.resolve();
   const epoch = ++reasoningEpoch;
   const project = state.project;
-  return invoke("reasoning_levels", { project })
+  return invoke("reasoning_levels", modelInfoArgs(project))
     .then((info) => {
       if (epoch !== reasoningEpoch || state.project !== project) return;
       if (info) {
@@ -14068,26 +14064,18 @@ function toggleHelp() {
 /// Keep picks and keyboard cycling in the shared configuration.
 let reasoningSave = Promise.resolve();
 
-function persistVisibleThreadProfile() {
+async function persistVisibleThreadProfile(selection) {
   const record = visibleThread();
-  const session = record?.session || state.session;
-  const project = record?.worktree || record?.project || state.project;
-  record.turnOptions = currentTurnProfile();
-  if (!session || !project) return Promise.resolve(record.turnOptions);
-  return invoke("set_thread_profile", {
-    project,
-    id: session,
-    profile: {
-      provider: state.currentProvider || null,
-      model: state.currentModel || null,
-      reasoning: state.reasoningPicked ? state.reasoning : null,
-      agent: state.agent || null,
-    },
-  }).then((profile) => {
-    record.turnOptions = profile;
-    record.profileBound = true;
-    return profile;
-  });
+  const session = record.session || state.session;
+  const project = record.worktree || record.project || state.project;
+  const profile = selection || currentTurnProfile();
+  const stored = session && project
+    ? await invoke("set_thread_profile", { project, id: session, profile })
+    : profile;
+  record.turnOptions = stored;
+  // A draft has no session log yet. Its explicit model must survive project refreshes.
+  if (selection || (session && project)) record.profileBound = true;
+  return stored;
 }
 
 function setReasoning(level) {
@@ -15076,7 +15064,8 @@ function init() {
     const rows = [...el("model-list").children].filter((row) => row.tagName === "BUTTON");
     const index = rows.indexOf(document.activeElement);
     const step = event.key === "ArrowDown" ? 1 : -1;
-    rows[(index + step + rows.length) % rows.length]?.focus();
+    const start = index < 0 && step < 0 ? 0 : index;
+    rows[(start + step + rows.length) % rows.length]?.focus();
   });
   el("effort-slider").addEventListener("keydown", (event) => {
     if (stepEffort(event.key)) event.preventDefault();
@@ -15097,18 +15086,7 @@ function init() {
   });
   document.addEventListener("pointercancel", () => { effortDragging = false; });
   el("effort-reset").onclick = () => chooseEffort("auto");
-  const modelPage = el("model-page");
-  modelPage.addEventListener("pointerenter", (event) => {
-    if (event.pointerType === "touch" || event.buttons || effortDragging) return;
-    cancelModelHover();
-    modelHoverTimer = setTimeout(() => {
-      if (modelMenuOpen() && !el("model-summary").hidden && !effortDragging) showModelPicker();
-    }, 220);
-  });
-  for (const type of ["pointerleave", "pointerdown", "pointercancel"]) {
-    modelPage.addEventListener(type, cancelModelHover);
-  }
-  modelPage.onclick = () => showModelPicker();
+  el("model-page").onclick = () => showModelPicker();
   el("models-back").innerHTML = ICONS.back;
   el("models-back").onclick = () => {
     showModelSummary();
@@ -15119,7 +15097,10 @@ function init() {
     closeModelMenu(false);
   });
   window.addEventListener("resize", positionSettingsDropdowns);
-  el("model").onclick = () => (modelMenuOpen() ? closeModelMenu() : openModelMenu());
+  el("model").onclick = () => {
+    if (modelMenuOpen()) return closeModelMenu();
+    return hasReasoningLevels() || !state.reasoningLevels ? openReasoning() : openModels();
+  };
   el("settings-language").onchange = async () => {
     const select = el("settings-language");
     select.disabled = true;
@@ -15754,11 +15735,10 @@ function init() {
       return;
     }
     if (event.key === "Escape") {
-      // The catalog is the menu's second page: Escape steps back to the
-      // summary first, the way the Tauri window's does.
-      if (modelPickerShown()) {
+      if (modelMenuOpen()) {
         event.preventDefault();
-        showModelSummary();
+        if (modelPickerShown() && hasReasoningLevels()) el("models-back").click();
+        else closeModelMenu();
         return;
       }
       const railControl = Object.entries(RAIL_PANELS).find(([, [id]]) => !el(id).hidden && el(id).classList.contains("rail-panel"))?.[0];

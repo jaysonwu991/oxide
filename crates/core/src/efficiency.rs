@@ -231,13 +231,7 @@ pub(crate) struct ReadVersion {
 
 impl ReadVersion {
     pub fn capture(cwd: &Path, arguments: &str) -> Option<Self> {
-        let mut args: Value = serde_json::from_str(arguments).ok()?;
-        let object = args.as_object_mut()?;
-        object.remove("fresh");
-        object.entry("offset").or_insert(Value::from(1));
-        object.entry("limit").or_insert(Value::from(2000));
-        let path = object.get("path")?.as_str()?;
-        let full = cwd.join(path).canonicalize().ok()?;
+        let (key, full) = read_key(cwd, arguments, true)?;
         if crate::media::is_attachment_path(&full) {
             return None;
         }
@@ -245,25 +239,15 @@ impl ReadVersion {
         if !metadata.is_file() || metadata.len() > 8 * 1024 * 1024 {
             return None;
         }
-        let mut file = std::fs::File::open(&full).ok()?;
+        let file = std::fs::File::open(&full).ok()?;
         if !file.metadata().ok()?.is_file() {
             return None;
         }
-        let mut bytes = Vec::new();
-        Read::by_ref(&mut file)
-            .take(8 * 1024 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        if bytes.len() > 8 * 1024 * 1024 {
-            return None;
-        }
-        object.insert(
-            "path".into(),
-            Value::String(full.to_string_lossy().into_owned()),
-        );
-        Some(Self {
-            key: serde_json::to_string(&args).ok()?,
-            digest: Sha256::digest(&bytes).into(),
+        let mut digest = Sha256::new();
+        let size = std::io::copy(&mut file.take(8 * 1024 * 1024 + 1), &mut digest).ok()?;
+        (size <= 8 * 1024 * 1024).then(|| Self {
+            key,
+            digest: digest.finalize().into(),
         })
     }
 }
@@ -271,6 +255,7 @@ impl ReadVersion {
 #[derive(Default)]
 pub(crate) struct ReadReuse {
     entries: BTreeMap<String, (ReadVersion, String)>,
+    historical: BTreeMap<String, ([u8; 32], String)>,
 }
 
 impl ReadReuse {
@@ -290,67 +275,77 @@ impl ReadReuse {
     }
 
     pub fn retain_context(&mut self, messages: &[Message]) {
+        if self.entries.is_empty() && self.historical.is_empty() {
+            return;
+        }
         let available: HashSet<&str> = messages
             .iter()
-            .filter(|message| {
-                message.role == "tool"
-                    && !message.display().is_some_and(|text| {
-                        text.starts_with("[tool output compacted;") || text.starts_with("error:")
-                    })
+            .filter_map(|message| {
+                read_text_in_context(message).and(message.tool_call_id.as_deref())
             })
-            .filter_map(|message| message.tool_call_id.as_deref())
             .collect();
         self.entries
             .retain(|_, (_, id)| available.contains(id.as_str()));
+        self.historical
+            .retain(|_, (_, id)| available.contains(id.as_str()));
     }
 
-    /// Seeds this memory from reads already in the conversation, so a
-    /// follow-up turn points at a result it can still see instead of sending
-    /// the same file again: this memory lives for one run, while the
-    /// conversation outlives it.
-    ///
-    /// `render` re-runs a recorded call. An entry is kept only when the call
-    /// renders exactly the text the conversation holds, so a file edited since
-    /// that read is never offered for reuse.
-    pub fn seed(
-        &mut self,
-        cwd: &Path,
-        reads: &[RecordedRead],
-        render: impl Fn(&str) -> Option<String>,
-    ) -> usize {
-        let mut seeded = 0;
-        for read in reads {
-            let Some(version) = ReadVersion::capture(cwd, &read.arguments) else {
-                continue;
-            };
-            // `reads` is newest first, so an older read of the same range is
-            // already represented by the one kept here.
-            if self.entries.contains_key(&version.key) {
-                continue;
+    // Historical messages have no file digest. Compare their displayed text
+    // only when a permitted read actually asks for that range again.
+    pub fn seed(&mut self, cwd: &Path, messages: &[Message]) {
+        for (id, arguments, text) in recorded_reads(messages, 64) {
+            if let Some((key, _)) = read_key(cwd, arguments, false) {
+                self.historical
+                    .entry(key)
+                    .or_insert_with(|| (Sha256::digest(text).into(), id.to_owned()));
             }
-            if render(&read.arguments).as_deref() != Some(read.text.as_str()) {
-                continue;
-            }
-            self.remember(version, &read.id);
-            seeded += 1;
         }
-        seeded
+    }
+
+    pub fn historical_match(&self, cwd: &Path, arguments: &str, text: &str) -> Option<&str> {
+        if self.historical.is_empty() {
+            return None;
+        }
+        let (digest, id) = self.historical.get(&read_key(cwd, arguments, false)?.0)?;
+        (*digest == <[u8; 32]>::from(Sha256::digest(text))).then_some(id)
     }
 }
 
-/// A `read` result still present in the conversation, with the call that
-/// produced it.
-pub(crate) struct RecordedRead {
-    pub id: String,
-    pub arguments: String,
-    pub text: String,
+fn read_key(cwd: &Path, arguments: &str, canonical: bool) -> Option<(String, PathBuf)> {
+    let mut args: Value = serde_json::from_str(arguments).ok()?;
+    let (offset, limit) = crate::tools::read_range(&args).ok()?;
+    let object = args.as_object_mut()?;
+    let path = cwd.join(object.get("path")?.as_str()?);
+    let path = if canonical {
+        path.canonicalize().ok()?
+    } else {
+        path
+    };
+    object.insert("path".into(), Value::String(path.to_str()?.to_owned()));
+    object.remove("fresh");
+    object.insert("offset".into(), Value::from(offset));
+    object.insert("limit".into(), Value::from(limit));
+    Some((serde_json::to_string(&args).ok()?, path))
+}
+
+fn read_text_in_context(message: &Message) -> Option<&str> {
+    let MessageContent::Text(text) = message.content.as_ref()? else {
+        return None;
+    };
+    (message.role == "tool"
+        && !text.is_empty()
+        && !text.starts_with("[tool output compacted;")
+        && !text.starts_with("error:")
+        && !text.starts_with("Unchanged file and range;")
+        && !text.starts_with("Same read output;"))
+    .then_some(text)
 }
 
 /// The `read` results in `messages` whose content a later turn could reuse,
 /// newest first and bounded. A compacted, failed or reuse-pointer result is
 /// skipped: its content is not in the conversation, so re-reading the file is
 /// the only way to see it.
-pub(crate) fn recorded_reads(messages: &[Message], limit: usize) -> Vec<RecordedRead> {
+fn recorded_reads(messages: &[Message], limit: usize) -> Vec<(&str, &str, &str)> {
     let mut arguments: BTreeMap<&str, &str> = BTreeMap::new();
     for message in messages {
         for call in message.tool_calls.iter().flatten() {
@@ -376,21 +371,9 @@ pub(crate) fn recorded_reads(messages: &[Message], limit: usize) -> Vec<Recorded
         let Some(call) = arguments.get(id).copied() else {
             continue;
         };
-        let Some(text) = message.display() else {
-            continue;
-        };
-        if text.is_empty()
-            || text.starts_with("[tool output compacted;")
-            || text.starts_with("error:")
-            || text.starts_with("Unchanged file and range;")
-        {
-            continue;
+        if let Some(text) = read_text_in_context(message) {
+            reads.push((id, call, text));
         }
-        reads.push(RecordedRead {
-            id: id.to_string(),
-            arguments: call.to_string(),
-            text,
-        });
     }
     reads
 }
@@ -700,6 +683,22 @@ mod tests {
     }
 
     #[test]
+    fn keys_follow_the_effective_read_range_without_opening_the_file() {
+        let key = |arguments| read_key(Path::new("/project"), arguments, false).map(|v| v.0);
+        let range = key(r#"{"path":"missing","offset":"[2,3]"}"#);
+        assert!(range.is_some());
+        assert_eq!(
+            range,
+            key(r#"{"path":"missing","offset":2,"limit":2,"fresh":true}"#)
+        );
+        assert_ne!(
+            range,
+            key(r#"{"path":"missing","offset":[2,3],"limit":500}"#)
+        );
+        assert!(key(r#"{"path":"missing","offset":".2"}"#).is_none());
+    }
+
+    #[test]
     fn read_versions_follow_content_range_and_context_availability() {
         let dir = temp_dir();
         let path = dir.join("file.txt");
@@ -762,20 +761,16 @@ mod tests {
         let reads = recorded_reads(&messages, 64);
         assert_eq!(reads.len(), 2, "only uncompacted read results");
         let mut cache = ReadReuse::default();
-        let rendered = |arguments: &str| {
-            let path = serde_json::from_str::<Value>(arguments).ok()?["path"]
-                .as_str()?
-                .to_string();
-            Some(format!("1|{}", std::fs::read_to_string(path).ok()?))
-        };
-        assert_eq!(cache.seed(&dir, &reads, rendered), 1);
+        cache.seed(&dir, &messages);
         assert_eq!(
-            cache.previous(&ReadVersion::capture(&dir, &args).unwrap()),
+            cache.historical_match(&dir, &args, "1|hello"),
             Some("fresh")
         );
         assert!(cache
-            .previous(&ReadVersion::capture(&dir, &stale_args).unwrap())
+            .historical_match(&dir, &stale_args, "1|edited since")
             .is_none());
+        cache.retain_context(&[]);
+        assert!(cache.historical_match(&dir, &args, "1|hello").is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

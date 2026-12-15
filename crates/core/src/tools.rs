@@ -23,7 +23,7 @@ const MAX_OUTPUT_LINES: usize = 2_000;
 const MAX_LINE_LEN: usize = 1_000;
 const READ_MAX_BYTES: usize = MAX_OUTPUT_BYTES;
 const READ_MAX_LINES: usize = MAX_OUTPUT_LINES;
-const DEFAULT_READ_LINES: usize = READ_MAX_LINES;
+const DEFAULT_READ_LINES: usize = 500;
 /// An MCP result is structured data a server chose the shape of, so unlike a
 /// file read the model cannot narrow it with `offset`/`limit`, and unlike
 /// `grep` it cannot re-ask for less: whatever the server returned is the only
@@ -389,13 +389,13 @@ pub fn specs_for_scope(mcp: &McpRegistry, scope: PathScope<'_>) -> Vec<ToolSpec>
     let mut specs = vec![
         spec(
             "read",
-            &format!("Read a file. Text files are returned with line numbers; image (png/jpg/gif/webp) and PDF files are returned as viewable attachments. If `path` is a directory, its entries are listed instead.{read_scope} A line longer than 1000 characters is split into continuation chunks (`N|`, `N+|`, …), and `offset`/`limit` count those display lines, so an over-long line (a minified JSON value) can be paged through instead of being cut off."),
+            &format!("Read numbered text, attach an image or PDF, or list a directory.{read_scope} Prefer focused ranges. Lines split every 1000 characters (`N|`, then `N+|`); offset and limit count display lines."),
             json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": path_description },
                     "offset": { "type": "integer", "description": "1-based display line to start from (text only; a long line counts once per chunk)" },
-                    "limit": { "type": "integer", "description": "Maximum number of display lines to return (text only, default 2000)" },
+                    "limit": { "type": "integer", "description": format!("Display lines (default {DEFAULT_READ_LINES}, max {READ_MAX_LINES})") },
                     "fresh": { "type": "boolean", "description": "Return full content even if this file and range were already read unchanged in this run" }
                 },
                 "required": ["path"]
@@ -1213,13 +1213,24 @@ fn embedded_absolute_paths(command: &str) -> Vec<&str> {
     paths
 }
 
-/// The text a `read` call renders right now, used to confirm that a result
-/// already in the conversation still matches the file before that result is
-/// offered for reuse instead of the content. A directory listing or an
-/// attachment answers `None`, since neither is a reusable file read.
-pub(crate) fn read_text(cwd: &Path, args: &Value) -> Option<String> {
-    let output = read(cwd, args).ok()?;
-    (!output.is_error && output.media.is_empty()).then_some(output.text)
+pub(crate) fn read_range(args: &Value) -> Result<(usize, usize)> {
+    // A present-but-unparseable value (some models emit `"offset": ".130"`)
+    // must fail instead of silently restarting at line 1.
+    let offset = strict_int_arg(args, "offset")?.unwrap_or(1).max(1);
+    // Clamp to the read budget so the page (plus the `more lines` pointer the
+    // caller appends) never exceeds what `output_limits` allows and gets the
+    // continuation hint cut off by the central truncation. A model that asks
+    // for a range (`"offset": [820, 850]`) gets that span rather than the
+    // default page.
+    let limit = match strict_int_arg(args, "limit")? {
+        Some(limit) => limit,
+        None => args
+            .get("offset")
+            .and_then(range_len)
+            .unwrap_or(DEFAULT_READ_LINES),
+    }
+    .clamp(1, READ_MAX_LINES);
+    Ok((offset, limit))
 }
 
 fn read(cwd: &Path, args: &Value) -> Result<ToolOutput> {
@@ -1246,23 +1257,7 @@ fn read(cwd: &Path, args: &Value) -> Result<ToolOutput> {
         ));
     }
 
-    // A present-but-unparseable value (some models emit `"offset": ".130"`)
-    // must fail instead of silently restarting at line 1.
-    let offset = strict_int_arg(args, "offset")?.unwrap_or(1).max(1);
-    // Clamp to the read budget so the page (plus the `more lines` pointer the
-    // caller appends) never exceeds what `output_limits` allows and gets the
-    // continuation hint cut off by the central truncation. A model that asks
-    // for a range (`"offset": [820, 850]`) gets that span rather than the
-    // default page.
-    let limit = match strict_int_arg(args, "limit")? {
-        Some(limit) => limit,
-        None => args
-            .get("offset")
-            .and_then(range_len)
-            .unwrap_or(DEFAULT_READ_LINES),
-    }
-    .clamp(1, READ_MAX_LINES);
-
+    let (offset, limit) = read_range(args)?;
     let bytes = std::fs::read(&full).map_err(|err| {
         let error = media::read_error(&full, &err);
         match missing_path_suffix(path, &full, &err) {
@@ -1281,74 +1276,66 @@ fn read(cwd: &Path, args: &Value) -> Result<ToolOutput> {
         }
     };
 
-    let lines: Vec<&str> = content.lines().collect();
-    // A long line is served in chunks so it can still be paged through; each
-    // chunk is one display line, which is what `offset`/`limit` count.
-    let total: usize = lines
-        .iter()
-        .map(|line| line.chars().count().max(1).div_ceil(MAX_LINE_LEN))
-        .sum();
+    // Count the whole file for the continuation hint, but only split and
+    // format lines intersecting this page.
+    use std::fmt::Write as _;
     let budget = READ_MAX_BYTES.saturating_sub(128);
-    let mut numbered: Vec<String> = Vec::new();
-    let mut used = 0usize;
-    let mut display = 0usize;
-    let mut next_offset: Option<usize> = None;
-    'outer: for (file_index, line) in lines.iter().enumerate() {
-        for (chunk_index, chunk) in line_chunks(line).into_iter().enumerate() {
-            display += 1;
-            if display < offset {
+    let mut out = String::new();
+    let mut total = 0;
+    let mut emitted = 0;
+    let mut full_page = false;
+    for (file_index, line) in content.lines().enumerate() {
+        let count = if line.len() <= MAX_LINE_LEN {
+            1
+        } else {
+            line.chars().count().div_ceil(MAX_LINE_LEN)
+        };
+        let start = total;
+        total += count;
+        if full_page || total < offset {
+            continue;
+        }
+        let mut rest = line;
+        for index in 0..count {
+            let end = if index + 1 == count {
+                rest.len()
+            } else {
+                rest.char_indices().nth(MAX_LINE_LEN).unwrap().0
+            };
+            let (chunk, tail) = rest.split_at(end);
+            rest = tail;
+            if start + index + 1 < offset {
                 continue;
             }
-            if numbered.len() >= limit {
-                next_offset = Some(display);
-                break 'outer;
+            let before = out.len();
+            if emitted > 0 {
+                out.push('\n');
             }
-            let prefix = if chunk_index == 0 {
-                format!("{}|", file_index + 1)
-            } else {
-                format!("{}+|", file_index + 1)
-            };
-            let entry = format!("{prefix}{chunk}");
-            if !numbered.is_empty() && used + entry.len() + 1 > budget {
-                next_offset = Some(display);
-                break 'outer;
+            let continuation = if index == 0 { "" } else { "+" };
+            write!(out, "{}{continuation}|{chunk}", file_index + 1).unwrap();
+            if out.len() + 1 > budget {
+                out.truncate(before);
+                full_page = true;
+                break;
             }
-            used += entry.len() + 1;
-            numbered.push(entry);
+            emitted += 1;
+            if emitted == limit {
+                full_page = true;
+                break;
+            }
         }
     }
-
-    let mut out = numbered.join("\n");
-    if let Some(next) = next_offset {
-        out.push_str(&format!(
+    let consumed = (offset - 1) + emitted;
+    if total > consumed {
+        write!(
+            out,
             "\n... [{} more lines; use offset={}]",
-            total + 1 - next,
-            next
-        ));
+            total - consumed,
+            consumed + 1
+        )
+        .unwrap();
     }
     Ok(ToolOutput::text(out))
-}
-
-/// Splits a line into chunks of at most `MAX_LINE_LEN` characters so a very
-/// long line (a minified JSON value, a wide table row) can be paged through
-/// with `read`'s `offset`/`limit` instead of being cut off at the first chunk.
-fn line_chunks(line: &str) -> Vec<&str> {
-    if line.chars().count() <= MAX_LINE_LEN {
-        return vec![line];
-    }
-    let mut chunks = Vec::new();
-    let mut start = 0;
-    let mut count = 0;
-    for (index, _) in line.char_indices() {
-        if count == MAX_LINE_LEN {
-            chunks.push(&line[start..index]);
-            start = index;
-            count = 0;
-        }
-        count += 1;
-    }
-    chunks.push(&line[start..]);
-    chunks
 }
 
 /// Reject increases in U+FFFD as likely encoding corruption while allowing
@@ -12883,6 +12870,25 @@ mod tests {
         );
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn read_defaults_to_a_focused_page_and_supports_explicit_larger_ranges() {
+        let dir = std::env::temp_dir().join(format!("oxide_page_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("file"), "line\n".repeat(2000)).unwrap();
+        let page = read(&dir, &json!({"path":"file"})).unwrap().text;
+        let all = read(&dir, &json!({"path":"file","limit":2000}))
+            .unwrap()
+            .text;
+        assert!(page.ends_with("500|line\n... [1500 more lines; use offset=501]"));
+        assert!(all.ends_with("2000|line"));
+        assert!(page.len() * 4 < all.len());
+        assert!(read(&dir, &json!({"path":"file","offset":usize::MAX}))
+            .unwrap()
+            .text
+            .is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

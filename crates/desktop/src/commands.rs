@@ -344,10 +344,10 @@ pub async fn reorder_projects(
 
 /// Provider/model resolved from the same `config.json` the CLI uses, plus the
 /// project's trust state so the UI can prompt before loading project resources.
-pub async fn project_info(project: String, state: &DesktopState) -> CmdResult<Value> {
-    let manager = state.manager.lock().await;
+pub async fn project_info(project: String, profile: Option<ExecutionProfile>) -> CmdResult<Value> {
     let path = PathBuf::from(&project);
-    let config = manager.config_for(&path).map_err(err)?;
+    let config = crate::manager::load_project_config_selected(&path, &profile.unwrap_or_default())
+        .map_err(err)?;
     Ok(project_info_value(&config, &path))
 }
 
@@ -410,12 +410,14 @@ pub fn git_info(project: String) -> CmdResult<crate::GitView> {
 /// The model cache is warmed from the provider's listing when it is cold, so the
 /// picker narrows the first time it is opened rather than only after a model
 /// catalog was fetched.
-pub async fn reasoning_levels(project: String, state: &DesktopState) -> CmdResult<Value> {
+pub async fn reasoning_levels(
+    project: String,
+    profile: Option<ExecutionProfile>,
+) -> CmdResult<Value> {
     let path = PathBuf::from(&project);
-    let mut config = {
-        let manager = state.manager.lock().await;
-        manager.config_for(&path).map_err(err)?
-    };
+    let mut config =
+        crate::manager::load_project_config_selected(&path, &profile.unwrap_or_default())
+            .map_err(err)?;
     config.ensure_reasoning_supported(Some(&path)).await;
     Ok(json!({
         "reasoning": config.reasoning.label(),
@@ -2458,7 +2460,9 @@ pub async fn dispatch(
         "unarchive_session" => {
             command_value(unarchive_session(arg(&args, "id")?, arg(&args, "pinned")?, &state).await)
         }
-        "project_info" => command_value(project_info(arg(&args, "project")?, &state).await),
+        "project_info" => command_value(
+            project_info(arg(&args, "project")?, optional_arg(&args, "profile")?).await,
+        ),
         "git_info" => command_value(git_info(arg(&args, "project")?)),
         "worktrees" => command_value(worktrees(arg(&args, "project")?)),
         "create_worktree" => command_value(
@@ -2493,7 +2497,9 @@ pub async fn dispatch(
             )
             .await,
         ),
-        "reasoning_levels" => command_value(reasoning_levels(arg(&args, "project")?, &state).await),
+        "reasoning_levels" => command_value(
+            reasoning_levels(arg(&args, "project")?, optional_arg(&args, "profile")?).await,
+        ),
         "set_project_trust" => command_value(
             set_project_trust(arg(&args, "project")?, arg(&args, "trusted")?, &state).await,
         ),

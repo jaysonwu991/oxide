@@ -125,6 +125,13 @@ describe("the rows offered for a token", () => {
     );
   });
 
+  it("keeps exact paths and names ahead of hundreds of prefix matches", () => {
+    const files = Array.from({ length: 500 }, (_, i) => `a/${i}/lib.rs.bak`);
+    files.push("b/lib.rs", "lib.rs");
+    const rows = atSuggestions(files.sort(), token("@LIB.RS"), 2);
+    assert.deepEqual(rows.map((row) => row.label), ["lib.rs", "b/lib.rs"]);
+  });
+
   it("matches case-insensitively", () => {
     assert.deepEqual(
       rows("@AGENT").map((row) => row.label),

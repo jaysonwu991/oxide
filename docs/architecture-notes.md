@@ -50,8 +50,9 @@ without them is a final answer, so reopened threads infer the same phases.
 All three front-ends retain a phase received before its first text delta without
 creating an empty bubble or relabeling the previous committed message. Step
 completion, retry and new-turn boundaries reset the pending phase.
-Adjacent tool calls use compact action counts (for example `Read 2 · Searched 1`)
-in TUI, Desktop and VS Code. A successful later call does not establish that a
+Desktop pairs each progress update with one muted, expandable action description,
+including for single calls. The expanded header, TUI and VS Code use compact
+action counts (for example `Read 2 · Searched 1`). A successful later call does not establish that a
 failed edit recovered; grouped failures remain explicit. TUI history joins
 results to calls by ID to preserve names and arguments. Desktop and extension
 summary helpers and shared action vocabulary are checked together. Graphical

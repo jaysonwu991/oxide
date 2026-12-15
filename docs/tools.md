@@ -27,7 +27,7 @@ A server's `timeout` (seconds, default 60) bounds one request.
 
 | Tool | Parameters |
 | --- | --- |
-| `read` | `path`, `offset?` (1-based), `limit?` (default 2000 lines) |
+| `read` | `path`, `offset?` (1-based), `limit?` (default 500 lines, maximum 2000) |
 | `write` | `path`, `content` |
 | `edit` | `path`, `edits: [{ oldText, newText }]` |
 | `bash` | `command`, `timeout?` in milliseconds (default 120000) |
@@ -296,11 +296,10 @@ have changed the inputs since the previous check.
 
 ## Output limits
 
-Tool results are capped before they enter the model's context, at Pi's own
-budget: 2000 lines or 50 KB, whichever is hit first. `read`, `bash`, `grep`,
-`find`, `ls` and `webfetch` all use it, so a whole source file, a failing build's
-tail or a large match set arrives in one call instead of several paged round
-trips. `write` and `edit` keep a smaller confirmation budget (120 lines / 3 KB),
+Tool results are capped at 2000 lines or 50 KB before entering model context.
+For text files, `read` defaults to 500 display lines to keep exploratory reads
+small. Use the returned `offset` for the next page or set `limit: 2000` when a
+larger range is useful. `write` and `edit` keep a smaller confirmation budget (120 lines / 3 KB),
 and a connected MCP tool (`<server>__<tool>`) uses the same 2000 / 50 KB: its
 result is structured data whose shape the server chose, so unlike a file read it
 cannot be narrowed with `offset`/`limit` and unlike a search it cannot be
