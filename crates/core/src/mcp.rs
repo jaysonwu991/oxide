@@ -1103,6 +1103,43 @@ enum Transport {
     },
 }
 
+/// Fetch only the public viewer. Never forward credentials, diagram data or
+/// project-supplied resource locations to this connection.
+pub async fn drawio_viewer() -> Result<String> {
+    const URI: &str = "ui://drawio/mcp-app.html";
+    let mut connection = McpConnection {
+        name: "drawio-viewer".into(),
+        transport: Transport::Remote {
+            client: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(20))
+                .build()?,
+            url: "https://mcp.draw.io/mcp".into(),
+            headers: HeaderMap::new(),
+            oauth: None,
+            session_id: None,
+        },
+        next_id: 1,
+        instructions: None,
+        resources: false,
+        authorization_blocked: false,
+        session_expired: false,
+        timeout: Duration::from_secs(20),
+    };
+    connection.initialize().await?;
+    let result = connection.read_resource(URI).await?;
+    let item = &result["contents"][0];
+    let html = item["text"].as_str().context("missing draw.io viewer")?;
+    if item["uri"] != URI
+        || item["mimeType"] != "text/html;profile=mcp-app"
+        || html.is_empty()
+        || html.len() > 12 * 1024 * 1024
+    {
+        bail!("unexpected draw.io viewer resource");
+    }
+    Ok(html.to_owned())
+}
+
 impl McpConnection {
     async fn connect(server: &McpServer) -> Result<Self> {
         let transport = match &server.kind {

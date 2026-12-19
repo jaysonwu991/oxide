@@ -6080,6 +6080,7 @@ function placeTool(tool, transcript = runTranscript()) {
   tool.activity = activity;
   activity.tools.push(tool);
   activity.body.appendChild(tool.block);
+  if (tool.preview) activity.block.appendChild(tool.preview);
   paintToolActivity(activity);
 }
 
@@ -6322,6 +6323,10 @@ function finishTool(tool, output, { isError = false, diff = null, elapsed = 0, a
       strip.appendChild(openableImage(attachment.dataUrl, attachment.name));
     }
     tool.block.appendChild(strip);
+  }
+  if (!isError && globalThis.OxideDrawio && tool.name.startsWith("drawio__")) {
+    tool.preview = globalThis.OxideDrawio.card(tool.name, toolArgs(tool.args), tool.full, invoke, openExternal);
+    if (tool.preview && tool.activity) tool.activity.block.appendChild(tool.preview);
   }
   tool.inline = Boolean(diff);
   tool.isError = isError;

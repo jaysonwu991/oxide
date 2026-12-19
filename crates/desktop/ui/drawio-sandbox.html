@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://viewer.diagrams.net; style-src 'unsafe-inline' https://fonts.googleapis.com https://viewer.diagrams.net https://app.diagrams.net; img-src data: blob: https://viewer.diagrams.net https://app.diagrams.net https://icons.diagrams.net; connect-src https://viewer.diagrams.net https://app.diagrams.net https://fonts.googleapis.com https://fonts.gstatic.com; font-src data: https://fonts.gstatic.com https://viewer.diagrams.net; frame-src 'self'; base-uri 'none'; form-action 'none'">
+<title>draw.io viewer sandbox</title>
+<style>body { margin: 0 } iframe { display: block; width: 100%; height: 100vh; border: 0 }</style>
+<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="draw.io"></iframe>
+<script>
+const frame = document.querySelector("iframe");
+let port, input, theme, initialized = false;
+window.addEventListener("message", (event) => {
+  if (event.source === parent && !port && event.ports.length === 1) {
+    port = event.ports[0];
+    input = event.data.input;
+    theme = event.data.theme;
+    frame.srcdoc = event.data.html;
+    return;
+  }
+  const rpc = event.data;
+  if (!port || event.source !== frame.contentWindow || rpc?.jsonrpc !== "2.0") return;
+  const send = (body) => frame.contentWindow.postMessage({ jsonrpc: "2.0", ...body }, "*");
+  const id = rpc.id;
+  if (rpc.method === "ui/initialize" && !initialized && typeof rpc.params?.protocolVersion === "string") {
+    initialized = true;
+    send({ id, result: {
+      protocolVersion: rpc.params.protocolVersion,
+      hostInfo: { name: "Oxide Desktop", version: "1" },
+      hostCapabilities: { openLinks: {} },
+      hostContext: { theme, displayMode: "inline", platform: "desktop" },
+    } });
+  } else if (initialized && rpc.method === "ui/notifications/initialized") {
+    send({ method: "ui/notifications/tool-input", params: { arguments: input } });
+    send({ method: "ui/notifications/tool-result", params: {
+      content: [{ type: "text", text: JSON.stringify(input) }],
+    } });
+    port.postMessage("ready");
+  } else if (initialized && rpc.method === "ui/open-link" &&
+      typeof rpc.params?.url === "string" && rpc.params.url.startsWith("https://app.diagrams.net/")) {
+    port.postMessage(rpc.params.url);
+    send({ id, result: {} });
+  } else if (id != null && rpc.method) {
+    send({ id, error: { code: -32601, message: "Unsupported viewer request" } });
+  }
+});
+</script>
+</html>
