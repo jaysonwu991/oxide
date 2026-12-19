@@ -60,8 +60,10 @@ a built-in. If a command or prompt claims the short name, use
 - Global scope: `~/.oxide/` and the platform Oxide config directory (the latter
   has higher precedence)
 
-This repository keeps its own agents, commands, prompts, skills, and plugins in
-`.oxide/`.
+This repository ships agents, commands and skills in `.oxide/`. Commands take
+precedence over same-named prompt templates. Use `/review` for local changes
+or `/review staged` for the index alone. `/lint` checks formatting without
+editing files. Use `/lint --fix` to request repairs.
 
 Local MCP servers run from the project root, including when the app was launched
 from another directory or the CLI is in a project subdirectory. Plugin servers
@@ -79,11 +81,11 @@ conversation). For example:
 
 ```markdown
 ---
-description: Lint the crate and fix every warning.
+description: Check the crate for warnings.
 agent: build
 ---
 
-Run `cargo clippy --all-targets -- -D warnings` and fix each finding.
+Run `cargo clippy --all-targets -- -D warnings` and report any findings.
 ```
 
 ## Claude Code compatibility

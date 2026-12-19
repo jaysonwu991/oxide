@@ -1,13 +1,15 @@
 ---
-description: Run the test suite and summarize failures.
+description: Run scoped Rust, Desktop UI or VS Code tests and explain failures.
 agent: build
 ---
 
-Run the `oxide` test suite.
+Default to `cargo test` at the root. For Desktop Rust tests, use
+`cargo test` in `crates/desktop`. Apply requested Cargo filters once.
+For Desktop UI, run `node crates/desktop/check-app.mjs` and any relevant
+specialized checks from the root. For VS Code, run `pnpm test` in
+`editors/vscode`.
 
-1. Run `cargo test $ARGUMENTS`.
-2. Summarize passed/failed counts.
-3. For each failure, show the assertion and the smallest likely cause, then
-   propose a fix. Do not edit production code without confirmation.
+Report counts where available. Distinguish setup failures from failed
+assertions and identify the smallest reproduction for each distinct failure.
 
-Extra arguments: $ARGUMENTS
+User scope and options: $ARGUMENTS

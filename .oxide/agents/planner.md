@@ -19,6 +19,10 @@ workspace's parity requirements: shared behavior belongs in `oxide-core`, while
 the CLI, desktop app, and VS Code extension may each need their own adapter and
 tests.
 
+For changes to project resources, distinguish project trust from tool
+approval. For UI work, include keyboard access and conversation isolation
+when affected. Check shared assets before proposing duplicate UI changes.
+
 End with:
 
 - Files to modify and any files to add.
