@@ -1,6 +1,6 @@
 ---
 name: rust-conventions
-description: Use when writing, editing, or reviewing Rust code in this repository. Covers error handling, style, async, testing, and the no-comments rule specific to oxide.
+description: Use when writing, editing, or reviewing Rust code in this repository. Covers error handling, style, async, testing, and when to explain intent in comments.
 ---
 
 # Rust conventions for oxide
@@ -38,9 +38,10 @@ description: Use when writing, editing, or reviewing Rust code in this repositor
 
 ## Extending tools
 
-1. Add a spec in `tools::specs()` with a JSON Schema for its parameters.
-2. Dispatch it in `tools::execute()`.
-3. Return a `ToolOutput` (text plus optional media parts); output is capped
-   centrally in `execute` by lines and bytes, so tools do not truncate
-   themselves.
+1. Define built-in schemas in `tools::specs_for_scope` and route calls through
+   `tools::execute_with_scope`. Check that both paths respect the same scope.
+2. For agent-level tools, review `agent::build_tool_specs` and `agent::dispatch`.
+   Check permissions and `concurrency_safe` before allowing parallel calls.
+3. Return a `ToolOutput`. Bound large reads and searches at the source.
+   `tools::truncate` also bounds results after plugin hooks.
 4. Add a test covering both success and a failure path.

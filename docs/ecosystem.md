@@ -62,8 +62,9 @@ a built-in. If a command or prompt claims the short name, use
 
 This repository ships agents, commands and skills in `.oxide/`. Commands take
 precedence over same-named prompt templates. Use `/review` for local changes
-or `/review staged` for the index alone. `/lint` checks formatting without
-editing files. Use `/lint --fix` to request repairs.
+or `/review staged` for the index alone. By default `/lint` checks Rust
+formatting and runs Clippy. Use `/lint vscode` for TypeScript checks or
+`/lint --fix` to request repairs.
 
 Local MCP servers run from the project root, including when the app was launched
 from another directory or the CLI is in a project subdirectory. Plugin servers

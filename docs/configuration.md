@@ -169,26 +169,29 @@ a client that cannot link `oxide-core` keeps no copy of the tables:
 
 ```
 oxide command [--json]                  # the slash-command catalog
-oxide model [--json] [--active]         # the catalogs of the logged-in providers
+oxide model [--json] [--active] [--refresh]
 oxide provider [--json]                 # every provider, with its credential state
 oxide reasoning [--json] [--refresh] [--model <MODEL>]
 oxide context [--json] [--model <MODEL>] # the window a run resolves, and the key facts
 oxide login <provider> [--key-stdin] [--model <MODEL>] [--base-url <URL>] [--json]
 oxide logout [provider] [--json]
 oxide select --model <MODEL> [--provider <PROVIDER>] | --reasoning <LEVEL>
-oxide language [show|set <en-GB|zh-CN>] [--json]
+oxide language [show|set <en-GB|zh-CN>] [--project <dir>] [--json]
 oxide approval list|clear [--project <dir>] [--json]
 oxide trust show|set <trusted|untrusted> [--project <dir>] [--json]
 oxide change show <path> --baseline <rev> [--project <dir>]
 oxide change undo --baseline <rev> [--after <rev>] [--project <dir>]
-oxide worktree list|create|remove [name] [--project <dir>] [--json]
-oxide worktree branch <name> <branch> | handoff <id> --source <dir> [--to-worktree]
+oxide worktree list [--project <dir>] [--json]
+oxide worktree create [name] [--base <ref>] [--detached] [--copy-changes] [--source <dir>] [--project <dir>] [--json]
+oxide worktree remove <name> [--project <dir>] [--json]
+oxide worktree branch <name> <branch> [--project <dir>] [--json]
+oxide worktree handoff <id> --source <dir> [--to-worktree] [--project <dir>] [--json]
 oxide clipboard --json
 ```
 
 | Flag | Description |
 | --- | --- |
-| `[PROMPT]...` | Prompt words. `@path` reads a file into the prompt (images and PDFs become attachments). Providing one implies non-interactive mode. |
+| `[PROMPT]...` | Prompt words. `@path` reads a file into the prompt (images and PDFs become attachments). Providing one implies non-interactive mode. Put options before the first prompt word or file reference. |
 | `-m, --model <MODEL>` | Model to use (overrides config). |
 | `--provider <PROVIDER>` | Provider name (overrides config). |
 | `--agent <AGENT>` | Agent to run, from `.oxide/agents` (or `.claude/agents`). |
@@ -232,6 +235,9 @@ oxide clipboard --json
 | `OXIDE_COMPACTION_RESERVE_TOKENS` | Tokens reserved for the response before compaction triggers. |
 | `OXIDE_COMPACTION_MAX_HISTORY_TOKENS` | Estimated history size that triggers earlier compaction; default 96000, 0 disables this extra threshold. |
 | `OXIDE_COMPACTION_KEEP_RECENT_TOKENS` | Recent tokens kept verbatim when compacting. |
+| `OXIDE_BROWSER_SIDECAR` | Enable [local browser control](tools.md#work-items-workers-and-the-browser) with `1`, `true`, `on` or `yes`. |
+| `OXIDE_BROWSER_SIDECAR_URL` | Enable browser control and specify an external sidecar. Set the token too, or Oxide starts a local sidecar on first use. |
+| `OXIDE_BROWSER_SIDECAR_TOKEN` | Token sent with each action when using the external sidecar. |
 | `OXIDE_TRUNCATION_DIR` | Directory for saved truncated tool output (default `truncated/` in the config dir). |
 | `OXIDE_NOTIFY_ON_COMPLETE` / `OXIDE_NOTIFY_SOUND` | Override the desktop-notification flags (`/notify`). |
 | `OXIDE_CACHE_WARMING` | Enable/disable keeping the prompt cache warm between turns (`cacheWarming` in `settings.json`). |

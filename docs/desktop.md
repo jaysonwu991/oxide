@@ -13,7 +13,9 @@ visible in sent messages; image thumbnails open a larger preview. Text paste
 keeps its normal editing behaviour. Switching drafts or sending while a file is
 being read cancels that pending read rather than attaching it to another draft.
 
-The composer's Work item chip opens the project's durable work items. An item
+Use the composer's **Work item** chip to create the first item in a project.
+The [worker tools](tools.md#work-items-workers-and-the-browser) require an
+active item in the shared store and a top-level session. An item
 records the brief, acceptance checks, dependencies, worker session, checkout,
 branch, status and pull request; selecting one binds it to the thread. Activity
 promotes `needs_you`, blocked and failed items beside queued, running and failed
@@ -72,7 +74,7 @@ graph TD
 
 ```sh
 cd crates/desktop
-pnpm install
+pnpm install --frozen-lockfile  # installs Mermaid and prepares Monaco
 node ../../scripts/prepare-diagrams.mjs desktop
 cargo run
 ```

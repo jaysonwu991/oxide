@@ -1,9 +1,8 @@
-//! Shared agent core for the oxide CLI and desktop app.
+//! Shared agent core for the Oxide CLI, Desktop and VS Code.
 //!
-//! Everything the agent needs to run — configuration, providers, tools, MCP,
-//! sessions, snapshots, plugins and the agent loop — lives here so the terminal
-//! CLI and the desktop front-end share one implementation and the same
-//! on-disk configuration.
+//! Desktop embeds the core. VS Code runs the CLI in RPC mode. Keeping
+//! configuration, sessions, providers and tool dispatch here lets both
+//! paths use the same on-disk state and agent loop.
 
 pub mod agent;
 pub mod approval;

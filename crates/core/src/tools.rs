@@ -14,7 +14,7 @@ use std::sync::{Arc, OnceLock};
 use tokio::io::AsyncReadExt;
 use tokio::time::{timeout, Duration};
 
-/// Pi's truncation budget (`core/tools/truncate.ts`): 2000 lines or 50 KB,
+/// Pi's truncation budget (`core/tools/truncate.ts`): 2,000 lines or 50 KiB,
 /// whichever is hit first. A smaller cap is not a speed win — it turns one
 /// call into several paged round trips and hides the tail of a failing build
 /// from the model, which is exactly the output the next step needs.
@@ -24,11 +24,8 @@ const MAX_LINE_LEN: usize = 1_000;
 const READ_MAX_BYTES: usize = MAX_OUTPUT_BYTES;
 const READ_MAX_LINES: usize = MAX_OUTPUT_LINES;
 const DEFAULT_READ_LINES: usize = 500;
-/// An MCP result is structured data a server chose the shape of, so unlike a
-/// file read the model cannot narrow it with `offset`/`limit`, and unlike
-/// `grep` it cannot re-ask for less: whatever the server returned is the only
-/// answer available. It gets the same budget as the built-ins, with the record
-/// elision below keeping a JSON answer readable rather than cut mid-token.
+/// MCP uses the default budget. Eliding complete records first preserves
+/// usable JSON when a server returns more data than fits in context.
 const MCP_OUTPUT_BYTES: usize = MAX_OUTPUT_BYTES;
 const MCP_OUTPUT_LINES: usize = MAX_OUTPUT_LINES;
 const TRUNCATION_RETENTION_SECS: u64 = 7 * 24 * 60 * 60;
@@ -6684,17 +6681,13 @@ enum Keep {
     Tail,
     /// A file read or a listing: the beginning is the answer.
     Head,
-    /// An MCP result: the summary is at the top and the detail at the bottom,
-    /// so half the budget is taken from each end rather than discarding one.
+    /// Keep both ends of MCP text so a summary and a trailing cursor can survive.
     Middle,
 }
 
-/// Cap tool output so a single result cannot dominate the context window. The
-/// preview uses a tool-specific line and byte budget, kept from the end
-/// [`Keep`] names for that tool, and a server's JSON answer is elided on record
-/// boundaries rather than at a byte offset. When content is dropped, the full
-/// text is saved under the Oxide config dir and the result points at it so the
-/// model can inspect the full output without re-running the tool.
+/// Bound the preview without losing the location of a previously saved result.
+/// Try record-aware elision for MCP JSON before falling back to [`Keep`].
+/// A full-output pointer is included only when the original could be saved.
 pub(crate) fn truncate(name: &str, output: String) -> String {
     truncate_into(name, output, truncation_dir().as_deref())
 }
@@ -6807,10 +6800,8 @@ fn head_cut(text: &str, max_bytes: usize) -> usize {
     cut
 }
 
-/// Keeps the head and the tail, half of each budget apiece, with a marker
-/// naming what the middle left out. A server's result is usually a summary
-/// followed by its detail and totals, and keeping one end alone discards the
-/// half that answers the call.
+/// Split a single limiting budget evenly. If a line cut still exceeds the
+/// byte budget, `cut_middle_parts` reserves more bytes for the summary.
 fn middle_preview(lines: &[&str], max_bytes: usize, max_lines: usize) -> (String, usize, usize) {
     let (head_lines, tail_lines, dropped_lines) = if lines.len() > max_lines {
         let head = max_lines / 2;
@@ -7115,9 +7106,7 @@ fn output_limits(name: &str) -> (usize, usize) {
         // One extra line for the `… more lines; use offset=` pointer, so a
         // full page of `read` output is never trimmed by the central cap.
         "read" => (READ_MAX_BYTES, READ_MAX_LINES + 1),
-        // A server's result is structured data, not a file: it needs more room
-        // than the generic cap, and it is the one output a reader cannot
-        // narrow with `offset`/`limit` or a tighter query.
+        // Resource listings and reads use the same policy as server tools.
         _ if is_mcp_tool(name) => (MCP_OUTPUT_BYTES, MCP_OUTPUT_LINES),
         _ => (MAX_OUTPUT_BYTES, MAX_OUTPUT_LINES),
     }
@@ -12737,8 +12726,8 @@ mod tests {
 
     #[test]
     fn a_single_line_json_result_keeps_both_ends() {
-        // Most MCP servers answer with one line of JSON, so the line count is
-        // never exceeded and only the byte budget bites.
+        // This single-line fixture fits the default byte budget. Check that
+        // the summary and pagination token both reach the caller.
         let output = format!(
             "{{\"summary\":\"start marker\",\"rows\":[{}],\"nextPageToken\":\"end marker\"}}",
             "\"x\",".repeat(8000)

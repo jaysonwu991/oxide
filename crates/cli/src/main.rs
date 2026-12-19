@@ -39,6 +39,8 @@ struct Cli {
     command: Option<Command>,
 
     /// Prompt words and `@file` references (Pi-style `oxide @file "message"`)
+    // Once the prompt starts, flag-like text belongs to it. Keep options
+    // such as --image before the first positional argument in examples.
     #[arg(
         value_name = "PROMPT",
         trailing_var_arg = true,

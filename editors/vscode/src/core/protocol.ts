@@ -1,6 +1,6 @@
 // Wire events from `oxide --mode rpc` and the transcript state machine the
 // chat view renders. This module deliberately imports nothing from `vscode` so
-// it can be unit tested under plain node (`node --test out/test/`).
+// `pnpm test` can exercise the protocol in Node.js without an extension host.
 //
 // The extension owns the transcript; the webview is a dumb renderer that
 // applies the `ViewMessage`s produced here. Every event-to-DOM decision is

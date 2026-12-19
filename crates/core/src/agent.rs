@@ -2481,6 +2481,8 @@ fn build_tool_specs(
         specs.push(browser_spec());
     }
     specs.retain(|spec| tool_enabled(config, &spec.function.name));
+    // Title generation is session metadata. Its one-off offer bypasses the
+    // ordinary tool allowlist, matching the early return in dispatch.
     if offer_session_title && needs_session_title(runtime, depth) {
         specs.push(session_title_spec());
     }

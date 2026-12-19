@@ -82,9 +82,10 @@ editors/vscode/
     icon.png          extension icon: a copy of the desktop app's app icon
 ```
 
-`shared/diagrams.js`, `shared/diagrams.css` and their lifecycle checks are the
-repository's own, and `scripts/prepare-diagrams.mjs` is what puts them beside
-this package's page (and the desktop app's) before TypeScript compiles.
+`pnpm run compile` runs `scripts/prepare-diagrams.mjs vscode` before TypeScript.
+It copies the shared renderer, styles, Mermaid bundle and license into `media/`.
+Desktop uses the same script with the `desktop` target and writes to its own
+`ui/` directory. The shared tests stay in the repository.
 
 The extension host owns all the state; the webview is a dumb renderer that
 applies the view messages produced in `core/protocol.ts`. That module imports
@@ -1516,8 +1517,9 @@ everything, so it rebuilds every node.
 ```sh
 cd editors/vscode
 pnpm install
-pnpm run compile   # tsc -p .
-pnpm test          # compile, then node --test out/test/
+pnpm run check     # type-check without emitting files
+pnpm run compile   # copy diagram assets, then compile TypeScript
+pnpm test          # compile, then run node --test "out/test/*.test.js"
 pnpm run package   # vsce package -> oxide-vscode.vsix
 ```
 

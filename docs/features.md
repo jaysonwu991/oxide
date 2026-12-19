@@ -74,7 +74,8 @@ and [vscode.md](vscode.md).
   `command` (model-invoked commands), `memory` (cross-session notes),
   `ask` (a question put to the user by a front-end that can answer it),
   `work_item` (durable scope, acceptance checks, checkout and delivery state),
-  and `worker` (list, read, message and wait for persisted worker sessions).
+  and `worker` (queue a worker, list sessions, read transcripts and message
+  history, send messages and wait for updates). See [tool availability](tools.md#agent-tools).
 - MCP servers over stdio or Streamable HTTP, loaded on demand with automatic
   tool selection, OAuth discovery, and session handling, exposed as
   `<server>__<tool>`. `exposure` and `toolExposure` choose between deferred
