@@ -9,6 +9,37 @@ containing `.git`, `.oxide`, or `.claude`) and the user's global scope. Project
 entries override global entries with the same name, and the Oxide layout overrides
 the Claude Code layout.
 
+## Built-in work skills
+
+The CLI, Desktop and VS Code share these workflows through Oxide core.
+Try `/meeting-notes turn notes.md into an action list` or
+`/spreadsheets audit the formulas in budget.xlsx`. Oxide can also select a
+skill from its description. Only the selected instructions enter the conversation.
+
+| Skill | Use it to |
+| --- | --- |
+| [`/charts`](../crates/core/src/ecosystem/skills/charts/SKILL.md) | Visualize numeric data with accurate labelled charts. |
+| [`/data-analysis`](../crates/core/src/ecosystem/skills/data-analysis/SKILL.md) | Analyze datasets, compare cohorts and explain trends. |
+| [`/diagrams`](../crates/core/src/ecosystem/skills/diagrams/SKILL.md) | Diagram processes, architecture and event sequences. |
+| [`/documents`](../crates/core/src/ecosystem/skills/documents/SKILL.md) | Create or revise Word documents, briefs and reports. |
+| [`/interactive-preview`](../crates/core/src/ecosystem/skills/interactive-preview/SKILL.md) | Build local interactive HTML demos and dashboards. |
+| [`/meeting-notes`](../crates/core/src/ecosystem/skills/meeting-notes/SKILL.md) | Turn transcripts into decisions, actions and follow-ups. |
+| [`/pdf`](../crates/core/src/ecosystem/skills/pdf/SKILL.md) | Extract, compare, assemble or produce PDF files. |
+| [`/presentations`](../crates/core/src/ecosystem/skills/presentations/SKILL.md) | Create or edit slide decks and speaker notes. |
+| [`/research`](../crates/core/src/ecosystem/skills/research/SKILL.md) | Research questions across sources and cite evidence. |
+| [`/spreadsheets`](../crates/core/src/ecosystem/skills/spreadsheets/SKILL.md) | Build, audit or repair Excel workbooks and formulas. |
+| [`/status-report`](../crates/core/src/ecosystem/skills/status-report/SKILL.md) | Summarize project progress, risks and next steps. |
+| [`/writing`](../crates/core/src/ecosystem/skills/writing/SKILL.md) | Draft or revise emails, announcements and other prose. |
+
+These instructions use available local tools and connected services. They
+do not install office software, supply accounts or change permissions.
+For example, creating a DOCX needs a compatible writer, and checking its
+page layout needs a renderer.
+
+Global, enabled plugin and trusted project skills with the same name replace
+a built-in. If a command or prompt claims the short name, use
+`/skill:pdf` to invoke the active PDF skill directly.
+
 ## Oxide layout
 
 - `AGENTS.md` — project memory and instructions

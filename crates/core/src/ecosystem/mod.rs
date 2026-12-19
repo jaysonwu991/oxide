@@ -5,6 +5,7 @@
 //! Claude-compatible entries load first so native Oxide entries override them;
 //! project entries override global entries with the same name.
 
+mod bundled;
 mod frontmatter;
 
 use serde_json::Value as Json;
@@ -469,6 +470,7 @@ impl Default for LoadOptions {
 /// Loads the ecosystem honoring explicit scope options.
 pub fn load_opts(cwd: &Path, options: LoadOptions) -> Ecosystem {
     let mut ecosystem = Ecosystem::default();
+    bundled::load(&mut ecosystem);
 
     if options.context_files {
         load_context_files(&mut ecosystem, cwd);
@@ -1899,6 +1901,22 @@ mod tests {
         assert!(resolved.agent.is_none());
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn configured_skill_replaces_bundled_skill() {
+        let dir = temp_dir("skill_override");
+        let path = dir.join("SKILL.md");
+        std::fs::write(&path, "---\nname: pdf\n---\nCustom PDF workflow").unwrap();
+        let mut ecosystem = Ecosystem::default();
+        bundled::load(&mut ecosystem);
+        assert!(ecosystem.skill("pdf").is_some());
+        let count = ecosystem.skills.len();
+        assert!(push_skill(&mut ecosystem, &path));
+        assert_eq!(ecosystem.skills.len(), count);
+        let prompt = ecosystem.resolve_command("/pdf").unwrap().prompt;
+        assert!(prompt.contains("Custom PDF workflow"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

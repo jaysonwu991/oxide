@@ -241,3 +241,22 @@ The host check compares the page's host-owned calls, packet names, update
 arguments and release naming so a host service cannot silently disappear during
 maintenance. Platform-specific webview rendering still needs packaged smoke
 tests on macOS, Windows and Linux; that is a rendering verification boundary.
+
+## draw.io previews
+
+In a trusted checkout, ask Oxide to draw a flowchart with draw.io. The project
+skill uses the existing deferred drawio server. A successful XML, Mermaid or
+CSV call adds a **Preview** button below the activity, including on replay.
+The card also handles `create_diagram` and `create_semantic_diagram` results
+from the draw.io MCP App Server.
+
+**Preview** loads the official viewer from `https://mcp.draw.io/mcp` on demand.
+The resource request carries no diagram or project credentials. The sandboxed
+viewer receives the diagram source and can fetch online assets from the
+allowed draw.io and font hosts. The preview uses the diagram and layout returned
+by the app server when available and falls back to the original input.
+**Open in draw.io** uses the returned editor link when available.
+
+The Desktop host only supports the draw.io viewer. It does not run arbitrary
+MCP resources or relay tool requests from the viewer. Use the project skill
+for editable files and exports. PNG, SVG and PDF export requires draw.io Desktop.

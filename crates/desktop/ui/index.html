@@ -10,7 +10,7 @@
          connection at all — the host it talks to is the Tauri process. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+      content="default-src 'none'; frame-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
     />
     <title>Oxide</title>
     <link rel="stylesheet" href="style.css" />
@@ -1403,6 +1403,7 @@
 
     <script src="editor-boot.js"></script>
     <script src="diagrams.js"></script>
+    <script src="drawio.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

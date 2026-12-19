@@ -1413,6 +1413,7 @@ globalThis.FileReader = class {
 /// the reader on the way in, so the box is not gated behind one — and what a
 /// message with nowhere to run is answered by is the picker the chip opens.
 
+vm.runInThisContext(readFileSync(`${here}drawio.js`, "utf8"));
 const source = readFileSync(`${here}app.js`, "utf8");
 vm.runInThisContext(
   source +
@@ -5277,6 +5278,27 @@ app.renderStoredTranscript(replayScreen, [
 check("kept provider reasoning out of reopened transcripts as in live turns",
   replayScreen.querySelector(".thinking") === null);
 check("restored MCP screenshot previews from session history", Boolean(replayScreen.querySelector(".att-open")));
+const drawName = "drawio__open_drawio_xml";
+const drawArgs = JSON.stringify({ content: "<mxGraphModel/>" });
+const drawResult = "Draw.io Editor URL:\nhttps://app.diagrams.net/?grid=0#Rtest";
+const drawTool = app.startTool(drawName, drawArgs);
+app.handleEvent({ type: "tool_execution_end", toolName: drawName, result: drawResult });
+check("offered draw.io outside collapsed activity without loading a remote viewer",
+  drawTool.activity.block.querySelector(".drawio-card") === drawTool.preview &&
+  !drawTool.activity.body.querySelector(".drawio-card") && !drawTool.preview.querySelector("iframe"));
+const drawHistory = document.createElement("div");
+app.renderStoredTranscript(drawHistory, [
+  { role: "assistant", toolCalls: [{ id: "draw", name: drawName, arguments: drawArgs }] },
+  { role: "tool", toolCallId: "draw", content: drawResult },
+]);
+check("restored draw.io actions on replay", Boolean(drawHistory.querySelector(".drawio-card")));
+const semanticDraw = app.startTool("drawio__create_semantic_diagram", "{}");
+app.finishTool(semanticDraw, '{"xml":"<mxGraphModel/>"}\nLayout complete.');
+check("offered a draw.io preview from a server-generated diagram", Boolean(semanticDraw.preview));
+const failedDraw = app.startTool(drawName, drawArgs);
+app.finishTool(failedDraw, "failed", { isError: true });
+check("skipped failed diagrams and unrelated tools", !failedDraw.preview &&
+  !globalThis.OxideDrawio.card("other__create_diagram", { xml: "x" }, "done"));
 const replayActivity = document.createElement("div");
 app.renderStoredTranscript(replayActivity, [
   { role: "assistant", content: "", toolCalls: [

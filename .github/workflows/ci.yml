@@ -94,6 +94,8 @@ jobs:
         run: cargo build -p oxide --locked
       - name: Check the front-end
         run: node crates/desktop/check-app.mjs
+      - name: Check the draw.io viewer sandbox
+        run: node crates/desktop/check-drawio.mjs
       - name: Check shared diagram rendering
         run: node --test shared/diagrams.test.mjs
 

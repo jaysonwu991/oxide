@@ -324,6 +324,10 @@ async fn oxide_message(
                 path.map(Value::String).unwrap_or(Value::Null),
             );
         }
+        "drawio_viewer" => match oxide_core::mcp::drawio_viewer().await {
+            Ok(html) => respond_ok(&state.delivery, &app, request.id, Value::String(html)),
+            Err(error) => respond_err(&state.delivery, &app, request.id, error.to_string()),
+        },
         "open_url" => {
             let url = request
                 .args
