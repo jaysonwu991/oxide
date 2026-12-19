@@ -2069,6 +2069,98 @@ describe("webview composer", () => {
     assert.equal(last(posted).text, "first\nsecond");
   });
 
+  it("moves recall with a newly named session and leaves the next new chat empty", () => {
+    const { byId, send } = loadRenderer();
+    send(stateMessage());
+    const input = byId.get("input")!;
+    input.value = "first turn";
+    byId.get("send")!.fire("click");
+    send({ k: "session", sessionId: "named" });
+    input.fire("keydown", { key: "ArrowUp", preventDefault() {} });
+    assert.equal(input.value, "first turn");
+    send(stateMessage());
+    input.fire("keydown", { key: "ArrowUp", preventDefault() {} });
+    assert.equal(input.value, "");
+  });
+
+  it("walks prompts in both directions and leaves edits and selections alone", () => {
+    const { byId, send } = loadRenderer();
+    send(stateMessage({ items: [
+      { id: 1, kind: "user", text: "older" },
+      { id: 2, kind: "assistant", text: "response" },
+      { id: 3, kind: "user", text: "newer" },
+    ] }));
+    const input = byId.get("input")!;
+    const press = (key: string) => input.fire("keydown", { key, preventDefault() {} });
+    press("ArrowUp");
+    assert.equal(input.value, "newer");
+    press("ArrowUp");
+    assert.equal(input.value, "older");
+    press("ArrowUp");
+    assert.equal(input.value, "older");
+    press("ArrowDown");
+    assert.equal(input.value, "newer");
+    press("ArrowDown");
+    assert.equal(input.value, "");
+    press("ArrowUp");
+    input.setSelectionRange(0, 2);
+    press("ArrowUp");
+    assert.equal(input.value, "newer");
+    assert.equal(input.selectionEnd, 2);
+    input.value = "edited";
+    input.fire("input");
+    press("ArrowDown");
+    assert.equal(input.value, "edited");
+  });
+
+  it("keeps queue menu focus across status updates and dismisses with Escape or an outside click", () => {
+    const { byId, send, active, fireDocument } = loadRenderer();
+    const state = stateMessage({ busy: true, queued: 1, queue: [{ index: 0, text: "next" }] });
+    send(state);
+    const queue = byId.get("queue")!;
+    const more = queue.querySelector(".queued-more")!;
+    const menu = byId.get("queue-menu")!;
+    const press = (key: string) => menu.fire("keydown", { key, preventDefault() {} });
+    queue.fire("click", { target: more });
+    assert.equal(active(), menu.children[2]);
+    press("ArrowUp");
+    assert.equal(active(), menu.children[3]);
+    press("ArrowDown");
+    assert.equal(active(), menu.children[2]);
+    press("End");
+    assert.equal(active(), menu.children[3]);
+    press("Home");
+    assert.equal(active(), menu.children[2]);
+    send({ ...state, k: "status", status: "Writing…" });
+    assert.equal(menu.hidden, false);
+    assert.equal(active(), menu.children[2]);
+    fireDocument("keydown", { key: "Escape", preventDefault() {}, stopImmediatePropagation() {} });
+    assert.equal(menu.hidden, true);
+    assert.equal(active(), more);
+    queue.fire("click", { target: more });
+    fireDocument("click", { target: byId.get("input") });
+    assert.equal(menu.hidden, true);
+    queue.fire("click", { target: more });
+    send({ ...state, k: "status", queue: [], queued: 0 });
+    assert.equal(menu.hidden, true);
+    assert.equal(queue.hidden, true);
+  });
+
+  it("does not stop on Escape from a dialog or image preview or on repeated Escape", () => {
+    const { byId, posted, send } = loadRenderer();
+    send(stateMessage({ busy: true }));
+    const input = byId.get("input")!;
+    const count = posted.length;
+    for (const id of ["dialog", "image-view"]) {
+      const overlay = byId.get(id)!;
+      overlay.hidden = false;
+      input.fire("keydown", { key: "Escape", preventDefault() {} });
+      overlay.hidden = true;
+    }
+    input.fire("keydown", { key: "Escape", repeat: true, preventDefault() {} });
+    assert.equal(posted.length, count);
+  });
+
   it("stops the run on Escape while busy", () => {
     const { byId, posted, send } = loadRenderer();
     send(stateMessage({ busy: true }));

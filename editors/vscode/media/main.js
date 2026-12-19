@@ -3012,6 +3012,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   /// Fills the composer with a suggestion, which is where the reader then edits
   /// or sends it: the same four the desktop app offers, in the same words.
   function fillComposer(text) {
+    recall = null;
     input.value = text;
     closeCompletion();
     resizeInput();
@@ -3223,7 +3224,13 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         // this thread's through the next `state`.
         const id = message.sessionId ?? null;
         if (clockSession === currentSession && clockFolder === currentFolder) clockSession = id;
+        const previousKey = inputHistoryKey();
         currentSession = id;
+        const key = inputHistoryKey();
+        if (previousKey !== key && lastInputs.has(previousKey)) {
+          lastInputs.set(key, lastInputs.get(previousKey));
+          lastInputs.delete(previousKey);
+        }
         schedulePersist();
         return;
       }
@@ -3282,7 +3289,6 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     }
     queued = queuedCount || 0;
     queuedMessages = Array.isArray(queue) ? queue : [];
-    paintQueue();
     const phases = {
       "Idle": () => t("extension.Idle", "Idle"),
       "Thinking\u2026": () => t("extension.Thinking", "Thinking…"),
@@ -3623,6 +3629,37 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   /// corner refuses to send into it instead.
   const lastInputs = new Map();
   const inputHistoryKey = () => JSON.stringify([currentFolder, currentSession]);
+  let recall = null;
+
+  function recallPrompt(step) {
+    if (!input.value && step === 1) {
+      const prompts = [];
+      for (const { item } of entries.values()) {
+        if (item.kind === "user" && item.text?.trim()) prompts.push(item.text);
+      }
+      const latest = lastInputs.get(inputHistoryKey());
+      if (latest?.trim() && latest !== prompts.at(-1)) prompts.push(latest);
+      if (!prompts.length) return false;
+      recall = { prompts: prompts.reverse(), index: -1 };
+    }
+    if (!recall) return false;
+    const { prompts, index } = recall;
+    if (index >= 0 && (input.value !== prompts[index] ||
+        input.selectionStart !== input.value.length || input.selectionEnd !== input.value.length)) {
+      recall = null;
+      return false;
+    }
+    const next = Math.min(index + step, prompts.length - 1);
+    if (next === index) return true;
+    recall.index = next;
+    input.value = prompts[next] ?? "";
+    if (next < 0) recall = null;
+    input.setSelectionRange(input.value.length, input.value.length);
+    resizeInput();
+    updateSendState();
+    schedulePersist();
+    return true;
+  }
 
   /// Each conversation's composer, as the desktop app keeps one per tab: what
   /// was typed, where the caret was, its undo history and how far the
@@ -3656,6 +3693,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   /// recorded rather than placed, so a repaint never takes the selection away
   /// from wherever the reader is.
   function restoreDraft(key) {
+    recall = null;
     const saved = drafts.get(key);
     drafts.delete(key);
     input.value = saved?.text || "";
@@ -3715,18 +3753,18 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     }
   }
 
+  const queueMenu = $("queue-menu");
   let queueMenuTrigger = null;
 
   function closeQueueMenu() {
     if (queueMenuTrigger) queueMenuTrigger.setAttribute("aria-expanded", "false");
     queueMenuTrigger = null;
-    const menu = $("queue-menu");
-    menu.hidden = true;
-    menu.innerHTML = "";
+    queueMenu.hidden = true;
+    queueMenu.innerHTML = "";
   }
 
   function openQueueMenu(trigger, index) {
-    const menu = $("queue-menu");
+    const menu = queueMenu;
     if (queueMenuTrigger === trigger && !menu.hidden) {
       closeQueueMenu();
       return;
@@ -3756,9 +3794,53 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     const height = menu.offsetHeight || 132;
     menu.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`;
     menu.style.top = `${rect.top - height >= 8 ? rect.top - height - 4 : rect.bottom + 4}px`;
+    queueOptions()[0]?.focus();
   }
 
+  function queueOptions() {
+    return [...queueMenu.children].filter((button) => !button.disabled);
+  }
+
+  queueMenu.addEventListener("keydown", (event) => {
+    if (!queueMenuTrigger || event.isComposing) return;
+    if (event.key === "Tab") {
+      queueMenuTrigger.focus();
+      closeQueueMenu();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const options = queueOptions();
+    const index = options.indexOf(document.activeElement);
+    const next = {
+      ArrowDown: (index + 1) % options.length,
+      ArrowUp: index <= 0 ? options.length - 1 : index - 1,
+      Home: 0,
+      End: options.length - 1,
+    }[event.key];
+    event.preventDefault();
+    options[next]?.focus();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (!queueMenuTrigger || event.key !== "Escape" || event.isComposing ||
+        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    queueMenuTrigger.focus();
+    closeQueueMenu();
+  }, true);
+  document.addEventListener("click", (event) => {
+    if (queueMenuTrigger && !queueMenuTrigger.contains(event.target) && !queueMenu.contains(event.target)) closeQueueMenu();
+  });
+
+  let draggedQueueIndex = -1;
+  let paintedQueue = null;
   function paintQueue() {
+    // Preserve the active menu or drag across status updates with the same queue.
+    const key = JSON.stringify([currentFolder, currentSession, paintedLanguage, runAway(), followUpBehavior, queuedMessages]);
+    if (key === paintedQueue) return;
+    paintedQueue = key;
+    draggedQueueIndex = -1;
     closeQueueMenu();
     queueBox.innerHTML = "";
     queueBox.hidden = queuedMessages.length === 0 || runAway();
@@ -4251,6 +4333,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     const defaultQueue = followUpBehavior === "queue";
     const queue = opposite ? !defaultQueue : defaultQueue;
     const mode = busy && !queue ? "steer" : "queue";
+    recall = null;
     lastInputs.set(inputHistoryKey(), text);
     input.value = "";
     closeCompletion();
@@ -4483,6 +4566,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   ]);
 
   input.addEventListener("input", (event) => {
+    recall = null;
     if (event.isComposing) return;
     resizeInput();
     updateSendState();
@@ -4494,9 +4578,12 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   // been moved into needs. While the list is up the arrows walk it instead, so
   // the click is what re-asks from there.
   input.addEventListener("keyup", (event) => {
-    if (atBox.hidden && CARET_KEYS.has(event.key)) requestCompletion();
+    if (!recall && atBox.hidden && CARET_KEYS.has(event.key)) requestCompletion();
   });
-  input.addEventListener("click", () => requestCompletion());
+  input.addEventListener("click", () => {
+    recall = null;
+    requestCompletion();
+  });
 
   input.addEventListener("keydown", (event) => {
     if (event.isComposing) return;
@@ -4522,18 +4609,13 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         return;
       }
     }
-    if (event.key === "ArrowUp" && !event.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && input.value === "") {
-      const users = [...entries.values()].filter((entry) => entry.item.kind === "user");
-      const previous = lastInputs.get(inputHistoryKey()) || users.at(-1)?.item.text;
-      if (previous) {
-        event.preventDefault();
-        input.value = previous;
-        input.setSelectionRange(previous.length, previous.length);
-        resizeInput();
-        updateSendState();
-      }
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") &&
+        !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
+        recallPrompt(event.key === "ArrowUp" ? 1 : -1)) {
+      event.preventDefault();
       return;
     }
+    if (CARET_KEYS.has(event.key)) recall = null;
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       submit(busy && (sendKey === "enter" || event.shiftKey));
@@ -4548,7 +4630,8 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     }
     // A modified Escape is VS Code's (`Cmd+Esc` toggles the caret between the
     // editor and the panel), so only a plain one stops the turn.
-    if (event.key === "Escape" && busy && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    if (event.key === "Escape" && busy && dialogBox.hidden && imageView.hidden &&
+        !event.repeat && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
       vscode.postMessage({ k: "stop" });
     }
@@ -4751,9 +4834,10 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
       text: input.value,
     });
   });
-  $("queue-menu").addEventListener("click", (event) => {
+  queueMenu.addEventListener("click", (event) => {
     const button = event.target instanceof Element ? event.target.closest("[data-action]") : null;
     if (!button) return;
+    queueMenuTrigger?.focus();
     closeQueueMenu();
     vscode.postMessage({
       k: "queueAction",
@@ -4763,11 +4847,11 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
       text: input.value,
     });
   });
-  let draggedQueueIndex = -1;
   queueBox.addEventListener("dragstart", (event) => {
     const row = event.target instanceof Element ? event.target.closest(".queued-message") : null;
     draggedQueueIndex = row ? Number(row.dataset.index) : -1;
   });
+  queueBox.addEventListener("dragend", () => { draggedQueueIndex = -1; });
   queueBox.addEventListener("dragover", (event) => event.preventDefault());
   queueBox.addEventListener("drop", (event) => {
     event.preventDefault();

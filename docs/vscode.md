@@ -1384,8 +1384,11 @@ composers in Chromium.
 There is no Markdown preview beside the composer: the box is the rendered view,
 with the source painted as formatted text where it is typed. **Up** in an empty
 composer recalls the last prompt from the current chat,
-including resumed chats. Existing drafts and open completion menus keep their normal
-keyboard behavior. Recall restores text only, so attachments can be selected again.
+including resumed chats. Press **Up** again for older prompts or **Down** for
+newer ones. Pressing **Down** after the latest prompt clears the box. Editing the
+text or moving the caret ends recall. Existing drafts and open completion menus
+keep their normal keyboard behavior. Recall restores text only, so attachments
+can be selected again.
 
 Fenced `mermaid` blocks in a reply render as diagrams once their closing fence
 arrives, including in a replayed thread. Each diagram follows the panel's own
