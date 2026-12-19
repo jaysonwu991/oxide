@@ -231,8 +231,9 @@ door, if you would rather use the picker there.
 
 ```sh
 pnpm install
-pnpm run compile   # tsc -p .
-pnpm test          # compile, then node --test out/test/
+pnpm run check     # type-check without emitting files
+pnpm run compile   # copy diagram assets, then compile TypeScript
+pnpm test          # compile, then run node --test "out/test/*.test.js"
 pnpm run package   # vsce package -> oxide-vscode.vsix
 ```
 

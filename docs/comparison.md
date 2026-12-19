@@ -1,6 +1,6 @@
 # How Oxide compares
 
-Oxide is a small, native AI coding agent with a terminal UI and a desktop app.
+Oxide is a Rust coding agent with a terminal UI, Desktop app and VS Code extension.
 It deliberately borrows the Claude Code configuration layout so existing
 `.claude/` setups keep working. The table below compares the high-level shape of
 the five tools; feature sets move fast, so check each project's documentation
@@ -16,7 +16,7 @@ for the current details.
 | Subagents | `--agent`, `task`, command routing | Subagents, background agents | Subagents | — (left to extensions and packages) | Agents |
 | Reasoning effort | `auto` / `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`, narrowed to the levels the model's own listing or the pi.dev catalog advertises (Shift+Tab, `--reasoning`) | Extended thinking | `--reasoning-effort` (model-dependent) | `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`, cycled with Shift+Tab and settable per model | Model-dependent |
 | Slash commands | `.oxide/commands` + `.oxide/prompts`, `agent`/`subtask` routing | Commands | Commands (`~/.codex/prompts`, `prompts/`) | Slash commands + prompt templates (`.pi/prompts`), commands from extensions | Commands |
-| Skills | `SKILL.md` | Skills | `SKILL.md` | `SKILL.md` (`.pi/skills`, `.agents/skills`) | Agent Skills |
+| Skills | [Built-in workflows](ecosystem.md#built-in-work-skills) and custom `SKILL.md` files | Skills | `SKILL.md` | `SKILL.md` (`.pi/skills`, `.agents/skills`) | Agent Skills |
 | MCP servers | stdio + HTTP + OAuth, managed with `oxide mcp` | MCP servers | MCP servers (`codex mcp`, config.toml) | stdio + streamable HTTP + OAuth, managed with `pi mcp` and `/mcp` | MCP servers |
 | Plugins / hooks | Hooks + plugin packages & marketplaces | Hooks, plugins, Agent SDK | — | Extensions (in-process TypeScript hooks) + packages from npm or git | Plugins |
 | Undo file changes | Shadow-git `/undo`, `/redo` | Git / checkpoints | Git checkpoints (`codex checkpoint`) | — (session branches undo conversation, not files) | `/undo`, `/redo` |

@@ -4,10 +4,11 @@ The tools the agent can call, their parameters, and the limits their results are
 subject to.
 
 Built-in file and shell tools are `read`, `write`, `edit`, `bash`, `grep`,
-`find`, `ls`, and `webfetch`. Agent-level tools: `task`, `skill`, `command`,
-`memory`, `ask`, and `tool_search`. Enabled MCP servers connect
-in the background; `tool_search` discovers capabilities and declares only the
-matching `<server>__<tool>` schemas on the next model call. `mcp_load` connects or
+`find`, `ls`, and `webfetch`. [Agent tools](#agent-tools) depend on the
+session, loaded resources and front-end capabilities.
+
+Enabled MCP servers connect in the background. `tool_search` discovers
+matching `<server>__<tool>` schemas for the next model call. `mcp_load` connects or
 retries a particular server while keeping its catalog deferred. `tool_search` is
 declared only while an enabled server has a deferred tool to find. A server's
 `exposure` (or a tool's `toolExposure` entry) can declare tools directly instead,
@@ -27,19 +28,41 @@ A server's `timeout` (seconds, default 60) bounds one request.
 
 | Tool | Parameters |
 | --- | --- |
-| `read` | `path`, `offset?` (1-based), `limit?` (default 500 lines, maximum 2000) |
+| `read` | `path`, `offset?` (1-based), `limit?` (default 500 display lines, maximum 2,000), `fresh?` (force full content for a repeated range) |
 | `write` | `path`, `content` |
 | `edit` | `path`, `edits: [{ oldText, newText }]` |
-| `bash` | `command`, `timeout?` in milliseconds (default 120000) |
+| `bash` | `command`, `timeout?` in milliseconds (default 120000, or 600000 for recognized build, test and lint commands) |
 | `grep` | `pattern` (regex or literal), `path?`, `glob?`, `ignoreCase?`, `literal?`, `context?`, `limit?` |
 | `find` | `pattern`, `path?`, `limit?` |
 | `ls` | `path?`, `limit?` |
 | `webfetch` | `url`, `format?` (`markdown` default, `text`, or raw `html`) |
-| `tool_search` | `query`, `limit?` (default 8, maximum 64) |
+| `tool_search` | `query`, `limit?` (default 8, maximum 64), `replace?` (default false) |
 | `mcp_load` | `server` |
 | `list_mcp_resources` | `server?`, `cursor?` |
 | `list_mcp_resource_templates` | `server?`, `cursor?` |
 | `read_mcp_resource` | `server`, `uri` |
+
+The shell rounds `timeout` up to whole seconds, with a minimum of one second.
+MCP server timeouts use seconds directly.
+
+`tool_search` normally adds matches to the current selection, subject to
+`maxDeclaredMcpTools`. With `replace: true`, only the new matches remain.
+An empty replacement clears the selection. The primary session saves that
+choice across restarts.
+
+## Agent tools
+
+Tool filters and the active agent's allowlist can further restrict these tools.
+
+| Tool | When Oxide offers it |
+| --- | --- |
+| `task` | A subagent is available and the current depth is below two. The main conversation starts at depth zero. |
+| `skill` | At least one [skill](ecosystem.md#built-in-work-skills) is loaded in the catalog. |
+| `command` | A command or prompt template is available. |
+| `memory` | Available by default for cross-session notes. |
+| `ask` | The front-end can [answer questions](cli.md#questions-a-skill-asks-the-user), for example an RPC client using `--ask-questions`. |
+| `work_item`, `worker` | A top-level run has a session and the shared store has an item whose status is neither `done` nor `cancelled`. |
+| `browser` | [Browser control](#work-items-workers-and-the-browser) is enabled. |
 
 ## MCP resources
 
@@ -62,7 +85,7 @@ reached.
 original file (never incrementally) and must be unique, so a non-unique or
 missing match is rejected rather than silently corrupting a file. Matching is
 byte-exact first, then tolerates trailing whitespace and the `N|` / `N+|` line numbers
-`read` prints. Continuation chunks are joined back into their original line in both
+`read` prints. Leading indentation remains significant. Continuation chunks are joined back into their original line in both
 the target and replacement. When text has genuinely changed, a closest-region hint
 is offered only when it shares meaningful content or a substantial source prefix; blank lines and punctuation
 alone do not identify a region. Read the current target before retrying. Line
@@ -296,52 +319,37 @@ have changed the inputs since the previous check.
 
 ## Output limits
 
-Tool results are capped at 2000 lines or 50 KB before entering model context.
-For text files, `read` defaults to 500 display lines to keep exploratory reads
-small. Use the returned `offset` for the next page or set `limit: 2000` when a
-larger range is useful. `write` and `edit` keep a smaller confirmation budget (120 lines / 3 KB),
-and a connected MCP tool (`<server>__<tool>`) uses the same 2000 / 50 KB: its
-result is structured data whose shape the server chose, so unlike a file read it
-cannot be narrowed with `offset`/`limit` and unlike a search it cannot be
-re-asked for less.
+The default preview budget is 2,000 lines or 50 KiB (51,200 bytes), whichever
+comes first. MCP tools use the same budget. Some tools have specific limits.
+
+- `read` defaults to 500 display lines. Use the returned `offset` for the next
+  page or set `limit: 2000`. The line budget allows an extra continuation hint.
+- `write` and `edit` confirmations use 120 lines or 3,000 bytes.
+- `grep` applies its own match and byte limits. Context can exceed 2,000 lines,
+  and the final byte limit allows another 1 KiB for notices.
 
 `read` splits a line longer than 1 000 characters into continuation chunks
 (`offset`/`limit` count those display lines), so an over-long line can be paged
 through instead of being cut off.
 
-`bash` keeps the **tail** so the exit code and recent errors survive; an MCP
-result keeps **both ends** — half the lines from each end when the line cap is
-what bites, and an even split of the bytes when one long line (a server's JSON)
-is what exceeds it — with `…N lines, M bytes truncated…` where the middle went,
-because a server's answer puts its summary at the top and its totals (a
-`nextPageToken`, a count) at the bottom — keeping one end alone discards the
-half the next call needs.
+`bash` keeps the tail so recent errors and the exit status survive. Ordinary
+file and directory previews keep the head. Oxide aligns these cuts to a
+newline when doing so costs at most half the budget. For a very long line
+it can cut at a character boundary instead. A shell search routed through
+the bounded `grep` tool uses the search limits.
 
-A head or tail preview cuts on a **line boundary**, not at the byte offset the
-budget lands on: a tail begins where a line begins and a head ends where a line
-ends, so a result never opens or closes with a fragment whose other half the
-model cannot see — a `git diff` cut mid-hunk otherwise reads as a stray
-`t.mjs';` with no indication that the line it belongs to was severed. This
-applies to a spooled `bash` tail as well as the central cap, since a long
-command's output is previewed from its spool file. Snapping is skipped when it
-would spend more than half the budget on alignment — a single line longer than
-the budget has no useful boundary, and dropping it would answer with a marker
-and nothing to read — in which case the cut falls back to a character boundary.
-The leftover bytes are reported with the dropped lines, and the full text is
-still saved.
+For an oversized MCP result, Oxide tries to preserve usable JSON first.
 
-A server's JSON answer is the one exception: instead of cutting it at a byte
-offset — which leaves a fragment that starts and ends mid-token, parses as
-nothing, and says nothing about how much of the answer was dropped — it is
-elided at its largest array. The records that fit are kept from both ends
-(three quarters from the front), a marker element names the rest
-(`… 659 of 800 records omitted …`), and the result is headed `[truncated: 659 of
-800 records omitted, 92812 bytes; full: <path>]`. What reaches the model is
-still the same document, so it can see the record count, read the samples it was
-given, and narrow the next query itself instead of paying for the same answer
-twice. The elision only applies when a record actually has to go: an answer that
-is over budget because a server pretty-printed it comes back whole and
-compacted, with no marker at all. Every other tool keeps the head.
+1. If the document has a nonempty array, Oxide tries compact JSON. If that
+   fits, the full document survives without a truncation marker.
+2. Otherwise, Oxide tries to shorten the largest array while preserving
+   its surrounding fields. About three quarters of the retained records
+   come from the start, rounded up. A marker such as
+   `… 659 of 800 records omitted …` identifies the gap.
+3. If record elision is unavailable, Oxide keeps both ends of the text.
+   A byte-only cut splits the budget evenly. A line cut keeps half the
+   lines from each end. If those lines also exceed the byte limit, the
+   head gets three quarters of the byte budget and the tail gets the rest.
 
 When output is dropped, the full text is written under `truncated/` in the Oxide
 config directory and the result is headed `[truncated: N lines, M bytes; full:
@@ -416,9 +424,13 @@ worker log to change. A running primary session checks its mailbox between model
 steps. Messages are delivered at most once and are marked as coordination input
 rather than user-authored text.
 
-`browser` starts the optional local Chrome/Chromium sidecar on first use. Its
-actions are `status`, `navigate`, `snapshot`, `click`, `type` and `screenshot`.
-The sidecar uses an isolated temporary profile and a token-protected loopback
+For local browser control, install Node.js 22 or later and Chrome or Chromium.
+On first use, `browser` runs the sidecar with `node` from `PATH`. To connect
+to an existing sidecar, set both `OXIDE_BROWSER_SIDECAR_URL` and
+`OXIDE_BROWSER_SIDECAR_TOKEN`.
+
+The actions are `status`, `navigate`, `snapshot`, `click`, `type` and `screenshot`.
+The local sidecar uses an isolated temporary profile and a token-protected loopback
 endpoint. Browser actions ask for approval by default because they can submit
-forms or change remote state. The tool schema is not present in ordinary runs:
-enable it with `OXIDE_BROWSER_SIDECAR=1` or an explicit `--tools browser`.
+forms or change remote state. Enable local control with `OXIDE_BROWSER_SIDECAR=1` to keep other tools
+available. Using `--tools browser` limits the run to the browser.

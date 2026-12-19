@@ -7,11 +7,11 @@ description: Use when navigating or modifying the oxide internals — the agent 
 
 ## Request flow
 
-1. `crates/cli/src/main.rs` parses CLI args (clap), handles the `mcp` subcommand,
-   resolves the working directory, and loads `Config`. Provider login and logout
-   are TUI slash commands rather than CLI subcommands.
-2. Non-interactive mode (`-p/--print` or a positional prompt) reads the prompt
-   and calls `run_print`; otherwise the TUI starts via `tui::run`.
+1. `crates/cli/src/main.rs` parses flags and subcommands. Provider credentials
+   can be managed with `oxide login` and `oxide logout` or the TUI commands
+   `/connect` and `/logout`.
+2. `--mode rpc` enters `run_rpc_mode`. Otherwise `-p` or a positional prompt
+   selects `run_print` (text or JSON events). With neither, `tui::run` starts.
 3. `agent::run(config, cwd, history, tx, runtime)` drives a turn:
    - Prepends `Message::system(config.compose_system_prompt())`.
    - `history` is the session context (`SessionLog::messages`, the leaf path
@@ -29,11 +29,11 @@ description: Use when navigating or modifying the oxide internals — the agent 
    - If there are no tool calls, drains the steering and follow-up queues and
      continues if either produced a message; otherwise emits
      `AgentEvent::Finished(messages)`.
-   - Otherwise checks permissions, executes each call (`dispatch` routes the
-     agent-level `task`/`skill`/`command`/`memory`/`diagnostics` tools,
-     built-in/MCP tools go through `tools::execute`), emits
-     `ToolCall`/`ToolResult`, appends a `Message::tool` to the session, and
-     loops. A nested `task` forwards its own `SubagentActivity` so the parent
+   - Checks permissions and routes calls through `dispatch`. See
+     `build_tool_specs` for the session and depth checks that determine which
+     tools are offered. Built-in and MCP calls fall through to `tools::execute`.
+     The loop emits `ToolCall` and `ToolResult` events and appends a
+     `Message::tool` to the session. A nested `task` forwards its own `SubagentActivity` so the parent
      view is not silent.
    - Loops until the model stops calling tools; a batch whose results all set
      `output.terminate` ends the turn. There is no fixed step cap.
@@ -53,7 +53,7 @@ description: Use when navigating or modifying the oxide internals — the agent 
 - `crates/core/src/llm/mod.rs` — module re-exports (`LlmClient`, `Message`,
   `ToolSpec`, ...).
 - `crates/core/src/auth.rs` — multi-provider credential store in `auth.json`,
-  behind the TUI `/connect`, `/logout`, and `/connect` commands; the provider list
+  shared by the CLI and TUI; the provider list
   and each provider's key URL come from `config::PROVIDERS`, and a provider with
   a browser login (`AuthStyle::Copilot`) is run through `device_flow_client`
   (`crates/core/src/llm/copilot.rs`) instead of being asked for a key. GitLab
@@ -65,9 +65,8 @@ description: Use when navigating or modifying the oxide internals — the agent 
   Converse signed with SigV4, GitHub Copilot's device-flow login plus its
   session-named endpoint, and GitLab Duo's gateway token, minted from the stored
   personal access token and sent to the AI gateway's proxy.
-- `crates/core/src/lsp.rs` — `LspManager`/`Server`: a cached language server that
-  exits or whose pipe breaks is evicted and reconnected before the call is
-  retried.
+- `crates/core/src/work_items.rs` stores work items. `workers.rs` handles
+  inter-session messages. `browser.rs` manages the optional browser sidecar.
 - `crates/core/src/agent.rs` — the agent loop (`run`, `run_loop`, `dispatch`)
   and `run_subagent` for `subtask` commands.
 - `crates/core/src/tools.rs` — built-in/MCP `specs()` and `execute()`; `grep`
@@ -140,9 +139,7 @@ dir (`dirs::config_dir()/Oxide/config.json`; e.g. `~/.config/Oxide` on Linux,
 - History is the single source of truth passed to `Finished`.
 - Sessions are append-only trees; `messages` returns the leaf path with the
   latest compaction applied, and appending always adds a child of the leaf.
-- Tool output is capped before entering history. The general limit is
-  `MAX_OUTPUT_LINES` (250) lines and `MAX_OUTPUT_BYTES` (6,000) bytes, with
-  smaller per-tool limits for shell, search, listing, fetch, and edit results.
-  `bash` keeps its tail (so the exit code survives), other tools keep the head,
-  and dropped content is saved under `truncated/` in the config dir
-  (`OXIDE_TRUNCATION_DIR`) with a pointer in the result.
+- Check `tools::output_limits` before changing truncation. The default is
+  2,000 lines or 50 KiB. Shell output keeps the tail. MCP results can elide
+  records or keep both ends. See [output limits](../../../docs/tools.md#output-limits)
+  for paging, tool-specific budgets and saved output.

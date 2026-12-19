@@ -5,12 +5,15 @@ listed in full in [configuration.md](configuration.md#cli-flags).
 
 ## Print, JSON, and RPC modes
 
+Put options before the first prompt word or `@file`. Once the prompt starts,
+Oxide treats subsequent arguments, including flag names, as prompt text.
+
 ```sh
 oxide -p "summarize this repository"
 oxide @prompt.md "answer this"           # include a file in the prompt
 cat README.md | oxide -p "summarize"     # merge piped stdin
 echo "explain src/main.rs" | oxide -p
-oxide -p "review the diff" --image screenshot.png
+oxide -p --image screenshot.png "review the diff"
 oxide --mode json "list files"           # JSONL events on stdout
 oxide --mode rpc                         # JSONL prompts over stdin
 oxide --mode rpc --ask-approvals         # ...asking before a gated tool runs
@@ -99,6 +102,7 @@ See [A turn's changes](cli.md#a-turns-changes).
 oxide mcp list --json       # the server listing a front-end draws
 oxide command --json        # the slash-command catalog
 oxide model --json          # normalized provider catalogs
+oxide model --active --refresh --json  # fetch the active provider’s catalog again
 oxide context --json        # the window a run resolves for the active model
 oxide provider --json       # every provider, and which are stored or in use
 oxide login openai --json --key-stdin <key   # connect one (key on stdin)

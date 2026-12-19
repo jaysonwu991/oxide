@@ -529,12 +529,13 @@ Focus: $ARGUMENTS
   `/plugins marketplace update`, and providers for `/connect`); Tab accepts the
   highlighted suggestion.
 - **Remove** a command by deleting its file.
-- `oxide model [--json] [--active]` reads the same normalized provider catalogs as the
+- `oxide model [--json] [--active] [--refresh]` reads the same normalized provider catalogs as the
   TUI's `/models` picker. The JSON form is for clients such as the VS Code
   extension; it includes the active provider, current model, each connected
   provider's models, and any provider-specific catalog error. `--active` queries
   only the active provider, so a latency-sensitive client is not held up by a
-  slow inactive provider it will not display.
+  slow inactive provider it will not display. Use `oxide model --active --refresh`
+  to bypass the cached listing for that provider.
 - `oxide command [--json]` prints the catalog a client offers: the built-in
   names, each with its argument hint, their `kind` (`client` for a
   command a front-end answers itself, like `/mcp`; `prompt` for one it runs by
@@ -585,6 +586,11 @@ Create a component named $1 with features: $@
 
 ## Skills
 
+Try a [built-in work skill](ecosystem.md#built-in-work-skills) first, for example
+`/meeting-notes summarize notes.md`. A trusted project skill can override a
+built-in with the same name. If a command takes the short name, use
+`/skill:meeting-notes` to select the active skill.
+
 Create `.oxide/skills/<name>/SKILL.md` (or `.claude/skills/<name>/SKILL.md`):
 
 ```markdown
@@ -602,7 +608,8 @@ Detailed instructions loaded on demand.
   autocomplete, the desktop app's palette and the VS Code panel all list it
   under; `/skill:<name>` is the same skill and resolves too. Extra arguments are
   appended as `User: <args>`.
-- **Remove** a skill by deleting its directory.
+- **Remove** a custom skill by deleting its directory. A built-in with the
+  same name becomes available again if no other override remains.
 
 ### Questions a skill asks the user
 
@@ -1728,16 +1735,15 @@ change card in the transcript.
 
 ## Git worktrees
 
-A worktree is another checkout of the project on a branch of its own. A
-conversation that runs in one edits, builds and tests a complete copy while the
-folder you have open stays exactly as it was, and when the work is done it is an
-ordinary `oxide/<name>` branch you can merge, push or open a pull request from.
+A worktree gives a conversation a separate checkout for edits, builds and
+tests. By default Oxide creates an `oxide/<name>` branch. Use `--detached`
+to explore a commit before choosing a branch name.
 
 ```sh
 oxide worktree create fix-login          # a checkout on oxide/fix-login
 oxide worktree list                      # every checkout of this project
-oxide worktree remove fix-login          # the folder goes; the branch stays
 oxide --worktree=fix-login "fix the login form"
+oxide worktree remove fix-login          # after saving your work, remove the checkout
 oxide --worktree "add a retry to the uploader"   # named after the prompt
 ```
 
@@ -1748,7 +1754,7 @@ checkout:
 oxide worktree create spike --base origin/main          # start from a ref, not HEAD
 oxide worktree create scratch --detached                # HEAD detached until a branch is named
 oxide worktree create review --copy-changes             # carry staged, unstaged and untracked work
-oxide worktree create review --source ../other-checkout # read that checkout's HEAD and changes
+oxide worktree create copy --source ../other-checkout --copy-changes
 oxide worktree branch scratch spike-branch              # give a detached checkout a branch
 oxide worktree handoff <session-id> --source <folder>   # move a chat from its checkout to Local
 oxide worktree handoff <session-id> --source <folder> --to-worktree   # ... and back into it

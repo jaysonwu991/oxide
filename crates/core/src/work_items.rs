@@ -192,6 +192,8 @@ pub fn list_all() -> Result<Vec<WorkItem>> {
     list_all_at(&path())
 }
 
+/// Gate worker tools across the shared store. This check spans projects,
+/// while the operations offered to a session use its project directory.
 pub fn has_active() -> bool {
     list_all_at(&path()).is_ok_and(|items| {
         items.iter().any(|item| {

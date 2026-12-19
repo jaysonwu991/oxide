@@ -8,6 +8,8 @@ workflow, project layout, and conventions. For a user-facing overview see
 
 - A stable Rust toolchain (edition 2021) with `rustfmt` and `clippy`.
 - `git`.
+- For Desktop and VS Code, CI uses Node.js 22 and pnpm 12.23.0. Run
+  `pnpm install --frozen-lockfile` in each package you plan to build.
 - Optional, only for the features that use them:
   - `bun` or `node` for plugin development.
   - `ripgrep` (`rg`) to accelerate `grep`; without it oxide uses its built-in
@@ -36,16 +38,18 @@ cargo run -- -p "summarize this repository"
 | `cargo test` | Run the test suite. |
 | `cargo clippy --all-targets -- -D warnings` | Lint; warnings are errors. |
 | `cargo fmt` | Format the code. |
-| `cd crates/desktop && pnpm install` | Install the page's build-only Mermaid dependency. |
+| `cd crates/desktop && pnpm install` | Install Mermaid and Monaco. The postinstall script prepares the editor assets. |
 | `cd crates/desktop && node ../../scripts/prepare-diagrams.mjs desktop && cargo run` | Build and launch Oxide Desktop (after `pnpm install`). |
 | `cd crates/desktop && cargo test` | Desktop engine, host, menu, command and updater tests. |
 | `node crates/desktop/check-app.mjs` | Desktop front-end checks (`ui/app.js` against a stubbed DOM and bridge). |
+| `node crates/desktop/check-drawio.mjs` | Check the draw.io viewer sandbox. |
 | `node crates/desktop/check-shell.mjs` | Desktop host checks (command/event contract, native services, menu, release train and packaging). |
 | `node crates/desktop/check-markdown-input.mjs <chrome>` | Optional: both composers' `installMarkdownInput` against a real Chromium layout (pass a Chromium or `chrome-headless-shell` binary). |
 | `node crates/desktop/check-transcript-scroll.mjs <chrome>` | Optional: both transcripts' follow-the-newest-line controller against Chromium's real layout. |
 | `node --test shared/diagrams.test.mjs` | The shared Mermaid renderer's lifecycle checks (run by CI). |
 | `cd crates/desktop && ./package.sh` | Package Oxide Desktop for this platform under `crates/desktop/artifacts/`. |
-| `cd editors/vscode && pnpm test` | VS Code extension tests (`tsc -p .` then `node --test out/test/`). |
+| `cd editors/vscode && pnpm run check` | Type-check the extension without writing output. |
+| `cd editors/vscode && pnpm test` | VS Code extension tests (prepare diagram assets, compile TypeScript, then run `node --test "out/test/*.test.js"`). |
 
 Before opening a pull request, make sure `cargo fmt`, `cargo clippy`, and
 `cargo test` all pass. CI checks formatting with `cargo fmt --all -- --check`,
@@ -140,15 +144,12 @@ relative to the repository root.
 
 ## Extending oxide
 
-- **Tools.** Register built-in tools in `tools::specs(&McpRegistry)` and
-  dispatch them in `tools::execute(call, cwd, &McpRegistry, &Progress)`; report
-  incremental output through `Progress` and set `ToolOutput::terminate` to end
-  the turn. Permission rules, the concurrency classifier and the TUI compare a
-  call's name directly, so a tool's name in `specs` is the name everything else
-  matches. Read-only tools are listed in the `concurrency_safe` classifier in
-  `crates/core/src/agent.rs` to run in parallel. Agent-level tools (`task`,
-  `skill`, `command`, `memory`) are defined and dispatched in
-  `crates/core/src/agent.rs`.
+- **Tools.** Define built-ins in `tools::specs_for_scope` and dispatch them in
+  `tools::execute_with_scope`. Keep path checks consistent with the advertised
+  schema. In `agent.rs`, `build_tool_specs` selects the tools for a request and
+  `dispatch` handles agent-level calls. Check permission rules, the TUI and
+  `concurrency_safe` when changing a tool name. Stream progress via `Progress`.
+  A nonempty batch ends the turn only if every result sets `terminate`.
 - **Sessions and context.** Session trees, entry appends, leaf-path context
   building, and compaction/branch-summary entries live in
   `crates/core/src/session.rs`; summarization lives in

@@ -8,10 +8,11 @@ The TUI's layout, keyboard shortcuts, and copy behavior. Configuration lives in
 ```sh
 # Launch the TUI in the current project
 oxide
-
-# Then connect a provider from inside the TUI
-/connect
 ```
+
+Enter `/connect` in the composer to choose a provider. To start a new
+conversation, type a prompt or try a [built-in skill](ecosystem.md#built-in-work-skills)
+such as `/meeting-notes summarize notes.md`.
 
 Or provide credentials through the environment: a provider reads the variable
 its own listing names (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`,

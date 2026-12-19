@@ -1,6 +1,6 @@
 # oxide
 
-An optimized AI coding agent CLI written in Rust.
+A Rust coding agent shared by the CLI, Desktop and VS Code.
 
 ## Layout
 
@@ -52,7 +52,7 @@ and detailed explanations in the relevant guide.
 - `node crates/desktop/check-app.mjs` (front-end behavior against a stubbed DOM and bridge)
 - `node crates/desktop/check-shell.mjs` (the Tauri host, page bridge, native services, menu, release train and packaging)
 - `cd crates/desktop && cargo test && cargo clippy --all-targets -- -D warnings` (the host's packet routing, native services, menu and engine contract; release CI also runs `--check` against the packaged binary)
-- `cd editors/vscode && pnpm test` (VS Code extension; `tsc -p .` then `node --test out/test/`)
+- `cd editors/vscode && pnpm test` (VS Code extension; prepare diagram assets, compile TypeScript, then run `node --test "out/test/*.test.js"`)
 
 ## Conventions
 
@@ -60,4 +60,8 @@ and detailed explanations in the relevant guide.
 - Errors use `anyhow::Result` with `.context(...)` / `.with_context(...)` for human-readable messages.
 - Do not add comments unless they explain non-obvious intent.
 - Keep changes small and focused; verify with `cargo test` and `cargo clippy`.
-- Built-in file/shell tools and connected MCP tools are registered in `tools::specs(&McpRegistry)` and dispatched in `tools::execute(call, cwd, &McpRegistry, &Progress)`. A tool's name is the name it is registered under: permission rules, the concurrency classifier and the TUI compare it directly, so a tool renamed in `specs` has to be renamed in each of them. `edit` is targeted text replacement (`edits[].oldText` must match uniquely against the original file). Matching is byte-exact first, then a line-wise pass that ignores trailing whitespace, and a block copied from a numbered `read` listing has its `N|`/`N+|` prefixes stripped (from the replacement text too); leading indentation is never ignored, so a replacement cannot silently lose its indentation. A non-unique match is still rejected, naming the occurrence line numbers, an absent one names the closest region (its line range and raw text, so copying it back applies exactly) and the first line of the block that differs from it, both sides escaped — a block that reads identically in a transcript can still hold a tab where the file holds spaces, or a newline where the file holds `\n`, and every failing edit in a batch is reported together while nothing is written. `find`/`grep` honor `.gitignore`; `grep` prefers `ripgrep` when available and otherwise uses a parallel built-in walker. The agent-level `task`, `skill`, `command`, `memory`, `diagnostics`, and `ask` tools are defined and dispatched in `crates/core/src/agent.rs`.
+- Define built-in schemas in `tools::specs_for_scope` and their handlers in
+  `tools::execute_with_scope`. In `agent.rs`, check `build_tool_specs` and
+  `dispatch` together. Keep tool names consistent across permissions,
+  `concurrency_safe` and the TUI. See [tool behavior](docs/tools.md#behavior)
+  for matching, failure reporting and search conventions.

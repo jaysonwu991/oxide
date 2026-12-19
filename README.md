@@ -32,9 +32,12 @@ box, with Claude Code configuration support for compatibility.
   model's own listing or the pi.dev catalog advertises, and resilient streaming
   that retries transient failures.
   See [Providers](docs/configuration.md#providers).
-- **Tools** — `read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`, `webfetch`
-  plus agent-level `task`, `skill`, `command`, `memory`, and `ask`;
-  MCP servers over stdio or HTTP, loaded on demand with OAuth discovery.
+- **[Tools](docs/tools.md)** — inspect files, edit code, run commands and fetch
+  web pages. Sessions can also delegate tasks, coordinate workers, use an
+  optional browser and discover tools on stdio or HTTP MCP servers.
+- **[Built-in work skills](docs/ecosystem.md#built-in-work-skills)** — use
+  `/meeting-notes`, `/spreadsheets`, `/diagrams` and other workflows across
+  the CLI, Desktop and VS Code.
 - **Project ecosystem** — instructions, commands, prompt templates, agents,
   skills, MCP servers, and plugin packages from `.oxide/` (and the Claude Code
   layout), gated behind per-project trust.
