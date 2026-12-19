@@ -12,7 +12,11 @@ const actions = [];
 const parent = {};
 const frame = { contentWindow: { postMessage: (rpc) => replies.push(rpc) } };
 let dispatch;
-vm.runInNewContext(sandbox.match(/<script>([\s\S]+?)<\/script>/)[1], {
+const lines = sandbox.split(/\r?\n/);
+const scriptStart = lines.indexOf("<script>");
+const scriptEnd = lines.indexOf("</script>", scriptStart + 1);
+assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, "expected the sandbox bridge inline");
+vm.runInNewContext(lines.slice(scriptStart + 1, scriptEnd).join("\n"), {
   document: { querySelector: () => frame },
   window: { addEventListener: (_, handler) => { dispatch = handler; } },
   parent,
