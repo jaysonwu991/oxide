@@ -1,12 +1,15 @@
 ---
-description: Run formatting and clippy with warnings denied, then fix issues.
+description: Check Rust formatting and Clippy or type-check VS Code. Use --fix for scoped repairs.
 agent: build
 ---
 
-Lint the `oxide` workspace.
+Default to `cargo fmt --all -- --check` and
+`cargo clippy --all-targets -- -D warnings` at the root. For Desktop,
+run those checks in `crates/desktop`. For VS Code, run `pnpm run check`
+in `editors/vscode`.
 
-1. Run `cargo fmt` and `cargo clippy --all-targets -- -D warnings`.
-2. Fix every clippy warning with the smallest idiomatic change.
-3. Re-run both until clean, then run `cargo test`.
+Only with an explicit fix request, repair findings within scope, preserve
+unrelated edits, then rerun the checks and affected tests. Report remaining
+findings separately.
 
-Scope: $ARGUMENTS
+User scope and options: $ARGUMENTS

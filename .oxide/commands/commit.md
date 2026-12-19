@@ -1,14 +1,18 @@
 ---
-description: Stage changes and create a conventional commit with a generated message.
+description: Commit staged changes or a clearly scoped selection.
 agent: build
 ---
 
-Create a git commit for the `oxide` project.
+Start with `git status --short` and `git diff --cached`. Default to the
+staged changes. If the index is empty, inspect only the requested unstaged
+paths and relevant untracked files, then stage the requested paths or hunks.
+If scope is ambiguous or the index includes unrelated work, pause for
+clarification. Preserve other edits.
 
-1. Inspect `git status` and `git diff` to understand what changed.
-2. Stage only the files relevant to the change (never secrets or build output).
-3. Draft a concise conventional-commit message (`type(scope): summary`) that
-   matches the repository's style. Use `git log --oneline -10` as a reference.
-4. Commit, then show the resulting `git log -1 --stat`.
+Check the staged diff for secrets and build output. Reuse the initial diff
+unless the index changed. Stop if either is present or if the diff is empty.
+Run `git diff --cached --check`, then
+commit on success using a concise conventional message consistent with
+recent history. Show `git log -1 --stat` and remaining changes. Do not push.
 
-Hints or scope from the user: $ARGUMENTS
+User scope and options: $ARGUMENTS

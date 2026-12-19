@@ -21,8 +21,8 @@ implementation plan.
 
 Report:
 
-1. The relevant files and exact line ranges, with one sentence about each.
-2. The execution or data flow connecting them.
+1. Entry points and tests by path and symbol, with verified lines when available.
+2. How data moves through core and the affected CLI, Desktop or VS Code adapters.
 3. Existing tests and conventions that constrain a change.
 4. Open questions or risks that could not be resolved from the repository.
 5. The best file and symbol for the next agent to start with.

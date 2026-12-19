@@ -1,12 +1,12 @@
 ---
-description: Build the project and summarize compiler errors with suggested fixes.
+description: Build core and CLI, Desktop, or the VS Code extension.
 agent: build
 ---
 
-Build the `oxide` workspace.
+Default to `cargo build` at the root. For Desktop, run
+`node scripts/prepare-diagrams.mjs desktop` from the root, then
+`cargo build` in `crates/desktop`. For VS Code, run `pnpm run compile`
+in `editors/vscode`. Honor compatible build options such as Rust's
+`--release`. Report warnings or group failures by cause with suggested fixes.
 
-1. Run `cargo build` (add `--release` if requested).
-2. If it succeeds, report the artifact path and any warnings.
-3. If it fails, group the errors by root cause and propose minimal fixes.
-
-Extra arguments: $ARGUMENTS
+User scope and options: $ARGUMENTS
