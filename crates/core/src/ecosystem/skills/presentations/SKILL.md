@@ -1,10 +1,12 @@
 ---
 name: presentations
-description: Create or edit slide decks and speaker notes.
+description: Create or edit a slide deck, including PowerPoint layout, editable visuals and speaker notes.
 ---
 
-Read the source and any reference deck. Determine audience, meeting length and decision. Outline a sequence from the main takeaway through supporting evidence to the action requested. Give each slide one claim, the strongest visual supporting it and a short source note.
+Determine what the audience needs to understand or decide and whether the deck is for a live talk or standalone reading. For new slides, sequence the takeaway, supporting evidence and next action. Give each slide a clear point and use notes for delivery detail where supported.
 
-Use the original master and aspect ratio for edits. For new PPTX files use an available presentation tool such as PptxGenJS or python-pptx. Prefer editable text, tables and charts. Use consistent margins, strong contrast and aligned edges. Put speaker detail in notes when supported. Split dense material instead of shrinking text.
+- **Edit an existing deck:** match aspect ratio, theme, master and layouts. Change the smallest set of objects needed. Use a compatible editor when notes, animations, charts or embedded media matter. Inspect those features after saving, especially after a format conversion.
+- **Build a new deck:** use an available presentation tool such as PptxGenJS or python-pptx. Keep text, tables and figures editable when practical. Use native charts when users will update values. Keep sources beside data and split dense slides before shrinking text.
+- **Check the result:** review a rendered slide overview for sequence and pacing, then inspect individual slides at presentation size. Check chart values and units, clipping, contrast, crop, links and any requested speaker notes.
 
-Render every slide when possible. Inspect the overview for pacing and individual slides for collisions, clipped text, distorted images and unreadable labels. Verify chart values and source links against the originals. Reopen the deck to confirm order, count and requested notes. Return its path and disclose missing render checks.
+Reopen the deliverable and confirm the expected slide count and order. Return the requested deck file and name any render or format checks that could not run.

@@ -1,10 +1,12 @@
 ---
 name: pdf
-description: Extract, compare, assemble or produce PDF files.
+description: Extract, compare, assemble or create PDF files, including scanned pages and tables that need OCR.
 ---
 
-Map the requested pages to physical page indices, accounting for cover sheets and printed numbering. Inspect representative pages for selectable text, scans, columns, forms and tables. Use available tools such as pdfinfo, pdftotext -layout or PyMuPDF. OCR only pages needing it if supported, and verify ambiguous digits against the page image.
+Map printed page labels to physical PDF pages before selecting a range. Inspect a representative page for layout and selectable text. Use a compatible PDF tool such as Poppler or PyMuPDF if available.
 
-For extraction, preserve row boundaries, units and footnotes. Cite page numbers and flag unreadable fields. For comparisons align sections by headings before reporting changes with old and new page references.
+- **Extract or compare:** try the text layer first and use OCR for pages or regions that need it. Check reading order in columns. Preserve table headers, units, row boundaries and footnotes. Verify ambiguous digits or signs against the page image and mark unreadable cells. Align comparisons by heading or key and cite both documents with page references.
+- **Assemble or edit:** preserve page size and rotation where possible. Check whether forms, bookmarks or signatures matter. Save a separate output when editing would invalidate a signature and identify that consequence. For redaction, use a tool that removes the underlying content. Verify the saved file visually and check for retained text, annotations or metadata in the affected areas.
+- **Create:** use a layout engine or PDF library with appropriate fonts. Keep searchable text when the source supports it.
 
-For creation or assembly work on a copy. Use a layout engine or PDF library, embed appropriate fonts, and preserve page sizes and rotation. Avoid invalidating signatures silently. Reopen the result, check page count and order, sample extracted text and render changed pages to check margins and glyphs. Return the file path or extracted findings, naming any checks unavailable.
+Reopen the result, check page count and order, render changed or newly created pages, and compare representative extracted text against the source. Return the PDF or extracted findings and identify checks that could not run.

@@ -1,10 +1,10 @@
 ---
 name: interactive-preview
-description: Build local interactive HTML demos and dashboards.
+description: Build a local interactive HTML demo, prototype or dashboard that readers can try in a browser.
 ---
 
-Identify the main user action and what should visibly change. Use the project's existing UI stack for integrated work. For a standalone preview prefer a self-contained HTML file with local styles and scripts. Use supplied data within scope or label sample data clearly. Never embed credentials or send private data to third parties.
+Identify the primary action, the input that drives it and the visible result. For an existing app, follow its stack and normal entry points. For a standalone preview, prefer a self-contained HTML file with local styles, scripts and data. If a local server is needed, provide the launch command. Label sample data and keep private data and credentials out of browser code and remote requests.
 
-Build the smallest complete interaction. Include initial, empty, invalid and reset states where relevant. Use semantic controls, explicit labels, keyboard navigation, visible focus and a responsive layout. Insert untrusted content as text. Avoid remote dependencies for offline previews.
+Implement a working path from initial state through a meaningful change and back to reset where relevant. Keep controls semantic and keyboard-operable with visible focus. Show empty or invalid states when the controls can reach them. Insert untrusted content as text rather than HTML.
 
-Open the result in an available browser, exercise the primary action and reset, check narrow and wide layouts, and inspect console errors. If no browser is available, run syntax and logic checks and state the remaining visual checks. Return the entry path and launch steps if needed. Keep the preview local unless publication was requested.
+Open the preview and test a known input against its expected output. Exercise the main controls with keyboard and pointer, then check narrow and wide layouts, console errors and offline behavior if promised. Without a browser, run available syntax or logic checks and identify the interaction and layout checks that remain. Return the local entry path or preview.

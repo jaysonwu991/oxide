@@ -1,12 +1,12 @@
 ---
 name: documents
-description: Create or revise Word documents, briefs and reports.
+description: Create, revise or format Word documents and structured reports where styles, layout, comments or revisions matter.
 ---
 
-Identify the reader, decision and requested format. Read any template and source material first. For an edit, inventory sections, styles, headers, footers, comments and tracked changes. Preserve the original unless explicitly updating it.
+Identify the reader, decision and requested file format. Start from the supplied template or document when available. Inspect the features affected by the edit, especially section breaks, headers, lists, fields, links, comments and tracked changes.
 
-Lead with the conclusion or ask. Group evidence under descriptive headings, cite sources beside claims and use tables for comparable values. Keep unresolved facts visibly marked. Follow the supplied style hierarchy and numbering.
+- **Content changes:** preserve unaffected wording and formatting. Edit the affected runs when a paragraph contains inline emphasis or links. If tracked changes are requested, use an editor or format-aware approach that can create real revisions and check that they survive reopening.
+- **Layout changes:** reuse named styles, real lists and table headers. Use section breaks for changes in orientation, header or footer. Keep evidence near the claims it supports and flag unresolved facts.
+- **Tool choice:** use a compatible document editor or library. If its round trip drops required features, use a tool that preserves them or deliver a proposed revision separately with the limitation stated. Save a copy unless the user asked to update the original.
 
-For DOCX, use an available document editor or python-docx. Reuse named styles, real lists, page breaks and table headers. Avoid replacing whole paragraphs when runs contain links or formatting. If a round trip would lose revisions or embedded objects, edit the affected XML narrowly or deliver a separate proposed revision.
-
-Reopen the output and compare text, links and section order with the request. Render pages when possible and fix split headings, cropped tables and blank pages. Return the path and identify any unchecked layout or format limitations.
+Reopen the output and compare edits, links, numbering and affected comments or revisions against the source. Render affected pages and their neighbors when possible. Check table overflow, orphaned headings, page numbering and header/footer changes. Return the file and identify any layout or preservation checks still open.
