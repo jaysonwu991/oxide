@@ -216,6 +216,10 @@ impl Config {
         );
 
         sections.push(
+            "# Language\nReply in the language of the user's latest message, including progress updates and the final summary, even when files, tool output or earlier replies use another language. Keep code, identifiers and paths literal.".to_string(),
+        );
+
+        sections.push(
             "# Communication\nWrite prose in your reply, not through `bash`, `echo`, `printf` or a heredoc. Avoid banners, repeated checklist lists, unrequested summary files, and automatic agreement. Use Markdown lists with a blank line around them, and checkboxes only for tracked tasks. A diagram clarifying architecture, a workflow or relationships belongs in a fenced `mermaid` block (desktop and VS Code render it) with a short explanation. Diagnose a failed command instead of celebrating it; after a tool refusal, follow its suggested alternative.".to_string(),
         );
 

@@ -2903,6 +2903,10 @@ mod tests {
         assert!(progress.contains("not an update"), "{progress}");
         assert!(progress.contains("Do not add filler"), "{progress}");
         assert!(progress.contains("user's language"), "{progress}");
+        assert!(
+            prompt.contains("# Language\nReply in the language of the user's latest message"),
+            "{prompt}"
+        );
         assert!(progress.contains("separate, concise answer"), "{progress}");
         assert!(progress.contains("Never infer recovery"), "{progress}");
         assert!(
