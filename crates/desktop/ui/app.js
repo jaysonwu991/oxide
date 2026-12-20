@@ -13187,6 +13187,11 @@ function ensureTerminalRow(screen, row) {
 
 function writeTerminalCell(screen, ch) {
   if (screen.col >= 400) return;
+  // The shell counts on the line wrapping at its width, as a terminal's does.
+  if (screen.col >= screen.cols) {
+    screen.row += 1;
+    screen.col = 0;
+  }
   ensureTerminalRow(screen, screen.row);
   const cell = terminalCell(screen, screen.col);
   cell.ch = ch;
@@ -13224,6 +13229,11 @@ function readTerminalEscape(screen, input, at) {
     return 2 + end + (tail.startsWith("\x1b\\") ? 2 : 1);
   }
   if (kind === "(" || kind === ")") return rest.length < 3 ? 0 : 3;
+  if (kind === "7") screen.savedCursor = { row: screen.row, col: screen.col };
+  else if (kind === "8" && screen.savedCursor) {
+    ({ row: screen.row, col: screen.col } = screen.savedCursor);
+    ensureTerminalRow(screen, screen.row);
+  }
   return 2;
 }
 
@@ -13306,6 +13316,38 @@ function applyTerminalCsi(screen, rawParams, final) {
     }
     return;
   }
+  if (final === "X" || final === "P" || final === "@") {
+    // Past the line's end there is nothing to erase, delete or shift.
+    const line = ensureTerminalRow(screen, screen.row);
+    if (screen.col >= line.cells.length) return;
+    const count = Math.max(1, first);
+    const blanks = (length) => Array.from({ length }, () => ({ ch: " ", style: terminalStyle() }));
+    if (final === "X") {
+      const end = Math.min(line.cells.length, screen.col + count);
+      line.cells.splice(screen.col, end - screen.col, ...blanks(end - screen.col));
+    } else if (final === "P") line.cells.splice(screen.col, count);
+    else {
+      line.cells.splice(screen.col, 0, ...blanks(count));
+      line.cells.length = Math.min(line.cells.length, screen.cols);
+    }
+    return;
+  }
+  if (final === "E" || final === "F") {
+    screen.row += final === "E" ? Math.max(1, first) : -Math.max(1, first);
+    screen.row = Math.max(terminalTop(screen), screen.row);
+    screen.col = 0;
+    ensureTerminalRow(screen, screen.row);
+    return;
+  }
+  if (final === "s") {
+    screen.savedCursor = { row: screen.row, col: screen.col };
+    return;
+  }
+  if (final === "u") {
+    if (screen.savedCursor) ({ row: screen.row, col: screen.col } = screen.savedCursor);
+    ensureTerminalRow(screen, screen.row);
+    return;
+  }
   if (final === "H" || final === "f") {
     screen.row = terminalTop(screen) + Math.max(0, (numbers[0] || 1) - 1);
     screen.col = Math.max(0, (numbers[1] || 1) - 1);
@@ -13321,7 +13363,7 @@ function applyTerminalCsi(screen, rawParams, final) {
   else if (final === "B") {
     screen.row += Math.max(1, first);
     ensureTerminalRow(screen, screen.row);
-  } else if (final === "C") screen.col += Math.max(1, first);
+  } else if (final === "C") screen.col = Math.min(screen.col + Math.max(1, first), screen.cols - 1);
   else if (final === "D") screen.col = Math.max(0, screen.col - Math.max(1, first));
   else if (final === "G") screen.col = Math.max(0, first - 1);
 }
@@ -13498,14 +13540,44 @@ function paintTerminal() {
   for (const pane of state.terminal.panes) paintTerminalPane(pane);
 }
 
+let terminalMeasureContext = null;
+
+/// The width of one cell in the surface's own font, less the surface's padding
+/// and scrollbar: the shell lays its prompt out for exactly this many columns,
+/// so a guess from the font size alone leaves right-aligned prompts misplaced.
+function terminalMetrics(surface, fontSize) {
+  const rect = surface.getBoundingClientRect?.() || { width: 0, height: 0 };
+  const fallback = { cell: fontSize * 0.6, width: rect.width, height: rect.height, line: fontSize * 1.5 };
+  if (!rect.width) return fallback;
+  try {
+    const style = window.getComputedStyle?.(surface);
+    if (!style) return fallback;
+    terminalMeasureContext ||= document.createElement("canvas").getContext("2d");
+    if (!terminalMeasureContext) return fallback;
+    terminalMeasureContext.font = `${style.fontSize} ${style.fontFamily}`;
+    const cell = terminalMeasureContext.measureText("MMMMMMMMMMMMMMMMMMMM").width / 20;
+    const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+    const scrollbar = surface.offsetWidth - surface.clientWidth || 0;
+    return {
+      cell: cell > 0 ? cell : fallback.cell,
+      width: Math.max(0, rect.width - padX - scrollbar),
+      height: Math.max(0, rect.height - padY),
+      line: parseFloat(style.lineHeight) || fallback.line,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
 /// The room the panel gives the shell, in characters. A surface that has not been
 /// laid out yet (the stub the checks run against) reports the default size.
 function fitTerminal() {
   const fontSize = clampTerminalFontSize(state.prefs.terminal_font_size);
   for (const pane of state.terminal.panes) {
-    const rect = pane.surface.getBoundingClientRect?.() || { width: 0, height: 0 };
-    const cols = rect.width ? Math.max(20, Math.floor(rect.width / (fontSize * 0.6))) : pane.cols;
-    const rows = rect.height ? Math.max(4, Math.floor(rect.height / (fontSize * 1.4))) : pane.rows;
+    const metrics = terminalMetrics(pane.surface, fontSize);
+    const cols = metrics.width ? Math.max(20, Math.floor(metrics.width / metrics.cell)) : pane.cols;
+    const rows = metrics.height ? Math.max(4, Math.floor(metrics.height / metrics.line)) : pane.rows;
     if (cols === pane.cols && rows === pane.rows) continue;
     pane.cols = cols;
     pane.rows = rows;
