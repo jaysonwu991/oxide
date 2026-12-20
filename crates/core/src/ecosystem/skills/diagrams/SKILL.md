@@ -1,10 +1,12 @@
 ---
 name: diagrams
-description: Diagram processes, architecture and event sequences.
+description: Explain system boundaries, processes or event sequences with Mermaid or a rendered technical diagram.
 ---
 
-Identify the boundary, actors and relationship to explain. Trace actual connections from the supplied specification or code, including error paths and asynchronous steps. Label uncertain edges or omit them and list the open question.
+Choose one question the diagram should answer. Use a flowchart for boundaries or decision branches, a sequence diagram for messages over time, and a state diagram for event-driven transitions. For an editable draw.io file or a draw.io preview, use the draw.io workflow if available.
 
-Choose a Mermaid flowchart for branches and dependencies, a sequence diagram for ordered interactions, or a state diagram for transitions. Use stable simple IDs, quoted labels where needed and short verb labels on edges. Split unrelated flows and keep the main path readable. Avoid embedding secrets or executable links.
+Trace the relevant behavior in code or source material before drawing. Include the failure path, retry limit or handoff when it changes the answer. Use directional edges with verbs and name what crosses a boundary. In sequences show asynchronous responses and conditional branches where they matter. In state diagrams put the trigger or guard on the transition. Mark inferred behavior explicitly.
 
-Check every edge against the source, including direction, retries and terminal states. Validate with a local renderer when available. Return fenced Mermaid for inline viewing or the requested exported file with editable source. Note unverified rendering and explain any assumptions outside the diagram.
+Use stable IDs and short labels. Keep the overview readable and split dense detail into a second view only if needed. Deliver fenced Mermaid for inline use or editable source plus the requested export. Avoid secrets and executable links.
+
+Check direction, branch labels and terminal states against the source. Parse or render with an available Mermaid renderer and inspect crossings and clipped labels at the intended size. Report which checks ran if rendering was unavailable.

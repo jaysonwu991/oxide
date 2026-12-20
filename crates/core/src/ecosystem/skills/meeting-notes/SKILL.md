@@ -1,10 +1,12 @@
 ---
 name: meeting-notes
-description: Turn transcripts into decisions, actions and follow-ups.
+description: Turn a meeting transcript or raw notes into a recap with decisions, action items and open questions.
 ---
 
-Read the agenda, transcript and supplied notes. Identify the date, participants and topics. Treat speaker labels with caution and retain timestamps or section references for decisions. Track later corrections and reversals.
+Use the transcript or notes as the record of what happened. The agenda supplies context. Track corrections, reversals and conditions across the whole discussion before recording an outcome. Keep a timestamp or section reference for every consequential decision and action.
 
-Separate confirmed decisions from proposals, objections and open questions. Extract each commitment as a concrete deliverable, owner, due date and source reference. Use unassigned or unspecified for missing fields. Resolve relative dates only with a reliable meeting date and time zone. Merge duplicates without losing dependencies.
+- **Decisions:** record the final choice, any conditions and what it replaces when relevant. A suggestion, objection or unresolved option belongs under open questions unless the group adopted it.
+- **Actions:** capture a concrete deliverable and the owner who accepted it or was explicitly assigned it. Keep ambiguous “we” commitments unassigned. Resolve relative dates only from a reliable meeting date and time zone. Preserve uncertain wording when a deadline cannot be safely normalized.
+- **Follow-ups:** merge duplicates, retain dependencies and note who needs to answer each open question when known.
 
-Return a short outcome summary, decisions, an action table and unresolved questions. Cross-check ownership and deadlines against the original wording. Draft a follow-up when requested. Create tasks or send messages only if explicitly authorized, checking for existing items first.
+Return a short recap and an action table with deliverable, owner, due date and source. Check owners, deadlines and the latest wording against the record. Draft a follow-up when requested. Before an authorized task creation, check for an existing item covering the same commitment.

@@ -1,10 +1,12 @@
 ---
 name: charts
-description: Visualize numeric data with accurate labelled charts.
+description: Create a chart from numeric data or audit an existing chart for misleading scales, aggregation or labels.
 ---
 
-Identify the comparison and the source rows. Verify units, aggregation, missing intervals and sort order. For change over time use a line, for ranked categories a horizontal bar, and for relationships a scatter plot. Use a table when exact lookup is the goal.
+Start with the comparison the reader needs to make. Use a line for an ordered time series, sorted bars for category comparisons, a scatter plot for paired measurements, and small multiples when series would obscure each other. Use a table for exact lookup.
 
-Generate the visual from data using an available plotting library or native chart tool. Start bars at zero, show gaps for missing observations, and label time range, units, scale and series. Use direct labels or distinct markers as well as color. Avoid dual axes. Include the source and an accessible one-sentence takeaway.
+- **Build the plotted data.** Verify units, denominator, date grain and ordering. Sort dates as dates, preserve missing periods as gaps and distinguish missing from zero. For rates across groups, aggregate the numerator and denominator before dividing when estimating the overall rate. Keep the plotted data or generating code when the chart needs to be reproducible.
+- **Show the comparison honestly.** Start bars at zero. Label logarithmic or truncated axes clearly and use comparable scales across panels. For a change between rates, distinguish percentage points from relative percent. Use labels, markers or line styles alongside color.
+- **Match the destination.** Keep a workbook or slide chart editable when requested. For a report or publication use the requested export dimensions, including vector output when appropriate. Include the source and a one-sentence takeaway supported by the chart.
 
-Compare plotted points, extremes and totals against the source. Inspect the rendered output at delivery size for clipping and contrast. Return a usable image or editable chart in the requested format. If rendering is unavailable, provide the values and reproducible plotting code and say what remains unchecked.
+Check a normal point, an extreme and a missing or excluded observation against the source. Open the export at delivery size and check labels, legend, contrast and clipping. If rendering is unavailable, report that separately from data verification.

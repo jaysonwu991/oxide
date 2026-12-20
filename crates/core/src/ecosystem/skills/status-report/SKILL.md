@@ -1,10 +1,10 @@
 ---
 name: status-report
-description: Summarize project progress, risks and next steps.
+description: Write an evidence-backed project or sprint update covering progress, blockers, milestones and decisions needed.
 ---
 
-Establish the reporting window and audience. Read the last update and relevant available issues, pull requests, release records and notes. Use stable IDs to link related work and avoid counting one change twice. State missing sources.
+Establish the reporting window, audience and baseline commitments from the last update or plan. Read the relevant issues, pull requests, CI runs, release records and notes that are available. Use an as-of date for current status and stable IDs to join records about the same work.
 
-Compare commitments with dated evidence. Distinguish work proposed, in review, merged, deployed and verified. Check for reopened issues and reversions. Report changes since the baseline and separate pre-existing blockers from new ones. Avoid completion percentages without a defined scope.
+Report changes since the baseline. Use a merged PR for “merged,” a release or deployment record for “deployed,” and a relevant check or acceptance record for “verified.” Pending checks do not imply either failure or success. Check for reversions and reopened work. Count issues or milestones at a consistent grain and avoid percentage complete when scope is undefined.
 
-Lead with the outcome and any decision needed. Group completed work, current work, risks and next milestones. For each blocker include impact, next action, known owner and date. Link evidence beside each item. Mark unknown dates and reconcile counts before returning the report. Publish only on explicit request.
+Lead with what changed, the consequence and any decision needed. For each material blocker or risk, give the impact, next action, known owner and relevant date. Distinguish a target date from a commitment. Link evidence beside each item and call out any coverage gap that could change the report. Publish only on explicit request.
