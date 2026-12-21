@@ -342,16 +342,21 @@ async fn event_loop(
                             start_catalog_lookup(&adopted_tx, &config, &provider);
                         }
                     }
-                    Some(Ok(Event::Paste(text))) => handle_paste(text, &mut app),
-                    Some(Ok(Event::Mouse(mouse))) => handle_mouse(mouse, &mut app, terminal_area),
+                    Some(Ok(Event::Paste(text))) => handle_paste(text, &mut app, &config),
+                    Some(Ok(Event::Mouse(mouse))) => handle_mouse(mouse, &mut app, &config, terminal_area),
                     _ => {}
                 }
             }
             agent_event = recv_opt(&mut rx) => {
                 if let Some(event) = agent_event {
                     let finished = matches!(event, AgentEvent::Finished(_));
+                    let branch = matches!(event, AgentEvent::Branch { .. });
+                    let awaiting_approval = app.pending_approval.is_some();
                     let notify = finished && app.notify_on_finish && config.notify.on_complete;
                     handle_agent_event(event, &mut app);
+                    if finished || branch || awaiting_approval != app.pending_approval.is_some() {
+                        refresh_suggestions(&mut app, &config);
+                    }
                     if finished {
                         app.notify_on_finish = false;
                     }
@@ -792,19 +797,20 @@ fn handle_key(
                 refresh_suggestions(app, config);
                 return;
             }
+            let follow_up = app.busy && is_follow_up_enter(&key);
+            if !follow_up && complete_suggestion(app) {
+                refresh_suggestions(app, config);
+                return;
+            }
             if app.busy {
-                let raw = app.input.trim().to_string();
                 // Pi's mapping: Enter steers the response being written, and
                 // Alt+Enter queues a follow-up for after the run finishes.
-                queue_while_busy(app, &raw, cwd, is_follow_up_enter(&key));
-                return;
-            }
-            let raw = app.input.trim().to_string();
-            if raw.is_empty() && app.attachments.is_empty() {
-                return;
-            }
-            if complete_suggestion(app) {
+                queue_while_busy(app, &command, cwd, follow_up);
                 refresh_suggestions(app, config);
+                return;
+            }
+            let raw = command;
+            if raw.is_empty() && app.attachments.is_empty() {
                 return;
             }
             app.remember_input(&raw);
@@ -3855,7 +3861,8 @@ fn refresh_suggestions(app: &mut App, config: &Config) {
         || app.sessions.is_some()
         || app.marketplaces.is_some()
         || app.trust.is_some()
-        || app.busy
+        || app.usage_modal.is_some()
+        || app.pending_approval.is_some()
     {
         return;
     }
@@ -3872,6 +3879,9 @@ fn refresh_suggestions(app: &mut App, config: &Config) {
                     description: String::new(),
                 })
                 .collect();
+        return;
+    }
+    if app.busy {
         return;
     }
     let Some(query) = app.input[..app.input_cursor].strip_prefix('/') else {
@@ -3944,18 +3954,22 @@ fn complete_suggestion(app: &mut App) -> bool {
     let Some(hint) = app.suggestions.get(app.suggestion_index).cloned() else {
         return false;
     };
-    if let Some(completed) = hint.insert {
+    if let Some(mut completed) = hint.insert {
         let Some(token) = crate::at::token(&app.input, app.input_cursor) else {
             return false;
         };
-        let replace_end = if app.input[token.end..].starts_with(' ') {
-            token.end + 1
-        } else {
-            token.end
-        };
+        let tail = &app.input[token.end..];
+        let folder = completed.ends_with('/');
+        let cursor = token.start + completed.len();
+        let replace_end = token.end + usize::from(!folder && tail.starts_with(' '));
+        // Close a quoted folder before existing text, leaving the caret
+        // inside the quotes so the next completion can still enter it.
+        if folder && completed.starts_with("@\"") && !tail.is_empty() {
+            completed.push('"');
+        }
         app.input
             .replace_range(token.start..replace_end, &completed);
-        app.input_cursor = token.start + completed.len();
+        app.input_cursor = cursor;
         return true;
     }
     let name = hint.name;
@@ -4764,7 +4778,7 @@ fn apply_clipboard_paste(app: &mut App, generation: u64, result: Result<media::P
     }
 }
 
-fn handle_paste(text: String, app: &mut App) {
+fn handle_paste(text: String, app: &mut App, config: &Config) {
     let mut text = text;
     text.retain(|ch| ch != '\r' && ch != '\n');
     if let Some(state) = app.connect.as_mut() {
@@ -4783,6 +4797,7 @@ fn handle_paste(text: String, app: &mut App) {
         let text = repair_empty_pasted_image_name(&text).unwrap_or(text);
         app.insert_input(&text);
         app.auto_scroll = true;
+        refresh_suggestions(app, config);
     }
 }
 
@@ -4816,7 +4831,7 @@ fn repair_empty_pasted_image_name(text: &str) -> Option<String> {
 
 /// Routes pointer interaction to suggestions, otherwise scrolling the chat or
 /// starting a text selection.
-fn handle_mouse(mouse: MouseEvent, app: &mut App, terminal_area: Rect) {
+fn handle_mouse(mouse: MouseEvent, app: &mut App, config: &Config, terminal_area: Rect) {
     match mouse.kind {
         MouseEventKind::ScrollUp => {
             if ui::suggestion_index_at(app, terminal_area, mouse.column, mouse.row).is_some() {
@@ -4846,9 +4861,14 @@ fn handle_mouse(mouse: MouseEvent, app: &mut App, terminal_area: Rect) {
                 ui::suggestion_index_at(app, terminal_area, mouse.column, mouse.row)
             {
                 app.suggestion_index = index;
+                let is_path = app.suggestions[index].insert.is_some();
                 if complete_suggestion(app) {
-                    app.suggestions.clear();
-                    app.suggestion_index = 0;
+                    if is_path {
+                        refresh_suggestions(app, config);
+                    } else {
+                        app.suggestions.clear();
+                        app.suggestion_index = 0;
+                    }
                 }
             } else if let Some((line, column)) =
                 ui::message_position_at(app, terminal_area, mouse.column, mouse.row)
@@ -6992,11 +7012,12 @@ mod tests {
     #[test]
     fn paste_appends_to_input_and_connect_prompt() {
         let mut app = test_app();
-        handle_paste("sk-abc\ndef".to_string(), &mut app);
+        let config = Config::default();
+        handle_paste("sk-abc\ndef".to_string(), &mut app, &config);
         assert_eq!(app.input, "sk-abcdef");
 
         app.connect = Some(ConnectState::new());
-        handle_paste("deepseek".to_string(), &mut app);
+        handle_paste("deepseek".to_string(), &mut app, &config);
         assert_eq!(app.connect.as_ref().unwrap().input, "deepseek");
     }
 
@@ -7019,7 +7040,11 @@ mod tests {
         std::fs::write(&malformed, PNG).unwrap();
 
         let mut app = test_app();
-        handle_paste(malformed.display().to_string(), &mut app);
+        handle_paste(
+            malformed.display().to_string(),
+            &mut app,
+            &Config::default(),
+        );
 
         let repaired = PathBuf::from(&app.input);
         assert_ne!(repaired, malformed);
@@ -7804,6 +7829,45 @@ mod tests {
     }
 
     #[test]
+    fn pasted_at_query_and_folder_click_keep_completing_while_busy() {
+        let config = Config::default();
+        let mut app = test_app();
+        app.busy = true;
+        app.workspace_paths = Some(vec![
+            "reviewed copy/".into(),
+            "reviewed copy/first entity.xlsx".into(),
+        ]);
+        app.set_input("open later".into());
+        app.input_cursor = "open".len();
+        handle_paste(" @reviewed".into(), &mut app, &config);
+        assert_eq!(app.suggestions[0].name, "reviewed copy/");
+
+        let area = Rect::new(0, 0, 80, 24);
+        for expected in [
+            "open @\"reviewed copy/\" later",
+            "open @\"reviewed copy/first entity.xlsx\" later",
+        ] {
+            let row = (0..area.height)
+                .find(|&row| ui::suggestion_index_at(&app, area, 4, row) == Some(0))
+                .expect("first path suggestion is clickable");
+            handle_mouse(
+                MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column: 4,
+                    row,
+                    modifiers: KeyModifiers::NONE,
+                },
+                &mut app,
+                &config,
+                area,
+            );
+            assert_eq!(app.input, expected);
+        }
+        assert!(app.suggestions.is_empty());
+        assert_eq!(&app.input[app.input_cursor..], "later");
+    }
+
+    #[test]
     fn models_state_filters_and_selects() {
         let mut state = ModelsState::ready(
             vec![
@@ -8090,6 +8154,7 @@ mod tests {
                 modifiers: KeyModifiers::NONE,
             },
             &mut app,
+            &Config::default(),
             Rect::new(0, 0, 80, 24),
         );
         assert_eq!(app.scroll, 27);
@@ -8123,6 +8188,7 @@ mod tests {
                 modifiers: KeyModifiers::NONE,
             },
             &mut app,
+            &Config::default(),
             area,
         );
         assert_eq!(app.suggestion_index, 1);
@@ -8135,6 +8201,7 @@ mod tests {
                 modifiers: KeyModifiers::NONE,
             },
             &mut app,
+            &Config::default(),
             area,
         );
         assert_eq!(app.input, "/share");

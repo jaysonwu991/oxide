@@ -110,7 +110,7 @@ wherever the word was typed.
 
 | Key | Action |
 | --- | --- |
-| Enter | Send a message; while the agent is busy, steer the active response before its next model step. |
+| Enter | Accept the selected completion when the picker is open. Otherwise send a message, or steer the active response if the agent is busy. |
 | Shift+Enter | Insert a newline without sending. |
 | Alt+Enter | While busy, queue a follow-up for after the current response. |
 | Alt+Up / Option+Up | Pull every queued message back into the message box to edit or extend it (`Alt+Q` on Windows and WSL, where the terminal owns `Alt+Up`). |
