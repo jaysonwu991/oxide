@@ -2096,9 +2096,8 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 .session-item.active { background: var(--panel-3); color: var(--text); }
 /* The thread a turn is running in says so on its own row: the reader may be
    looking at another one, so the sidebar is what names the working thread. */
-/* A thread's end-of-row controls share one strip: the request rests in the
-   first cell until the row is pointed at, then yields it to the inline actions.
-   Pin and Archive each have a cell; the running mark keeps its own. */
+/* Pin and Archive overlay the title on hover. The request uses the Archive
+   cell at rest, and a running thread reserves room for its status mark. */
 .session-item .session-actions {
   position: absolute;
   right: 6px;
@@ -2115,9 +2114,8 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 .session-actions .row-pin { grid-column: 2; }
 .session-actions .row-archive,
 .session-actions .session-pull { grid-column: 3; }
-.session-actions .session-run { grid-column: 1; }
 .session-item .session-run {
-  width: 20px;
+  width: 12px;
   height: 20px;
   justify-content: center;
   display: flex;
@@ -2128,11 +2126,17 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 .session-item .session-run .spinner { border-color: var(--accent); border-top-color: transparent; }
 /* Keep the running mark at the edge, outside the title's ellipsis. */
 .session-item .session-actions.has-run {
-  position: static;
+  position: relative;
+  top: auto;
+  right: auto;
   transform: none;
   flex: none;
   display: flex;
-  flex-direction: row-reverse;
+}
+.session-item .has-run .row-pin {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 2px);
 }
 .session-item .has-run .row-archive:disabled { display: none; }
 /* The title remains the flexible cell: a long one ellipsizes rather than
@@ -2169,7 +2173,7 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
   pointer-events: none;
   transition: opacity 0.12s;
 }
-.session-item.running::after { display: none; }
+.session-item.running::after { width: 44px; }
 .session-item.active::after { background: linear-gradient(90deg, transparent, var(--panel-3) 34%); }
 .project-item:hover::after,
 .project-item:focus-within::after,

@@ -3191,9 +3191,7 @@ check(
     /\.session-item \.shortcut/.test(sheet)
   } / ${rowRule(".session-item .name").replace(/\s+/g, " ")}`,
 );
-// A row reserves the action strip permanently. An inert surface supplies the
-// controls' contrast, while the title ends before it so it cannot steal their
-// clicks.
+// An inert surface supplies contrast for the controls on hover and focus.
 const rowBodies = (selector) =>
   sheetRules
     .filter(([selectors]) =>
@@ -3225,7 +3223,7 @@ check(
     !/\.session-item\.(?:has-pull|running)[^{]*\{[^}]*padding-right/.test(sheet) &&
     /\.project-item::after,[\s\S]*?\.session-item::after \{[^}]*width: 54px;[^}]*pointer-events: none;/.test(sheet) &&
     !/\.session-item\.has-pull::after/.test(sheet) &&
-    /\.session-item\.running::after \{ display: none; \}/.test(sheet) &&
+    /\.session-item\.running::after \{ width: 44px; \}/.test(sheet) &&
     /\.project-item:hover::after,[\s\S]*?\.session-item:focus-within::after \{ opacity: 1; \}/.test(sheet) &&
     /z-index: 1/.test(rowRule(".row-more")) &&
     /z-index: 1/.test(rowRule(".session-item .session-actions")),
@@ -3258,14 +3256,11 @@ check(
   rowRule(".session-item:hover .session-pull"),
 );
 check(
-  "kept the running mark clear of the row actions",
-  /grid-column: 1/.test(rowBodies(".session-actions .session-run")) &&
-    !/position:/.test(rowRule(".session-item .session-run")),
-);
-check(
-  "reserved space for the spinner without overlaying the title or showing disabled archive",
-  /position: static/.test(rowBodies(".session-item .session-actions.has-run")) &&
-    /flex-direction: row-reverse/.test(rowBodies(".session-item .session-actions.has-run")) &&
+  "reserved only the running mark's width and let Pin overlay the title on hover",
+  lastPixels(rowBodies(".session-item .session-run"), "width") === 12 &&
+    /position: relative/.test(rowBodies(".session-item .session-actions.has-run")) &&
+    /position: absolute/.test(rowBodies(".session-item .has-run .row-pin")) &&
+    /right: calc\(100% \+ 2px\)/.test(rowBodies(".session-item .has-run .row-pin")) &&
     /display: none/.test(rowBodies(".session-item .has-run .row-archive:disabled")),
 );
 check(
@@ -6813,19 +6808,35 @@ elementFor("effort-reset").click();
 check("reset the level to Auto", app.state.reasoning === "auto" && !activeStop() && !effortSlider.querySelector(".effort-knob") && elementFor("effort-reset").disabled === true, app.state.reasoning);
 const switchModelButton = elementFor("model-page");
 const beforeHover = projectCalls("list_models").length;
-switchModelButton.fire("pointerenter", { pointerType: "mouse", buttons: 0 });
-await new Promise((resolve) => setTimeout(resolve, 270));
-check("kept effort visible while hovering over the model",
+const moveOverModel = (pointerType = "mouse", buttons = 0) =>
+  switchModelButton.fire("pointermove", { pointerType, buttons });
+const waitForModelHover = () => new Promise((resolve) => setTimeout(resolve, 270));
+moveOverModel();
+switchModelButton.fire("pointerleave", {});
+moveOverModel("touch");
+moveOverModel("mouse", 1);
+await waitForModelHover();
+check("kept effort visible when the pointer passed over the model, dragged or touched it",
   !elementFor("model-summary").hidden && projectCalls("list_models").length === beforeHover &&
   stops().every((stop) => !stop.textContent && stop.title));
-switchModelButton.click();
-await nextTick();
-check("opened model search from the model name inside the popover",
+moveOverModel();
+await waitForModelHover();
+check("opened model search after hovering on the model name",
   menuOpen() && !elementFor("model-picker").hidden && document.activeElement === elementFor("model-filter") &&
   elementFor("model").getAttribute("aria-expanded") === "true");
 document.fire("keydown", { key: "Escape", preventDefault() {} });
 check("returned to the slider without changing effort",
   menuOpen() && !elementFor("model-summary").hidden && document.activeElement === switchModelButton && app.state.reasoning === "auto");
+switchModelButton.fire("pointerenter", { pointerType: "mouse", buttons: 0 });
+await waitForModelHover();
+check("kept the effort page open when Back puts it under the stationary pointer",
+  !elementFor("model-summary").hidden && elementFor("model-picker").hidden);
+switchModelButton.click();
+await nextTick();
+check("opened model search immediately on activation",
+  !elementFor("model-picker").hidden && document.activeElement === elementFor("model-filter"));
+document.fire("keydown", { key: "Escape", preventDefault() {} });
+moveOverModel();
 document.fire("keydown", { key: "Escape", preventDefault() {} });
 check(
   "closed the menu on Escape and gave the keyboard back",
@@ -6833,7 +6844,9 @@ check(
   `${menuOpen()} / ${document.activeElement?.id}`,
 );
 elementFor("model").click();
-await nextTick();
+await waitForModelHover();
+check("ignored a pending hover after closing and reopening the menu",
+  !elementFor("model-summary").hidden && elementFor("model-picker").hidden);
 elementFor("model-menu").fire("keydown", { key: "Tab", stopPropagation() {} });
 check("kept the menu open for keyboard navigation on Tab", menuOpen() && app.state.reasoning === "auto", app.state.reasoning);
 document.fire("keydown", { key: "Escape", preventDefault() {} });
@@ -8180,6 +8193,24 @@ check(
     !String(runningRow().className).includes("active"),
   elementFor("projects-tree").outline(),
 );
+const runningTreeRow = runningRow();
+const runningTreeName = runningTreeRow.querySelector(".name");
+runningTreeName.clientWidth = 200;
+runningTreeName.scrollWidth = 320;
+runningTreeName.getBoundingClientRect = () => ({ right: 220 });
+runningTreeRow.querySelector(".row-pin").getBoundingClientRect = () => ({ left: 204, width: 20 });
+runningTreeRow.querySelector(".row-archive").getBoundingClientRect = () => ({ left: 0, width: 0 });
+runningTreeRow.querySelector(".session-run").getBoundingClientRect = () => ({ left: 226, width: 12 });
+runningTreeRow.querySelectorAll = (selector) =>
+  runningTreeRow.descendants().filter((node) => node.matches(selector));
+runningTreeRow.fire("mouseenter", {});
+check(
+  "scrolled the running title only far enough to clear Pin",
+  runningTreeName.style.getPropertyValue("--title-shift") === "-140px",
+  runningTreeName.style.getPropertyValue("--title-shift"),
+);
+runningTreeRow.fire("mouseleave", {});
+delete runningTreeRow.querySelectorAll;
 app.renderSessions();
 check(
   "marked it in the project's own thread list too",
@@ -8194,7 +8225,6 @@ check(
 check(
   "styled the running-thread mark in both listings",
   /\.session-item \.session-run \{[^}]*display:\s*flex/.test(sheet) &&
-    /\.session-actions \.session-run \{[^}]*grid-column:\s*1/.test(sheet) &&
     /\.session-row \.session-run \{[^}]*align-self:\s*flex-start/.test(sheet) &&
     (sheet.match(/\.session-run \.spinner \{\s*border-color:\s*var\(--accent\)/g) || [])
       .length === 2,

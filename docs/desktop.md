@@ -168,7 +168,9 @@ rows retain their nodes and keyboard focus while their displayed content is
 unchanged. Background configuration reads also preserve reasoning choices made
 after the read started, and context-window refreshes cannot roll back a newer
 model selection. Shift+Tab cycles reasoning only inside the composer; other
-fields and dialogs retain native backward focus navigation. A slow slash command
+fields and dialogs retain native backward focus navigation. Hover over the
+current model in the effort popover to open the model list, or activate its
+button to open the list immediately. A slow slash command
 consumes only its original draft, preserving text or attachments added while it
 was waiting and avoiding writes into a different chat's composer.
 

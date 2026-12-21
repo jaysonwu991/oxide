@@ -1450,7 +1450,7 @@ fn draw_suggestions(frame: &mut Frame, app: &App, area: Rect) {
     };
     frame.render_widget(Clear, window.popup);
 
-    let is_command = app.input.starts_with('/');
+    let is_command = app.suggestions[0].insert.is_none();
     // The border and the highlight symbol sit outside the item text.
     let content_width = panel("", app.theme.border)
         .inner(window.popup)

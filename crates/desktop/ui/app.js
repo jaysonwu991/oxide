@@ -7717,6 +7717,7 @@ function overlayReadGuard(id) {
 
 function closeOverlays(except) {
   closeSidebarCards();
+  cancelModelHover();
   overlayEpoch++;
   if (except !== "confirm-modal" && confirmResolution) resolveConfirm(false);
   if (except !== "rename-modal" && renameResolution) resolveRename(null);
@@ -7786,6 +7787,7 @@ function positionSettingsDropdowns() {
 /// through here — a model, Escape, Tab, or the chip — so a reader who chose is
 /// not left at the top of the page behind it.
 function closeModelMenu(restoreFocus = true) {
+  cancelModelHover();
   if (!modelMenuOpen()) return;
   modelCatalogEpoch += 1;
   effortDragging = false;
@@ -8008,6 +8010,13 @@ let modelMenuReturnFocus = null;
 // A press on one of the slider's stops is held until the button comes up, so a
 // drag across the track walks the levels the way the Tauri slider does.
 let effortDragging = false;
+let modelHoverTimer = null;
+
+function cancelModelHover() {
+  clearTimeout(modelHoverTimer);
+  modelHoverTimer = null;
+}
+
 // The newest read of the model's levels. A response that arrives after the
 // project or model moved on is dropped rather than painting its levels over the
 // new selection's.
@@ -8097,6 +8106,7 @@ function openReasoning() {
 /// The summary page, with the keyboard on the slider — the control a reader
 /// who opened the menu is there for — or on the model when there is no effort.
 function showModelSummary() {
+  cancelModelHover();
   modelCatalogEpoch += 1;
   el("model-picker").hidden = true;
   syncSettingsDropdowns();
@@ -8107,6 +8117,7 @@ function showModelSummary() {
 }
 
 async function showModelPicker(refresh = false) {
+  cancelModelHover();
   el("model-summary").hidden = true;
   el("model-picker").hidden = false;
   el("models-back").hidden = !hasReasoningLevels();
@@ -15136,6 +15147,7 @@ function init() {
   };
 
   el("model-menu").addEventListener("keydown", (event) => {
+    cancelModelHover();
     if (!modelPickerShown() || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     event.preventDefault();
     const rows = [...el("model-list").children].filter((row) => row.tagName === "BUTTON");
@@ -15163,7 +15175,21 @@ function init() {
   });
   document.addEventListener("pointercancel", () => { effortDragging = false; });
   el("effort-reset").onclick = () => chooseEffort("auto");
-  el("model-page").onclick = () => showModelPicker();
+  const modelPage = el("model-page");
+  // A layout change can dispatch pointerenter under a stationary cursor.
+  // Wait for movement so returning from the picker doesn't reopen it.
+  modelPage.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch" || event.buttons || effortDragging || modelHoverTimer !== null) return;
+    const stillOpen = overlayReadGuard("model-menu");
+    modelHoverTimer = setTimeout(() => {
+      modelHoverTimer = null;
+      if (stillOpen() && !el("model-summary").hidden && !effortDragging) void showModelPicker();
+    }, 220);
+  });
+  for (const type of ["pointerleave", "pointerdown", "pointercancel"]) {
+    modelPage.addEventListener(type, cancelModelHover);
+  }
+  modelPage.onclick = () => showModelPicker();
   el("models-back").innerHTML = ICONS.back;
   el("models-back").onclick = () => {
     showModelSummary();
@@ -16333,9 +16359,9 @@ function startTitleMarquee(row, name) {
   let reserve = 0;
   const nameRight = name.getBoundingClientRect?.().right;
   for (const action of row.querySelectorAll(".row-thread-action, .session-run, .session-pull")) {
-    const left = action.getBoundingClientRect?.().left;
-    if (Number.isFinite(left) && Number.isFinite(nameRight) && left < nameRight) {
-      reserve = Math.max(reserve, nameRight - left + 4);
+    const bounds = action.getBoundingClientRect?.();
+    if (bounds?.width > 0 && Number.isFinite(nameRight) && bounds.left < nameRight) {
+      reserve = Math.max(reserve, nameRight - bounds.left + 4);
     }
   }
   const shift = Math.ceil(full - Math.max(0, visible - reserve));
