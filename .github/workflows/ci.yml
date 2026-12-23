@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -111,7 +111,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -168,6 +168,57 @@ jobs:
       - name: Check the host contract
         run: node crates/desktop/check-shell.mjs
 
+  # GitHub runs one macOS job at a time for this workflow. Keep all macOS
+  # checks in one job so the remaining jobs cannot sit queued behind the
+  # workflow itself until the runner-acquisition timeout.
+  macos:
+    name: macOS checks
+    runs-on: macos-15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-checks
+          workspaces: |
+            .
+            crates/desktop
+          cache-on-failure: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: editors/vscode/pnpm-lock.yaml
+      - name: Test and build the core workspace
+        run: |
+          cargo test --locked
+          cargo build --release --locked
+      - name: Test and build Oxide Desktop
+        working-directory: crates/desktop
+        run: |
+          cargo test --locked
+          cargo build --locked
+      - name: Check the engine contract
+        working-directory: crates/desktop
+        run: ./target/debug/oxide-desktop --check
+      - name: Check the host contract
+        run: node crates/desktop/check-shell.mjs
+      - name: Install VS Code extension dependencies
+        working-directory: editors/vscode
+        run: pnpm install --frozen-lockfile
+      - name: Check and test the VS Code extension
+        working-directory: editors/vscode
+        run: |
+          pnpm run check
+          pnpm test
+
   # The extension is a standalone pnpm/TypeScript package, so it is not covered
   # by the Cargo jobs. Run its type check and unit tests on each platform the
   # extension is installed on — the resume path, the CLI's path lookup, the
@@ -181,7 +232,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
