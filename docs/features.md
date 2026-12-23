@@ -10,7 +10,7 @@ and [vscode.md](vscode.md).
 - Interactive TUI (ratatui) plus non-interactive `-p/--print`, `--mode json`
   (JSONL event stream), and `--mode rpc` (JSONL over stdin/stdout) modes. In the
   TUI, `/connect` and `/logout` manage provider credentials.
-- **Oxide Desktop** (`crates/desktop`) is the native Tauri app: it links the
+- **Oxide Desktop** (`crates/desktop`) is the native Rune app: it links the
   desktop engine in-process, manages multiple projects, and shares the CLI's
   configuration and session store. It includes chat tabs, independent drafts
   and runs, streamed Markdown, a Monaco project editor, reviews, worktrees,

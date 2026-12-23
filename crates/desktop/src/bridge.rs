@@ -1,6 +1,6 @@
 //! The packet channel between the desktop page and the engine.
 //!
-//! The Tauri host owns the screen, the menu, the folder chooser and the release
+//! The Rune host owns the screen, the menu, the folder chooser and the release
 //! it was installed from; the engine owns the projects, sessions and turns. One
 //! JSON packet per line is the whole contract, so every rule about a run stays
 //! in the engine.

@@ -4,7 +4,7 @@
 # The repository keeps a placeholder version (`0.0.0`); release CI calls this
 # with the pushed tag so the built CLI binary and desktop bundle report the tag
 # version. Patches the workspace version in the root `Cargo.toml` and the
-# component it belongs to: Oxide Desktop's Cargo manifest and Tauri config, or
+# component it belongs to: Oxide Desktop's Cargo manifest, or
 # the VS Code extension's manifest. Then it is up to the caller to refresh the
 # lockfiles.
 #
@@ -104,10 +104,9 @@ with open(cargo_path, "w", encoding="utf-8") as handle:
     handle.writelines(lines)
 
 # crates/desktop: the native app is its own workspace and reports the version in
-# both its Cargo manifest and Tauri config.
+# its Cargo manifest.
 if component == "desktop":
     desktop_manifest = f"{root}/crates/desktop/Cargo.toml"
-    desktop_config = f"{root}/crates/desktop/tauri.conf.json"
     with open(desktop_manifest, encoding="utf-8") as handle:
         lines = handle.readlines()
     in_section = False
@@ -126,11 +125,6 @@ if component == "desktop":
         sys.exit("error: could not find version in [package] of crates/desktop/Cargo.toml")
     with open(desktop_manifest, "w", encoding="utf-8") as handle:
         handle.writelines(lines)
-    with open(desktop_config, encoding="utf-8") as handle:
-        config = handle.read()
-    config = re.sub(r'(?m)^(\s*"version"\s*:\s*)"[^"]+"', rf'\g<1>"{version}"', config, count=1)
-    with open(desktop_config, "w", encoding="utf-8") as handle:
-        handle.write(config)
     print(f"set desktop version to {version}")
     sys.exit(0)
 

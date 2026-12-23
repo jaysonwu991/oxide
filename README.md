@@ -11,7 +11,7 @@
 
 # Oxide
 
-A native Rust AI coding agent with a terminal UI, a Tauri desktop app, and a VS
+A native Rust AI coding agent with a terminal UI, a Rune desktop app, and a VS
 Code extension. Oxide streams from
 OpenAI-compatible and Anthropic models, runs a tool-using agent loop against
 your project, and understands its own `.oxide/` configuration layout out of the
@@ -19,7 +19,7 @@ box, with Claude Code configuration support for compatibility.
 
 ## Highlights
 
-- **One core, several front-ends** — a ratatui terminal UI, the native Tauri
+- **One core, several front-ends** — a ratatui terminal UI, the native Rune
   desktop app (`crates/desktop`), and a VS Code extension (`editors/vscode`),
   all sharing the same configuration, sessions, trust decisions, and MCP
   servers.
@@ -148,8 +148,10 @@ Keyboard shortcuts, the transcript layout, and copy behavior are in
 
 ## Oxide Desktop
 
-`crates/desktop` is the desktop app: the same agent in a
-[Tauri](https://tauri.rs) window. It links the desktop engine
+`crates/desktop` is the Codex Desktop-style app: the same agent in a
+[Rune](https://github.com/anomalyco/rune) window. Rune owns the window, overlay
+titlebar and native services while its hosted native view keeps the complete
+shared desktop page. It links the desktop engine
 in-process (`oxide_desktop::commands::dispatch`), so it reads and writes the same
 projects, sessions, approvals, configuration, themes and language as the
 terminal and editor integration. It manages multiple projects and their threads
@@ -223,7 +225,7 @@ cargo fmt
 
 The workspace members are `crates/core` (shared agent core) and `crates/cli` (the
 `oxide` terminal binary). `crates/desktop` is a separate Cargo workspace for the
-native Tauri app. The VS Code extension is a separate pnpm package:
+native Rune app. The VS Code extension is a separate pnpm package:
 
 ```sh
 cd crates/desktop && pnpm install && cargo test && cargo clippy --all-targets -- -D warnings

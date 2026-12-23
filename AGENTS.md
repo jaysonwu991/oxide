@@ -7,8 +7,8 @@ A Rust coding agent shared by the CLI, Desktop and VS Code.
 - `crates/core/` (`oxide-core`): shared config, sessions, agent loop, tools, providers,
   approvals, trust, snapshots, MCP, skills and plugins.
 - `crates/cli/` (`oxide`): terminal binary, RPC mode and ratatui TUI.
-- `crates/desktop/` (`oxide-desktop`): the native Tauri desktop app, a separate
-  Cargo workspace. `src/` holds the in-process engine and Tauri host, `ui/` the
+- `crates/desktop/` (`oxide-desktop`): the native Rune desktop app, a separate
+  Cargo workspace. `src/` holds the in-process engine and Rune host, `ui/` the
   desktop page, `assets/` and `icons/` the packaging resources, and `package.sh`
   the platform packaging. It is released by `desktop.yml`.
 - `editors/vscode/`: separate pnpm/TypeScript package. Runs the installed CLI with
@@ -46,11 +46,11 @@ and detailed explanations in the relevant guide.
 - `cargo clippy --all-targets -- -D warnings`
 - `cargo fmt`
 - `cd crates/desktop && pnpm install` (the page's Mermaid and Monaco dependencies, once; pnpm 12 and the app's own lockfile are what CI installs from)
-- `cd crates/desktop && node ../../scripts/prepare-diagrams.mjs desktop && cargo run` (the Tauri window; install the page dependency first with `pnpm install`)
+- `cd crates/desktop && node ../../scripts/prepare-diagrams.mjs desktop && cargo run` (the Rune-hosted desktop window; install the page dependency first with `pnpm install`)
 - `cd crates/desktop && cargo build --release && ./package.sh` (this platform's packages under `artifacts/`)
 - `cd crates/desktop && cargo test` (desktop manager, turn, command, bridge, host and updater tests)
 - `node crates/desktop/check-app.mjs` (front-end behavior against a stubbed DOM and bridge)
-- `node crates/desktop/check-shell.mjs` (the Tauri host, page bridge, native services, menu, release train and packaging)
+- `node crates/desktop/check-shell.mjs` (the Rune host, page bridge, native services, menu, release train and packaging)
 - `cd crates/desktop && cargo test && cargo clippy --all-targets -- -D warnings` (the host's packet routing, native services, menu and engine contract; release CI also runs `--check` against the packaged binary)
 - `cd editors/vscode && pnpm test` (VS Code extension; prepare diagram assets, compile TypeScript, then run `node --test "out/test/*.test.js"`)
 

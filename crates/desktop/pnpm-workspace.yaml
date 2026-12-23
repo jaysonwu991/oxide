@@ -1,2 +1,2 @@
-# The desktop page's build-only package. Tauri serves `ui/` directly; pnpm is
+# The desktop page's build-only package. Rune serves `ui/` from a hosted native view; pnpm is
 # used only to supply the pinned Mermaid browser bundle.

@@ -4,7 +4,7 @@ members = [
     "crates/core",
     "crates/cli",
 ]
-# The desktop app owns its Cargo package: it hosts the Tauri window and the
+# The desktop app owns its Cargo package: it hosts the Rune window and the
 # shared desktop engine, and it is compiled with `cargo build --release` from
 # its own directory. Keeping it out of this workspace leaves its GUI dependency
 # graph out of every core workspace command.

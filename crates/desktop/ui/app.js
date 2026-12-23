@@ -1,4 +1,4 @@
-// Oxide desktop front-end. The page is hosted by the Tauri window. It has
+// Oxide desktop front-end. The page is hosted by the Rune window. It has
 // no Node of its own: the project/session/config stores it reads are the CLI's,
 // reached through the app's commands rather than the filesystem.
 //
@@ -8,26 +8,26 @@
 // own, and a handler is given the event's own `payload`.
 //
 // Both directions use the bridge names this page has always read. A native host
-// can install the bridge before the page runs; Tauri exposes its global API when
-// requested in `tauri.conf.json`. A packet goes out on the user bridge, and the
+// can install the bridge before the page runs; Rune injects its global API. A
+// packet goes out on the user bridge, and the
 // window answers through `window.__electrobun.receiveMessageFromHost`. The page
 // also accepts the event bridge, which carries the packet as the `host-message`
 // event it was written as.
-const nativeTauri = window.__TAURI__;
+const nativeHost = window.__oxideHost;
 if (!window.__electrobun) window.__electrobun = {};
 window.__electrobunPendingHostMessages = window.__electrobunPendingHostMessages || [];
 
 let userBridge = window.__electrobunHostBridge;
 const eventBridge = window.__electrobunSendToHost;
 
-if (!userBridge && nativeTauri?.core?.invoke && !eventBridge) {
+if (!userBridge && nativeHost?.core?.invoke && !eventBridge) {
   userBridge = {
     postMessage(raw) {
       let request = null;
       try {
         request = JSON.parse(raw);
       } catch {}
-      return nativeTauri.core.invoke("oxide_message", { message: raw }).catch((error) => {
+      return nativeHost.core.invoke("oxide_message", { message: raw }).catch((error) => {
         if (request?.id != null) {
           deliver({
             type: "response",
@@ -53,8 +53,8 @@ const listeners = new Map();
 let nextRequest = 1;
 
 let pageEventsReady = false;
-const tauriListener = nativeTauri?.event?.listen
-  ? nativeTauri.event.listen("oxide:to-page", ({ payload }) => receiveMessageFromHost(payload))
+const hostListener = nativeHost?.event?.listen
+  ? nativeHost.event.listen("oxide:to-page", ({ payload }) => receiveMessageFromHost(payload))
   : Promise.resolve();
 
 function deliver(packet) {
@@ -7717,7 +7717,6 @@ function overlayReadGuard(id) {
 
 function closeOverlays(except) {
   closeSidebarCards();
-  cancelModelHover();
   overlayEpoch++;
   if (except !== "confirm-modal" && confirmResolution) resolveConfirm(false);
   if (except !== "rename-modal" && renameResolution) resolveRename(null);
@@ -7787,7 +7786,6 @@ function positionSettingsDropdowns() {
 /// through here — a model, Escape, Tab, or the chip — so a reader who chose is
 /// not left at the top of the page behind it.
 function closeModelMenu(restoreFocus = true) {
-  cancelModelHover();
   if (!modelMenuOpen()) return;
   modelCatalogEpoch += 1;
   effortDragging = false;
@@ -8008,14 +8006,8 @@ let modelCatalogEpoch = 0;
 // Where the keyboard was before the menu took it.
 let modelMenuReturnFocus = null;
 // A press on one of the slider's stops is held until the button comes up, so a
-// drag across the track walks the levels the way the Tauri slider does.
+// drag across the track walks the levels the way a native slider does.
 let effortDragging = false;
-let modelHoverTimer = null;
-
-function cancelModelHover() {
-  clearTimeout(modelHoverTimer);
-  modelHoverTimer = null;
-}
 
 // The newest read of the model's levels. A response that arrives after the
 // project or model moved on is dropped rather than painting its levels over the
@@ -8059,6 +8051,22 @@ function modelMenuOpen() {
 
 function modelPickerShown() {
   return modelMenuOpen() && !el("model-picker").hidden;
+}
+
+function modelMenuFocusable() {
+  if (modelPickerShown()) {
+    return [
+      ...(el("models-back").hidden ? [] : [el("models-back")]),
+      el("models-refresh"),
+      el("model-filter"),
+      ...el("model-list").querySelectorAll("button").filter((row) => !row.disabled),
+    ];
+  }
+  return [
+    el("model-page"),
+    ...(el("effort-reset").hidden || el("effort-reset").disabled ? [] : [el("effort-reset")]),
+    ...(el("effort-slider").hidden ? [] : [el("effort-slider")]),
+  ];
 }
 
 /// Keyboard navigation includes Auto before the advertised levels.
@@ -8106,7 +8114,6 @@ function openReasoning() {
 /// The summary page, with the keyboard on the slider — the control a reader
 /// who opened the menu is there for — or on the model when there is no effort.
 function showModelSummary() {
-  cancelModelHover();
   modelCatalogEpoch += 1;
   el("model-picker").hidden = true;
   syncSettingsDropdowns();
@@ -8117,7 +8124,6 @@ function showModelSummary() {
 }
 
 async function showModelPicker(refresh = false) {
-  cancelModelHover();
   el("model-summary").hidden = true;
   el("model-picker").hidden = false;
   el("models-back").hidden = !hasReasoningLevels();
@@ -15147,7 +15153,18 @@ function init() {
   };
 
   el("model-menu").addEventListener("keydown", (event) => {
-    cancelModelHover();
+    if (event.key === "Tab") {
+      const focusable = modelMenuFocusable();
+      if (!focusable.length) return;
+      event.preventDefault?.();
+      const current = focusable.indexOf(document.activeElement);
+      const step = event.shiftKey ? -1 : 1;
+      const next = current < 0
+        ? (event.shiftKey ? focusable.length - 1 : 0)
+        : (current + step + focusable.length) % focusable.length;
+      focusable[next].focus();
+      return;
+    }
     if (!modelPickerShown() || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     event.preventDefault();
     const rows = [...el("model-list").children].filter((row) => row.tagName === "BUTTON");
@@ -15176,26 +15193,17 @@ function init() {
   document.addEventListener("pointercancel", () => { effortDragging = false; });
   el("effort-reset").onclick = () => chooseEffort("auto");
   const modelPage = el("model-page");
-  // A layout change can dispatch pointerenter under a stationary cursor.
-  // Wait for movement so returning from the picker doesn't reopen it.
-  modelPage.addEventListener("pointermove", (event) => {
-    if (event.pointerType === "touch" || event.buttons || effortDragging || modelHoverTimer !== null) return;
-    const stillOpen = overlayReadGuard("model-menu");
-    modelHoverTimer = setTimeout(() => {
-      modelHoverTimer = null;
-      if (stillOpen() && !el("model-summary").hidden && !effortDragging) void showModelPicker();
-    }, 220);
-  });
-  for (const type of ["pointerleave", "pointerdown", "pointercancel"]) {
-    modelPage.addEventListener(type, cancelModelHover);
-  }
-  modelPage.onclick = () => showModelPicker();
+  modelPage.onclick = (event) => {
+    event?.stopPropagation();
+    showModelPicker();
+  };
   el("models-back").innerHTML = ICONS.back;
-  el("models-back").onclick = () => {
+  el("models-back").onclick = (event) => {
+    event?.stopPropagation();
     showModelSummary();
     el("model-page").focus();
   };
-  document.addEventListener("click", (event) => {
+  document.addEventListener("pointerdown", (event) => {
     if (event.target?.closest?.(".settings-dropdown, .setting-chip")) return;
     closeModelMenu(false);
   });
@@ -15952,12 +15960,12 @@ function init() {
   return eventsReady;
 }
 
-Promise.all([init(), tauriListener])
+Promise.all([init(), hostListener])
   .then(async () => {
     pageEventsReady = true;
     drainPendingHostMessages();
-    if (nativeTauri?.core?.invoke) {
-      await nativeTauri.core.invoke("oxide_message", {
+    if (nativeHost?.core?.invoke) {
+      await nativeHost.core.invoke("oxide_message", {
         message: JSON.stringify({
           type: "request",
           id: nextRequest++,
