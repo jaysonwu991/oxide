@@ -6812,16 +6812,15 @@ const moveOverModel = (pointerType = "mouse", buttons = 0) =>
   switchModelButton.fire("pointermove", { pointerType, buttons });
 const waitForModelHover = () => new Promise((resolve) => setTimeout(resolve, 270));
 moveOverModel();
-switchModelButton.fire("pointerleave", {});
 moveOverModel("touch");
 moveOverModel("mouse", 1);
 await waitForModelHover();
-check("kept effort visible when the pointer passed over the model, dragged or touched it",
+check("kept the effort page open while the pointer moved over the model name",
   !elementFor("model-summary").hidden && projectCalls("list_models").length === beforeHover &&
   stops().every((stop) => !stop.textContent && stop.title));
-moveOverModel();
-await waitForModelHover();
-check("opened model search after hovering on the model name",
+switchModelButton.click();
+await nextTick();
+check("opened model search on activation rather than hover",
   menuOpen() && !elementFor("model-picker").hidden && document.activeElement === elementFor("model-filter") &&
   elementFor("model").getAttribute("aria-expanded") === "true");
 document.fire("keydown", { key: "Escape", preventDefault() {} });
@@ -6829,14 +6828,16 @@ check("returned to the slider without changing effort",
   menuOpen() && !elementFor("model-summary").hidden && document.activeElement === switchModelButton && app.state.reasoning === "auto");
 switchModelButton.fire("pointerenter", { pointerType: "mouse", buttons: 0 });
 await waitForModelHover();
-check("kept the effort page open when Back puts it under the stationary pointer",
+check("kept the effort page open when Back puts the model under the stationary pointer",
   !elementFor("model-summary").hidden && elementFor("model-picker").hidden);
 switchModelButton.click();
 await nextTick();
-check("opened model search immediately on activation",
-  !elementFor("model-picker").hidden && document.activeElement === elementFor("model-filter"));
-document.fire("keydown", { key: "Escape", preventDefault() {} });
-moveOverModel();
+let backStopped = false;
+elementFor("models-back").onclick({ stopPropagation() { backStopped = true; } });
+await nextTick();
+check("returned to effort on Back without dismissing the popover",
+  backStopped && menuOpen() && !elementFor("model-summary").hidden &&
+  document.activeElement === switchModelButton);
 document.fire("keydown", { key: "Escape", preventDefault() {} });
 check(
   "closed the menu on Escape and gave the keyboard back",
@@ -6845,10 +6846,17 @@ check(
 );
 elementFor("model").click();
 await waitForModelHover();
-check("ignored a pending hover after closing and reopening the menu",
+check("reopened on the effort page without a hover-driven transition",
   !elementFor("model-summary").hidden && elementFor("model-picker").hidden);
-elementFor("model-menu").fire("keydown", { key: "Tab", stopPropagation() {} });
-check("kept the menu open for keyboard navigation on Tab", menuOpen() && app.state.reasoning === "auto", app.state.reasoning);
+check("put the menu keyboard on the slider", document.activeElement === effortSlider);
+elementFor("model-menu").fire("keydown", { key: "Tab", shiftKey: false, preventDefault() {} });
+check(
+  "wrapped Tab from the slider to the model action",
+  document.activeElement === switchModelButton && menuOpen(),
+  document.activeElement?.id,
+);
+elementFor("model-menu").fire("keydown", { key: "Tab", shiftKey: false, preventDefault() {} });
+check("kept Tab inside the open model menu", document.activeElement === effortSlider && menuOpen());
 document.fire("keydown", { key: "Escape", preventDefault() {} });
 
 const beforeReferenceModel = app.state.currentModel;
@@ -10686,7 +10694,7 @@ check("retried missing effort metadata when refreshing the model catalog",
   projectCalls("reasoning_levels").at(-1)[1].profile?.model === "gpt-5" &&
   app.state.supportsReasoning && app.state.reasoningLevels.includes("high"));
 elementFor("prompt").focus();
-document.fire("click", { target: elementFor("prompt") });
+document.fire("pointerdown", { target: elementFor("prompt") });
 check("dismissed the model dropdown outside without taking focus",
   !menuOpen() && document.activeElement === elementFor("prompt") &&
     elementFor("model").getAttribute("aria-expanded") === "false");
@@ -10698,8 +10706,8 @@ check("kept model switching reachable with Tab without changing effort",
   menuOpen() && app.state.reasoning === effortBeforeTab &&
     elementFor("model").getAttribute("aria-expanded") === "true");
 await app.openReasoning();
-document.fire("click", { target: elementFor("prompt") });
-check("dismissed the menu on an outside click", !menuOpen());
+document.fire("pointerdown", { target: elementFor("prompt") });
+check("dismissed the menu on an outside press", !menuOpen());
 
 console.log("composer agents");
 projectInfo = { ...projectFacts(128000), agents: [{ name: "review", description: "Review changes" }] };

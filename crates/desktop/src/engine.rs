@@ -3,10 +3,10 @@
 //! `oxide_desktop::commands::dispatch` is the command contract the page uses,
 //! and `oxide_desktop::bridge::Host` is the packet sink it answers through. The
 //! engine owns projects, sessions, turns, approvals and configuration while the
-//! Tauri host owns the window and operating-system services.
+//! Rune host owns the window and operating-system services.
 //!
 //! A call is dispatched on the engine's own runtime and answered on a channel a
-//! Tauri task awaits, and every announcement the engine emits (a streaming turn,
+//! host task awaits, and every announcement the engine emits (a streaming turn,
 //! an approval, a terminal, an update) arrives on `packets` in the same packet
 //! shape the page reads: `{type: "message", id: <event>, payload}`.
 
@@ -15,6 +15,7 @@ use oxide_desktop::bridge::{EventSink, Host};
 use oxide_desktop::commands::{dispatch, DesktopState};
 use oxide_desktop::manager::DesktopManager;
 use serde_json::Value;
+use std::future::Future;
 use std::io::Write;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
@@ -105,6 +106,32 @@ impl Engine {
             let _ = reply.send(result);
         });
         answer
+    }
+
+    /// Dispatches one page command and delivers its answer off the UI thread.
+    pub fn call_then(
+        &self,
+        command: String,
+        args: Value,
+        done: impl FnOnce(Result<Value, String>) + Send + 'static,
+    ) {
+        let state = Arc::clone(&self.state);
+        let host = Arc::clone(&self.host);
+        self.runtime.spawn(async move {
+            let result = dispatch(state, host.as_ref(), &command, args).await;
+            done(result);
+        });
+    }
+
+    /// Runs engine-owned async work and hands its result to the window.
+    pub fn spawn_then<F>(&self, future: F, done: impl FnOnce(F::Output) + Send + 'static)
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        self.runtime.spawn(async move {
+            done(future.await);
+        });
     }
 }
 

@@ -1,5 +1,5 @@
 // Copies Monaco's browser runtime into the page's ignored vendor directory.
-// The Tauri page has no bundler, so this is the editor's equivalent of
+// The desktop page has no bundler, so this is the editor's equivalent of
 // prepare-diagrams.mjs: the locked package supplies the files, not the repo.
 import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";

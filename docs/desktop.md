@@ -1,10 +1,11 @@
 # Oxide Desktop
 
-`crates/desktop` is the native desktop app. It uses Tauri 2.12.7 for the window
-host and loads the page from `crates/desktop/ui`. The host links the desktop
-engine in-process, so projects, sessions, turns, approvals, preferences, themes,
-plugins and configuration are the same stores the terminal and editor extension
-use.
+`crates/desktop` is the native desktop app. Rune owns the window, overlay
+titlebar, native menus, focus routing and operating-system services. A hosted
+Rune native view contains the Codex-style page from `crates/desktop/ui` in the
+platform webview through Wry. The host links the desktop engine in-process, so
+projects, sessions, turns, approvals, preferences, themes, plugins and
+configuration are the same stores the terminal and editor extension use.
 
 Attach files from the paperclip or Sources menu, paste copied files, or drop
 files onto the composer. Images, PDFs and text/source files use the shared core
@@ -32,13 +33,13 @@ or queueing a turn restores that thread's profile rather than borrowing the last
 picker state from another conversation. A desktop-wide concurrency limit makes
 later turns wait for a slot and report their queue position.
 
-Tauri supplies the packet bridge, native folder picker, external links,
+Rune supplies the packet bridge, native folder picker, external links,
 notifications, badge, zoom, sleep blocker, menus and relaunch. The page remains
-one shared implementation with the VS Code transcript behavior where the same
-rules apply.
+the same full Codex Desktop implementation, including its editor, reviews,
+worktrees, terminals, plugins, MCP servers, attachments and host-owned dialogs.
 
-The shared page owns native editing. Tauri's Edit-menu roles reach the focused
-webview editing host, so the Markdown composer maps copy, cut, undo and redo to
+The shared page owns native editing. Rune's standard Edit menu reaches the
+focused webview editing host, so the Markdown composer maps copy, cut, undo and redo to
 its source model, while the terminal exposes itself as an editing host but
 routes the native paste event to the PTY, copies only terminal selections and
 refuses native DOM edits. Terminal paste deliberately avoids
@@ -64,8 +65,8 @@ panel.
 
 ```mermaid
 graph TD
-    Tauri["Tauri window<br/>crates/desktop"] --> Page["Desktop page<br/>crates/desktop/ui"]
-    Page -->|oxide_message| Host["Tauri Rust host"]
+    Rune["Rune window and native view<br/>crates/desktop"] --> Page["Codex Desktop page<br/>crates/desktop/ui"]
+    Page -->|oxide_message| Host["Rune Rust host"]
     Host -->|dispatch in-process| Lib["oxide-desktop library"]
     Lib --> Engine
 ```
@@ -168,18 +169,22 @@ rows retain their nodes and keyboard focus while their displayed content is
 unchanged. Background configuration reads also preserve reasoning choices made
 after the read started, and context-window refreshes cannot roll back a newer
 model selection. Shift+Tab cycles reasoning only inside the composer; other
-fields and dialogs retain native backward focus navigation. Hover over the
-current model in the effort popover to open the model list, or activate its
-button to open the list immediately. A slow slash command
+fields and dialogs retain native backward focus navigation. The effort popover
+changes to the model list only when its model button is activated; moving the
+pointer over it never changes pages, Back returns to effort without dismissing
+the popover, and Tab stays inside the open dialog. A slow slash command
 consumes only its original draft, preserving text or attachments added while it
 was waiting and avoiding writes into a different chat's composer.
 
-## Tauri bridge
+## Native bridge
 
-`tauri.conf.json` enables the global Tauri API only so the local page can install
-its `__electrobunHostBridge` compatibility interface. The page sends request
-packets through `oxide_message`; responses and engine events return on
-`oxide:to-page`.
+The Rune host injects a small compatibility object at `window.__oxideHost`
+before the page runs. It keeps the page's existing `core.invoke` and
+`event.listen` shape, but carries calls over Wry IPC into Rune's UI thread. The page sends
+request packets through `oxide_message`; responses and engine events return
+through `window.__oxideHostReceive` on `oxide:to-page`. Rune's accessibility
+tree is left off for the host window so the native webview remains the
+accessibility element and exposes its complete Codex Desktop tree.
 
 The page registers its event handlers before it sends `native_ready`. The host
 holds launch events until then, which preserves update and catalog events that
@@ -187,30 +192,24 @@ otherwise happen before the webview's JavaScript is listening.
 
 Host-owned requests are handled in Rust rather than sent to the engine:
 
-| Request | Tauri service |
+| Request | Rune service |
 | --- | --- |
-| `pick_folder` | `tauri-plugin-dialog` native folder chooser |
-| `open_url` | `tauri-plugin-opener`, limited to HTTP(S) |
-| `notify` | `tauri-plugin-notification` |
-| `set_badge` | `WebviewWindow::set_badge_count` |
-| `set_zoom` | `WebviewWindow::set_zoom` |
-| `set_awake` | `keepawake`, preventing idle system sleep |
-| `set_native_language` | rebuilds the macOS menu with shared translated labels |
-| `set_native_shortcuts` | rebuilds menu accelerators from saved page bindings |
+| `pick_folder` | `Tx::open_folder` native folder chooser |
+| `open_url` | `Tx::open_url`, after the host limits it to HTTP(S) |
+| `notify` | `rune-notify` |
+| `set_badge` | `WindowHandle::set_taskbar` |
+| `set_zoom` | the hosted webview's zoom factor |
+| `set_awake` | `Tx::set_keep_awake`, preventing idle system sleep |
+| `set_native_language` | rebuilds the native Rune menu with shared translated labels |
+| `set_native_shortcuts` | rebuilds Rune menu key equivalents from saved page bindings |
 
 Other requests dispatch through `oxide_desktop::commands::dispatch`. The host
 adds this build's version to `check_updates`, `install_update` and
-`download_update`; they resolve the single `desktop-v*` train. The window is
-created maximized while hidden and is only revealed after the page is ready, so
-startup does not resize a visible window. On macOS, an update restart waits for
-the replaced process to exit before opening the bundle in front through
-LaunchServices. Tauri's default `open -n` relaunch briefly creates a second
-application instance, which leaves two Oxide Dock icons during an update.
-
-The macOS window accepts the first mouse press, and a local `NSEvent` monitor
-activates Oxide and keys the window under the pointer before AppKit dispatches
-that press. Without that ordering, the first click into a background window is
-spent on activation and a button needs a second click.
+`download_update`; they resolve the single `desktop-v*` train. The Rune window
+is centered and maximized before its first frame. Update restarts use Rune's
+single-instance relaunch path, so the replacement process does not open a
+second Dock tile. Rune accepts the first mouse press into the window and draws
+the 46-point titlebar overlay with Oxide's traffic-light position.
 
 ## Packaging
 
@@ -223,7 +222,9 @@ spent on activation and a button needs a second click.
 | Windows x64 | `Oxide-win-x64-Setup.exe` (per-user NSIS installer; `/S` installs silently) |
 
 The product name, identifier, icon and platform packages are defined by this
-package.
+package. The browser bridge, prepared diagrams/editor assets and fonts are
+copied with the binary: under `Contents/Resources/ui` on macOS, `ui/` beside
+the executable on Windows and Linux, and `usr/bin/ui` in the AppImage.
 macOS signing and notarization use the imported Developer ID and App Store
 Connect credentials when configured; otherwise the bundle is signed ad-hoc.
 
@@ -233,8 +234,10 @@ smoke-tested through Rosetta before upload. `macos-x64-release-cache.yml` seeds
 the shared Cargo cache from the default branch whenever a lockfile changes,
 because GitHub does not share caches between different release tags.
 
-Linux needs WebKitGTK 4.1 and GTK 3 at runtime. Windows uses the system WebView2
-runtime. On macOS Tauri uses the system WKWebView.
+Linux needs WebKitGTK 4.1, GTK 3 and Rune's xkbcommon/Wayland graphics runtime.
+Rune hosts the page through X11 there because WebKitGTK's Wayland connection
+cannot share Rune's Wayland subsurface. Windows uses the system WebView2
+runtime. On macOS Rune hosts the system WKWebView.
 
 The versioned release train is `desktop-v*`. The permanent `desktop-latest`
 alias points at the newest desktop downloads.
@@ -242,9 +245,11 @@ alias points at the newest desktop downloads.
 ## Host boundary
 
 The host check compares the page's host-owned calls, packet names, update
-arguments and release naming so a host service cannot silently disappear during
-maintenance. Platform-specific webview rendering still needs packaged smoke
-tests on macOS, Windows and Linux; that is a rendering verification boundary.
+arguments, native menu bindings and packaged UI resources so a host service
+cannot silently disappear during maintenance. The Rune host is exercised
+headlessly in Rust, and platform-specific webview rendering still needs
+packaged smoke tests on macOS, Windows and Linux; that is a rendering
+verification boundary.
 
 ## draw.io previews
 

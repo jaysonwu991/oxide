@@ -1,13 +1,15 @@
-//! The macOS menu, built with Tauri's native menu API.
+//! The native Rune application menu.
 //!
-//! Menu actions that belong to the page are announced on the same
-//! `oxide:to-page` event as engine packets. Menu labels and accelerators follow
-//! the language and shortcut maps the page sends.
+//! Menu actions that belong to the page are announced on the same event channel
+//! as engine packets. Labels and accelerators follow the language and shortcut
+//! maps the page sends.
 
-use serde_json::{json, Value};
 use std::collections::HashMap;
-use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemBuilder, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Manager};
+
+use rune::{AppHandle, MenuItem, Shortcut, Tx};
+use serde_json::{json, Value};
+
+use crate::HostState;
 
 #[derive(Default)]
 pub struct NativeMenu {
@@ -32,276 +34,34 @@ impl NativeMenu {
 
     fn accelerator(&self, action: &str, fallback: &str) -> String {
         let Some(chord) = self.bindings.get(action) else {
-            return fallback.to_string();
+            return normalize_chord(fallback);
         };
-        let chord = chord.to_ascii_lowercase();
-        let mut parts: Vec<&str> = chord.split('+').collect();
-        let Some(key) = parts.pop() else {
-            return fallback.to_string();
-        };
-        if key.is_empty() {
-            return fallback.to_string();
-        }
-        let mut tokens = Vec::new();
-        for part in parts {
-            tokens.push(match part {
-                "mod" => "CmdOrCtrl",
-                "ctrl" | "control" => "Ctrl",
-                "shift" => "Shift",
-                "alt" | "opt" | "option" => "Alt",
-                _ => return fallback.to_string(),
-            });
-        }
-        tokens.push(match key {
-            "escape" => "Esc",
-            "tab" => "Tab",
-            "space" => "Space",
-            "plus" | "=" => "Plus",
-            key if key.len() == 1 => {
-                return format!("{}+{}", tokens.join("+"), key.to_ascii_uppercase());
-            }
-            _ => return fallback.to_string(),
-        });
-        tokens.join("+")
+        normalize_chord(chord)
+    }
+
+    fn shortcut(&self, action: &str, fallback: &str) -> Option<Shortcut> {
+        self.accelerator(action, fallback).parse().ok()
     }
 }
 
-pub fn install(app: &AppHandle, state: &NativeMenu) -> Result<(), String> {
-    if !cfg!(target_os = "macos") {
-        app.remove_menu().map_err(|error| error.to_string())?;
-        return Ok(());
-    }
-
-    let about =
-        PredefinedMenuItem::about(app, Some(&state.text("ui.aboutOxide", "About Oxide")), None)
-            .map_err(|error| error.to_string())?;
-    let updates = item(
-        app,
-        "check-updates",
-        &state.text("ui.checkForUpdates", "Check for Updates…"),
-        None,
-    )?;
-    let settings = item(
-        app,
-        "open-settings",
-        &state.text("settings.title", "Settings…"),
-        Some(&state.accelerator("settings", "CmdOrCtrl+,")),
-    )?;
-    let hide = PredefinedMenuItem::hide(app, Some(&state.text("ui.hideOxide", "Hide Oxide")))
-        .map_err(|error| error.to_string())?;
-    let hide_others =
-        PredefinedMenuItem::hide_others(app, Some(&state.text("ui.hideOthers", "Hide Others")))
-            .map_err(|error| error.to_string())?;
-    let show_all = PredefinedMenuItem::show_all(app, Some(&state.text("ui.showAll", "Show All")))
-        .map_err(|error| error.to_string())?;
-    let quit = PredefinedMenuItem::quit(app, Some(&state.text("ui.quitOxide", "Quit Oxide")))
-        .map_err(|error| error.to_string())?;
-    let app_menu = Submenu::with_items(
-        app,
-        "Oxide",
-        true,
-        &[
-            &about,
-            &separator(app)?,
-            &updates,
-            &settings,
-            &separator(app)?,
-            &hide,
-            &hide_others,
-            &show_all,
-            &separator(app)?,
-            &quit,
-        ],
-    )
-    .map_err(|error| error.to_string())?;
-
-    let new_tab = item(
-        app,
-        "tab-new",
-        &state.text("ui.newTab", "New Tab"),
-        Some("CmdOrCtrl+T"),
-    )?;
-    let close_tab = item(
-        app,
-        "tab-close",
-        &state.text("ui.closeTab", "Close Tab"),
-        Some("CmdOrCtrl+W"),
-    )?;
-    let file_menu = Submenu::with_items(
-        app,
-        state.text("ui.file", "File"),
-        true,
-        &[&new_tab, &close_tab],
-    )
-    .map_err(|error| error.to_string())?;
-
-    let undo = PredefinedMenuItem::undo(app, Some(&state.text("ui.undo", "Undo")))
-        .map_err(|error| error.to_string())?;
-    let redo = PredefinedMenuItem::redo(app, Some(&state.text("ui.redo", "Redo")))
-        .map_err(|error| error.to_string())?;
-    let cut = PredefinedMenuItem::cut(app, Some(&state.text("ui.cut", "Cut")))
-        .map_err(|error| error.to_string())?;
-    let copy = PredefinedMenuItem::copy(app, Some(&state.text("ui.copy", "Copy")))
-        .map_err(|error| error.to_string())?;
-    let paste = PredefinedMenuItem::paste(app, Some(&state.text("ui.paste", "Paste")))
-        .map_err(|error| error.to_string())?;
-    let select_all =
-        PredefinedMenuItem::select_all(app, Some(&state.text("ui.selectAll", "Select All")))
-            .map_err(|error| error.to_string())?;
-    // Native edit roles act on the focused editing host. The shared page handles
-    // the composer and terminal clipboard/history events.
-    let edit_menu = Submenu::with_items(
-        app,
-        state.text("composer.edit", "Edit"),
-        true,
-        &[
-            &undo,
-            &redo,
-            &separator(app)?,
-            &cut,
-            &copy,
-            &paste,
-            &select_all,
-        ],
-    )
-    .map_err(|error| error.to_string())?;
-
-    let command_menu = item(
-        app,
-        "command-menu",
-        &state.text("settings.actionCommandMenu", "Command Menu…"),
-        Some(&state.accelerator("command-menu", "CmdOrCtrl+K")),
-    )?;
-    let larger = item(
-        app,
-        "zoom-in",
-        &state.text("settings.actionLargerText", "Larger Text"),
-        Some(&state.accelerator("font-larger", "CmdOrCtrl+Plus")),
-    )?;
-    let smaller = item(
-        app,
-        "zoom-out",
-        &state.text("settings.actionSmallerText", "Smaller Text"),
-        Some(&state.accelerator("font-smaller", "CmdOrCtrl+-")),
-    )?;
-    let reset = item(
-        app,
-        "zoom-reset",
-        &state.text("settings.actionResetText", "Actual Size"),
-        Some(&state.accelerator("font-reset", "CmdOrCtrl+0")),
-    )?;
-    let panel = item(
-        app,
-        "toggle-panel",
-        &state.text("settings.actionTogglePanel", "Show or Hide Panel"),
-        Some(&state.accelerator("toggle-panel", "CmdOrCtrl+J")),
-    )?;
-    let terminal = item(
-        app,
-        "open-terminal",
-        &state.text("settings.actionTerminal", "Terminal"),
-        Some(&state.accelerator("terminal", "Ctrl+`")),
-    )?;
-    let editor = item(
-        app,
-        "open-editor",
-        &state.text("menu.editor", "Editor"),
-        Some(&state.accelerator("editor", "CmdOrCtrl+E")),
-    )?;
-    let sidebar = item(
-        app,
-        "toggle-sidebar",
-        &state.text("settings.actionToggleSidebar", "Show or Hide Sidebar"),
-        Some(&state.accelerator("toggle-sidebar", "CmdOrCtrl+B")),
-    )?;
-    let back = item(
-        app,
-        "history-back",
-        &state.text("settings.actionBack", "Back"),
-        Some(&state.accelerator("back", "CmdOrCtrl+[")),
-    )?;
-    let forward = item(
-        app,
-        "history-forward",
-        &state.text("settings.actionForward", "Forward"),
-        Some(&state.accelerator("forward", "CmdOrCtrl+]")),
-    )?;
-    let fullscreen = PredefinedMenuItem::fullscreen(
-        app,
-        Some(&state.text("ui.toggleFullScreen", "Toggle Full Screen")),
-    )
-    .map_err(|error| error.to_string())?;
-    let view_menu = Submenu::with_items(
-        app,
-        state.text("ui.view", "View"),
-        true,
-        &[
-            &command_menu,
-            &separator(app)?,
-            &larger,
-            &smaller,
-            &reset,
-            &separator(app)?,
-            &panel,
-            &terminal,
-            &editor,
-            &separator(app)?,
-            &sidebar,
-            &back,
-            &forward,
-            &separator(app)?,
-            &fullscreen,
-        ],
-    )
-    .map_err(|error| error.to_string())?;
-
-    let minimize = PredefinedMenuItem::minimize(app, Some(&state.text("ui.minimize", "Minimize")))
-        .map_err(|error| error.to_string())?;
-    let maximize = PredefinedMenuItem::maximize(app, Some(&state.text("ui.zoom", "Zoom")))
-        .map_err(|error| error.to_string())?;
-    let close_window = item(
-        app,
-        "close-window",
-        &state.text("ui.closeWindow", "Close Window"),
-        Some("CmdOrCtrl+Shift+W"),
-    )?;
-    let window_menu = Submenu::with_items(
-        app,
-        state.text("ui.window", "Window"),
-        true,
-        &[&minimize, &maximize, &separator(app)?, &close_window],
-    )
-    .map_err(|error| error.to_string())?;
-
-    let menu = Menu::with_items(
-        app,
-        &[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu],
-    )
-    .map_err(|error| error.to_string())?;
-    app.set_menu(menu).map_err(|error| error.to_string())?;
-    Ok(())
+fn normalize_chord(chord: &str) -> String {
+    chord
+        .to_ascii_lowercase()
+        .split('+')
+        .map(|part| match part.trim() {
+            "cmdorctrl" | "cmdor" | "ctrlcmd" => "mod",
+            "command" => "cmd",
+            "control" => "ctrl",
+            "option" | "opt" => "alt",
+            "esc" => "escape",
+            part => part,
+        })
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
-fn item(
-    app: &AppHandle,
-    id: &str,
-    label: &str,
-    accelerator: Option<&str>,
-) -> Result<MenuItem<tauri::Wry>, String> {
-    let mut builder = MenuItemBuilder::with_id(id, label);
-    if let Some(accelerator) = accelerator {
-        builder = builder.accelerator(accelerator);
-    }
-    builder.build(app).map_err(|error| error.to_string())
-}
-
-fn separator(app: &AppHandle) -> Result<PredefinedMenuItem<tauri::Wry>, String> {
-    PredefinedMenuItem::separator(app).map_err(|error| error.to_string())
-}
-
-pub fn handle(app: &AppHandle, event: &MenuEvent) {
-    let id = event.id().as_ref();
-    let (event, payload) = match id {
+fn page_action(id: &str) -> Option<(&'static str, Value)> {
+    Some(match id {
         "check-updates" => ("check-updates", json!({})),
         "open-settings" => ("open-settings", json!({})),
         "command-menu" => ("command-menu", json!({})),
@@ -316,20 +76,175 @@ pub fn handle(app: &AppHandle, event: &MenuEvent) {
         "history-forward" => ("history", json!({ "action": "forward" })),
         "tab-new" => ("chat-tab", json!({ "action": "new" })),
         "tab-close" => ("chat-tab", json!({ "action": "close" })),
-        "close-window" => {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.close();
-            }
-            return;
-        }
-        _ => return,
-    };
-    announce(app, event, payload);
+        _ => return None,
+    })
 }
 
-fn announce(app: &AppHandle, event: &str, payload: Value) {
-    let packet = json!({ "type": "message", "id": event, "payload": payload }).to_string();
-    let _ = app.emit("oxide:to-page", packet);
+fn item(
+    state: &NativeMenu,
+    id: &'static str,
+    label_key: &str,
+    fallback: &str,
+    accelerator: Option<(&str, &str)>,
+    menu: Option<&'static str>,
+) -> MenuItem<HostState> {
+    let title = state.text(label_key, fallback);
+    let mut result = MenuItem::with_action(title, move |host: &mut HostState, tx: &mut Tx| {
+        if id == "close-window" {
+            tx.close_window();
+        } else if let Some((event, payload)) = page_action(id) {
+            host.announce_menu(event, payload);
+        }
+    })
+    .id(id);
+    if let Some(menu) = menu {
+        result = result.menu(menu);
+    }
+    if let Some(shortcut) =
+        accelerator.and_then(|(action, fallback)| state.shortcut(action, fallback))
+    {
+        result = result.key_equivalent(shortcut);
+    }
+    result
+}
+
+/// The source list attached to a running [`rune::App`].
+pub fn items(state: &NativeMenu) -> Vec<MenuItem<HostState>> {
+    vec![
+        item(
+            state,
+            "check-updates",
+            "ui.checkForUpdates",
+            "Check for Updates…",
+            None,
+            None,
+        ),
+        item(
+            state,
+            "open-settings",
+            "settings.title",
+            "Settings…",
+            Some(("settings", "CmdOrCtrl+,")),
+            None,
+        ),
+        item(
+            state,
+            "tab-new",
+            "ui.newTab",
+            "New Tab",
+            Some(("tab-new", "CmdOrCtrl+T")),
+            Some("File"),
+        ),
+        item(
+            state,
+            "tab-close",
+            "ui.closeTab",
+            "Close Tab",
+            Some(("tab-close", "CmdOrCtrl+W")),
+            Some("File"),
+        ),
+        item(
+            state,
+            "command-menu",
+            "settings.actionCommandMenu",
+            "Command Menu…",
+            Some(("command-menu", "CmdOrCtrl+K")),
+            Some("View"),
+        ),
+        item(
+            state,
+            "zoom-in",
+            "settings.actionLargerText",
+            "Larger Text",
+            Some(("font-larger", "CmdOrCtrl+Plus")),
+            Some("View"),
+        ),
+        item(
+            state,
+            "zoom-out",
+            "settings.actionSmallerText",
+            "Smaller Text",
+            Some(("font-smaller", "CmdOrCtrl+-")),
+            Some("View"),
+        ),
+        item(
+            state,
+            "zoom-reset",
+            "settings.actionResetText",
+            "Actual Size",
+            Some(("font-reset", "CmdOrCtrl+0")),
+            Some("View"),
+        ),
+        item(
+            state,
+            "toggle-panel",
+            "settings.actionTogglePanel",
+            "Show or Hide Panel",
+            Some(("toggle-panel", "CmdOrCtrl+J")),
+            Some("View"),
+        ),
+        item(
+            state,
+            "open-terminal",
+            "settings.actionTerminal",
+            "Terminal",
+            Some(("terminal", "Ctrl+`")),
+            Some("View"),
+        ),
+        item(
+            state,
+            "open-editor",
+            "menu.editor",
+            "Editor",
+            Some(("editor", "CmdOrCtrl+E")),
+            Some("View"),
+        ),
+        item(
+            state,
+            "toggle-sidebar",
+            "settings.actionToggleSidebar",
+            "Show or Hide Sidebar",
+            Some(("toggle-sidebar", "CmdOrCtrl+B")),
+            Some("View"),
+        ),
+        item(
+            state,
+            "history-back",
+            "settings.actionBack",
+            "Back",
+            Some(("back", "CmdOrCtrl+[")),
+            Some("View"),
+        ),
+        item(
+            state,
+            "history-forward",
+            "settings.actionForward",
+            "Forward",
+            Some(("forward", "CmdOrCtrl+]")),
+            Some("View"),
+        ),
+        item(
+            state,
+            "close-window",
+            "ui.closeWindow",
+            "Close Window",
+            Some(("close-window", "CmdOrCtrl+Shift+W")),
+            Some("Window"),
+        ),
+        MenuItem::with_action(
+            state.text("ui.toggleFullScreen", "Toggle Full Screen"),
+            |_: &mut HostState, tx: &mut Tx| tx.toggle_full_screen(),
+        )
+        .id("toggle-full-screen")
+        .menu("View")
+        .key_equivalent("ctrl+cmd+f".parse().expect("valid full-screen shortcut")),
+    ]
+}
+
+pub fn install(handle: &AppHandle<HostState>, state: &NativeMenu) -> Result<(), String> {
+    handle
+        .set_menu(items(state))
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -337,16 +252,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_page_chord_becomes_the_platform_accelerator() {
+    fn a_page_chord_becomes_a_rune_accelerator() {
         let menu = NativeMenu {
             strings: HashMap::new(),
             bindings: HashMap::from([("settings".to_string(), "mod+shift+s".to_string())]),
         };
-        assert_eq!(
-            menu.accelerator("settings", "CmdOrCtrl+,"),
-            "CmdOrCtrl+Shift+S"
-        );
-        assert_eq!(menu.accelerator("missing", "CmdOrCtrl+B"), "CmdOrCtrl+B");
+        assert_eq!(menu.accelerator("settings", "CmdOrCtrl+,"), "mod+shift+s");
+        assert_eq!(menu.accelerator("missing", "CmdOrCtrl+B"), "mod+b");
+        assert!(menu.shortcut("settings", "CmdOrCtrl+,").is_some());
     }
 
     #[test]
@@ -357,5 +270,27 @@ mod tests {
         };
         assert_eq!(menu.text("ui.newTab", "New Tab"), "新标签页");
         assert_eq!(menu.text("missing", "Fallback"), "Fallback");
+    }
+
+    #[test]
+    fn every_menu_action_has_the_page_event_it_used_before() {
+        for id in [
+            "check-updates",
+            "open-settings",
+            "command-menu",
+            "zoom-in",
+            "zoom-out",
+            "zoom-reset",
+            "toggle-panel",
+            "open-terminal",
+            "open-editor",
+            "toggle-sidebar",
+            "history-back",
+            "history-forward",
+            "tab-new",
+            "tab-close",
+        ] {
+            assert!(page_action(id).is_some(), "{id}");
+        }
     }
 }

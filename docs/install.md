@@ -75,7 +75,7 @@ cargo install --path crates/cli
 
 ## Oxide Desktop
 
-The desktop app is the Tauri window in `crates/desktop`. Prebuilt packages are
+The desktop app is the Rune-hosted Codex Desktop window in `crates/desktop`. Prebuilt packages are
 drafted under **Oxide Desktop v...** releases on the `desktop-v*` train, and the
 newest of each platform is also on the `desktop-latest`
 [release](https://github.com/jaysonwu991/oxide/releases/tag/desktop-latest),

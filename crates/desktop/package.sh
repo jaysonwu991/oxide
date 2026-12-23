@@ -108,6 +108,7 @@ if [ "$platform" = "macos" ]; then
   if [ -d "$plugins" ]; then
     cp -R "$plugins" "$app/Contents/Resources/plugins"
   fi
+  cp -R "$here/ui" "$app/Contents/Resources/ui"
 
   cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -302,10 +303,11 @@ fi
 if [ -d "$plugins" ]; then
   cp -R "$plugins" "$stage/plugins"
 fi
+cp -R "$here/ui" "$stage/ui"
 cat > "$stage/README.txt" <<README
 Oxide for Desktop $version
 
-This is the native Tauri desktop app. It reads the same configuration, sessions
+This is the native Rune desktop app. It reads the same configuration, sessions
 and approvals as the terminal and editor integrations.
 
 Unpack this folder somewhere it can stay and run oxide-desktop.
@@ -347,6 +349,7 @@ if [ "$platform" = "linux" ]; then
   if [ -d "$plugins" ]; then
     cp -R "$plugins" "$appdir/usr/bin/plugins"
   fi
+  cp -R "$here/ui" "$appdir/usr/bin/ui"
   cp "$here/icons/icon.png" "$appdir/oxide.png"
   cp "$stage/oxide.desktop" "$appdir/oxide.desktop"
   cat > "$appdir/AppRun" <<'APPRUN'

@@ -1,30 +1,101 @@
-//! Oxide Desktop: the native Tauri front-end.
+//! Oxide Desktop: the native Rune host for the shared desktop page.
 //!
-//! The webview loads the page in `ui/`. The host injects the packet bridge that
-//! page speaks and dispatches every engine request into the in-process
-//! `oxide-desktop` library, so the window reads and writes the same projects,
-//! sessions, approvals, preferences and configuration as the other front-ends.
+//! Rune owns the window, titlebar, menus and operating-system services. Its
+//! hosted native view contains the same Codex-style page in `ui/`, while the
+//! packet bridge dispatches every engine request into the in-process
+//! `oxide-desktop` library.
 
 mod engine;
-#[cfg(target_os = "macos")]
-mod first_click;
 mod menu;
 
-use engine::Engine;
-use serde_json::{json, Value};
+use std::borrow::Cow;
 use std::collections::HashMap;
-#[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
-#[cfg(target_os = "macos")]
-use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_notification::NotificationExt;
-use tauri_plugin_opener::OpenerExt;
-use tokio::sync::oneshot;
+#[cfg(target_os = "linux")]
+use std::time::Duration;
 
-const PAGE_EVENT: &str = "oxide:to-page";
+use engine::Engine;
+use rune::{
+    el, App, AppHandle, AppSpec, Cx, El, FileDialogOptions, NativeView, Taskbar, Titlebar, Tx,
+    WindowHandle,
+};
+use rune_notify::{Identity, Notification};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use wry::http::{
+    header::{CACHE_CONTROL, CONTENT_TYPE},
+    Request as HttpRequest, Response as HttpResponse,
+};
+use wry::{WebView, WebViewBuilder};
+
+const NOTIFICATION_ID: &str = "dev.oxide.desktop";
+const PAGE_SCHEME: &str = "oxide";
+
+/// The page bridge: a small IPC-backed API in the same call shape the shared
+/// page has always used.
+const PAGE_BRIDGE: &str = r#"
+(() => {
+  const listeners = new Map();
+  const pending = new Map();
+  let next = 1;
+  window.__oxideHost = {
+    core: {
+      invoke(command, args) {
+        const id = next++;
+        return new Promise((resolve, reject) => {
+          pending.set(id, { resolve, reject });
+          window.ipc.postMessage(JSON.stringify({
+            id,
+            command,
+            args: args || {},
+          }));
+        });
+      },
+    },
+    event: {
+      listen(name, handler) {
+        const handlers = listeners.get(name) || [];
+        handlers.push(handler);
+        listeners.set(name, handlers);
+        return Promise.resolve(() => {
+          const current = listeners.get(name) || [];
+          listeners.set(name, current.filter((entry) => entry !== handler));
+        });
+      },
+    },
+  };
+  window.__oxideHostReceive = (payload) => {
+    for (const handler of [...(listeners.get("oxide:to-page") || [])]) {
+      try {
+        handler({ event: "oxide:to-page", id: "oxide:to-page", payload });
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  };
+  window.__oxideHostResolve = (id, success, result) => {
+    const waiting = pending.get(id);
+    if (!waiting) return;
+    pending.delete(id);
+    if (success) waiting.resolve(result);
+    else waiting.reject(new Error(String(result || "the command failed")));
+  };
+  document.addEventListener("mousedown", (event) => {
+    if (event.button !== 0 || event.detail !== 1) return;
+    if (event.target.closest("button, a, input, textarea, select, [role=button]")) return;
+    if (!event.target.closest(".topbar")) return;
+    event.preventDefault();
+    window.ipc.postMessage(JSON.stringify({ command: "oxide_window_drag", args: {} }));
+  }, true);
+  document.addEventListener("dblclick", (event) => {
+    if (event.target.closest("button, a, input, textarea, select, [role=button]")) return;
+    if (!event.target.closest(".topbar")) return;
+    event.preventDefault();
+    window.ipc.postMessage(JSON.stringify({ command: "oxide_window_zoom", args: {} }));
+  }, true);
+})();
+"#;
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -43,7 +114,7 @@ fn main() {
         .any(|argument| argument == "--help" || argument == "-h")
     {
         println!(
-            "Oxide Desktop — the native Tauri front-end.\n\n\
+            "Oxide Desktop — the native Rune front-end.\n\n\
              Usage: oxide-desktop [--version] [--check]\n\n\
              Runs the shared desktop engine in this process and hosts the desktop page."
         );
@@ -57,48 +128,384 @@ fn main() {
 }
 
 fn run() -> anyhow::Result<()> {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![oxide_message])
-        .setup(|app| {
-            #[cfg(target_os = "macos")]
-            first_click::install();
-            let (engine, packets) = Engine::start()?;
-            let delivery = Arc::new(Delivery::default());
-            let host = HostState {
-                engine,
-                delivery: Arc::clone(&delivery),
-                menu: Mutex::new(menu::NativeMenu::default()),
-                awake: Mutex::new(None),
-            };
-            app.manage(host);
+    rune::prewarm_gpu();
+    rune::set_app_id(NOTIFICATION_ID);
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("RUNE_UNIX_BACKEND").is_none()
+        && std::env::var_os("WINIT_UNIX_BACKEND").is_none()
+        && std::env::var_os("DISPLAY").is_some()
+    {
+        // WebKitGTK opens its own Wayland connection; Rune's hosted native
+        // view can only share an X11 child window with it today.
+        std::env::set_var("RUNE_UNIX_BACKEND", "x11");
+    }
+    if !rune::is_headless() {
+        let _ = rune_notify::register(&Identity::new(NOTIFICATION_ID, "Oxide"));
+    }
 
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                forward_packets(handle, delivery, packets).await;
-            });
-
-            let state = app.state::<HostState>();
-            menu::install(app.handle(), &state.menu.lock().unwrap())?;
-            Ok(())
-        })
-        .on_menu_event(|app, event| menu::handle(app, &event))
-        .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                window.app_handle().exit(0);
-            }
-        })
-        .run(tauri::generate_context!())
-        .map_err(|error| anyhow::anyhow!("{error}"))
+    let (engine, packets) = Engine::start()?;
+    let engine = Arc::new(engine);
+    let native_view = NativeView::new();
+    let spec = AppSpec {
+        min_size: Some((820.0, 560.0)),
+        poll: Some(poll),
+        ..AppSpec::without_init("Oxide", (1200.0, 800.0), view)
+    };
+    let app = App::new(spec)
+        .titlebar(
+            Titlebar::new(46.0)
+                .traffic_lights(14.0, 16.0)
+                .own_frame(true),
+        )
+        .standard_menus()
+        .maximized(true)
+        .centered()
+        .recover_panics(true);
+    let initial_menu = menu::NativeMenu::default();
+    let app = menu::items(&initial_menu)
+        .into_iter()
+        .fold(app, App::menu_item);
+    let handle = app.handle();
+    let init_handle = handle.clone();
+    let app = app.init(move || HostState {
+        engine: Some(engine),
+        delivery: Delivery::default(),
+        menu: initial_menu,
+        native_view,
+        webview: None,
+        handle: Some(init_handle),
+        window: None,
+        zoom: 1.0,
+    });
+    let window_handle = handle.clone();
+    let app = app.on_window(move |window: &WindowHandle| {
+        let window = window.clone();
+        window_handle.update(move |state, _| {
+            state.window = Some(window.clone());
+        });
+    });
+    forward_engine_packets(handle.clone(), packets);
+    app.run();
+    Ok(())
 }
 
-struct HostState {
-    engine: Engine,
-    delivery: Arc<Delivery>,
-    menu: Mutex<menu::NativeMenu>,
-    awake: Mutex<Option<keepawake::KeepAwake>>,
+fn view(state: &HostState, _: &mut Cx<HostState>) -> El {
+    el().key("webview-host")
+        .w_full()
+        .h_full()
+        .native_view(&state.native_view)
+}
+
+pub(crate) struct HostState {
+    engine: Option<Arc<Engine>>,
+    delivery: Delivery,
+    pub(crate) menu: menu::NativeMenu,
+    native_view: NativeView,
+    webview: Option<WebView>,
+    handle: Option<AppHandle<HostState>>,
+    window: Option<WindowHandle>,
+    zoom: f64,
+}
+
+impl HostState {
+    pub(crate) fn announce_menu(&mut self, event: &str, payload: Value) {
+        self.emit_packet(json!({ "type": "message", "id": event, "payload": payload }).to_string());
+    }
+
+    fn emit_packet(&mut self, packet: String) {
+        if serde_json::from_str::<Value>(&packet)
+            .is_ok_and(|packet| packet["type"] == "message" && packet["id"] == "restart")
+        {
+            if let Some(handle) = self.handle.as_ref() {
+                handle.relaunch();
+            }
+            return;
+        }
+        if let Some(packet) = self.delivery.accept(packet) {
+            self.send_to_page(&packet);
+        }
+    }
+
+    fn send_to_page(&self, packet: &str) {
+        let Some(webview) = self.webview.as_ref() else {
+            return;
+        };
+        if let Ok(payload) = serde_json::to_string(packet) {
+            let _ = webview.evaluate_script(&format!("window.__oxideHostReceive({payload});"));
+        }
+    }
+
+    fn resolve_invoke(&self, id: u64, answer: Result<Value, String>) {
+        let Some(webview) = self.webview.as_ref() else {
+            return;
+        };
+        let script = match answer {
+            Ok(value) => format!("window.__oxideHostResolve({id}, true, {value});"),
+            Err(error) => match serde_json::to_string(&error) {
+                Ok(error) => format!("window.__oxideHostResolve({id}, false, {error});"),
+                Err(_) => {
+                    format!("window.__oxideHostResolve({id}, false, \"the command failed\");")
+                }
+            },
+        };
+        let _ = webview.evaluate_script(&script);
+    }
+
+    fn respond_ok(&mut self, id: u64, payload: Value) {
+        self.emit_packet(
+            json!({
+                "type": "response",
+                "id": id,
+                "success": true,
+                "payload": payload,
+            })
+            .to_string(),
+        );
+    }
+
+    fn respond_err(&mut self, id: u64, error: impl Into<String>) {
+        self.emit_packet(
+            json!({
+                "type": "response",
+                "id": id,
+                "success": false,
+                "error": error.into(),
+            })
+            .to_string(),
+        );
+    }
+
+    fn respond_result(&mut self, id: u64, result: Result<Value, String>) {
+        match result {
+            Ok(payload) => self.respond_ok(id, payload),
+            Err(error) => self.respond_err(id, error),
+        }
+    }
+
+    fn on_ipc(&mut self, raw: &str, tx: &mut Tx) {
+        let Ok(call) = serde_json::from_str::<IpcCall>(raw) else {
+            return;
+        };
+        match call.command.as_str() {
+            "oxide_message" => {
+                self.resolve_invoke(call.id, Ok(Value::Null));
+                if let Some(message) = call.args.get("message").and_then(Value::as_str) {
+                    self.handle_message(message, tx);
+                }
+            }
+            "oxide_window_drag" => {
+                tx.drag_window();
+                self.resolve_invoke(call.id, Ok(Value::Null));
+            }
+            "oxide_window_zoom" => {
+                tx.toggle_maximized();
+                self.resolve_invoke(call.id, Ok(Value::Null));
+            }
+            _ => self.resolve_invoke(
+                call.id,
+                Err(format!("unknown desktop command `{}`", call.command)),
+            ),
+        }
+    }
+
+    fn handle_message(&mut self, message: &str, tx: &mut Tx) {
+        let Some(request) = Request::parse(message) else {
+            return;
+        };
+        let id = request.id;
+        match request.command.as_str() {
+            "native_ready" => {
+                for packet in self.delivery.flush() {
+                    self.send_to_page(&packet);
+                }
+                self.respond_ok(id, Value::Null);
+            }
+            "set_native_language" => {
+                let strings = string_map(request.args.get("strings"));
+                self.menu = menu::NativeMenu::with_strings(strings);
+                match self
+                    .handle
+                    .as_ref()
+                    .ok_or_else(|| "the window has not opened yet".to_string())
+                    .and_then(|handle| menu::install(handle, &self.menu))
+                {
+                    Ok(()) => self.respond_ok(id, Value::Null),
+                    Err(error) => self.respond_err(id, error),
+                }
+            }
+            "set_native_shortcuts" => {
+                self.menu.bindings = string_map(request.args.get("bindings"));
+                match self
+                    .handle
+                    .as_ref()
+                    .ok_or_else(|| "the window has not opened yet".to_string())
+                    .and_then(|handle| menu::install(handle, &self.menu))
+                {
+                    Ok(()) => self.respond_ok(id, Value::Null),
+                    Err(error) => self.respond_err(id, error),
+                }
+            }
+            "pick_folder" => {
+                let title = self
+                    .menu
+                    .text("ui.chooseAProjectFolder", "Choose a project folder");
+                tx.open_folder(
+                    FileDialogOptions {
+                        title,
+                        ..FileDialogOptions::default()
+                    },
+                    move |state: &mut HostState, result, _| match result {
+                        Ok(path) => state.respond_ok(
+                            id,
+                            path.and_then(|path| path.to_str().map(str::to_string))
+                                .map(Value::String)
+                                .unwrap_or(Value::Null),
+                        ),
+                        Err(error) => state.respond_err(id, error.to_string()),
+                    },
+                );
+            }
+            "drawio_viewer" => {
+                let Some(engine) = self.engine.clone() else {
+                    self.respond_err(id, "the engine is unavailable");
+                    return;
+                };
+                let Some(handle) = self.handle.clone() else {
+                    self.respond_err(id, "the window has not opened yet");
+                    return;
+                };
+                engine.spawn_then(oxide_core::mcp::drawio_viewer(), move |result| {
+                    handle.update(move |state, tx| {
+                        match result {
+                            Ok(html) => state.respond_ok(id, Value::String(html)),
+                            Err(error) => state.respond_err(id, error.to_string()),
+                        }
+                        tx.instant();
+                    });
+                });
+            }
+            "open_url" => {
+                let url = request
+                    .args
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if !is_openable_url(url) {
+                    self.respond_err(id, "Only http(s) links can be opened");
+                } else {
+                    match tx.open_url(url) {
+                        Ok(()) => self.respond_ok(id, Value::Null),
+                        Err(error) => self.respond_err(id, error.to_string()),
+                    }
+                }
+            }
+            "set_zoom" => {
+                let scale = request
+                    .args
+                    .get("scale")
+                    .and_then(Value::as_f64)
+                    .filter(|scale| scale.is_finite())
+                    .map(|scale| scale.clamp(0.7, 1.6));
+                if let Some(scale) = scale {
+                    self.zoom = scale;
+                    if let Some(webview) = &self.webview {
+                        if let Err(error) = webview.zoom(scale) {
+                            self.respond_err(id, error.to_string());
+                            return;
+                        }
+                    }
+                }
+                self.respond_ok(id, Value::Null);
+            }
+            "notify" => {
+                let title = request
+                    .args
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                let body = request
+                    .args
+                    .get("body")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if !title.is_empty() {
+                    let notification = Notification::new("oxide-desktop", title)
+                        .body(body)
+                        .sound(true);
+                    let _ = std::thread::Builder::new()
+                        .name("oxide-notification".into())
+                        .spawn(move || {
+                            let _ = rune_notify::post(&notification);
+                        });
+                }
+                self.respond_ok(id, Value::Null);
+            }
+            "set_badge" => {
+                let count = request
+                    .args
+                    .get("count")
+                    .and_then(Value::as_f64)
+                    .filter(|count| count.is_finite())
+                    .map(|count| count.max(0.0).round() as u32)
+                    .unwrap_or(0);
+                if let Some(window) = &self.window {
+                    let description = format!("{count} items need attention");
+                    window.set_taskbar(Taskbar::new().badge(count, description));
+                }
+                self.respond_ok(id, Value::Null);
+            }
+            "set_awake" => {
+                let wanted = request
+                    .args
+                    .get("on")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                tx.set_keep_awake(wanted);
+                self.respond_ok(id, Value::Null);
+            }
+            _ => {
+                let Some(engine) = self.engine.clone() else {
+                    self.respond_err(id, "the engine is unavailable");
+                    return;
+                };
+                let Some(handle) = self.handle.clone() else {
+                    self.respond_err(id, "the window has not opened yet");
+                    return;
+                };
+                let (command, args) = route_update_command(&request);
+                engine.call_then(command, args, move |result| {
+                    handle.update(move |state, tx| {
+                        state.respond_result(id, result);
+                        tx.instant();
+                    });
+                });
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct IpcCall {
+    id: u64,
+    command: String,
+    #[serde(default)]
+    args: Value,
+}
+
+fn string_map(value: Option<&Value>) -> HashMap<String, String> {
+    value
+        .and_then(Value::as_object)
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(|(key, value)| {
+                    value.as_str().map(|value| (key.clone(), value.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[derive(Default)]
@@ -113,25 +520,19 @@ struct DeliveryInner {
 }
 
 impl Delivery {
-    fn send(&self, app: &AppHandle, packet: impl Into<String>) {
-        let packet = packet.into();
+    fn accept(&self, packet: String) -> Option<String> {
         let waits_for_page = waits_for_page(&packet);
-        let send_now = {
-            let mut inner = self.inner.lock().unwrap();
-            if inner.ready || !waits_for_page {
-                true
-            } else {
-                inner.pending.push(packet.clone());
-                false
-            }
-        };
-        if send_now {
-            let _ = app.emit(PAGE_EVENT, packet);
+        let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
+        if inner.ready || !waits_for_page {
+            Some(packet)
+        } else {
+            inner.pending.push(packet);
+            None
         }
     }
 
     fn flush(&self) -> Vec<String> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
         inner.ready = true;
         std::mem::take(&mut inner.pending)
     }
@@ -143,293 +544,163 @@ fn waits_for_page(packet: &str) -> bool {
         .unwrap_or(false)
 }
 
-async fn forward_packets(
-    app: AppHandle,
-    delivery: Arc<Delivery>,
+fn forward_engine_packets(
+    handle: AppHandle<HostState>,
     mut packets: tokio::sync::mpsc::UnboundedReceiver<Value>,
 ) {
-    while let Some(packet) = packets.recv().await {
-        if packet["type"] == "message" && packet["id"] == "restart" {
-            restart_app(&app);
-        }
-        delivery.send(&app, packet.to_string());
-    }
-}
-
-/// Relaunches the app after an update without briefly running two copies.
-///
-/// Tauri's macOS restart uses `open -n`, which explicitly asks LaunchServices
-/// for a second instance while the old process is still alive. That gives the
-/// Dock two Oxide tiles during an update and breaks the expectation that an
-/// installed release replaces the running one. Wait until this process has
-/// exited, then open the bundle normally and bring it forward so LaunchServices
-/// reuses Oxide's one application identity.
-fn restart_app(app: &AppHandle) -> ! {
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(executable) = std::env::current_exe() {
-            if let Some(bundle) = bundle_of(&executable) {
-                match schedule_macos_restart(&bundle) {
-                    Ok(()) => {
-                        app.cleanup_before_exit();
-                        std::process::exit(0);
-                    }
-                    Err(error) => {
-                        eprintln!("[oxide] scheduling restart through LaunchServices: {error}");
-                    }
-                }
-            }
-        }
-    }
-    app.restart()
-}
-
-#[cfg(target_os = "macos")]
-fn bundle_of(executable: &Path) -> Option<PathBuf> {
-    executable
-        .ancestors()
-        .find(|ancestor| {
-            ancestor.extension() == Some(std::ffi::OsStr::new("app"))
-                && ancestor.join("Contents").join("Info.plist").is_file()
-        })
-        .map(Path::to_path_buf)
-}
-
-#[cfg(target_os = "macos")]
-fn schedule_macos_restart(bundle: &Path) -> std::io::Result<()> {
-    use std::os::unix::process::CommandExt;
-
-    let mut command = macos_restart_command(bundle, std::process::id());
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map(|_| ())
-}
-
-#[cfg(target_os = "macos")]
-fn macos_restart_command(bundle: &Path, pid: u32) -> Command {
-    const WAIT_THEN_OPEN: &str = r#"
-while kill -0 "$1" 2>/dev/null; do
-  state="$(/bin/ps -p "$1" -o stat= 2>/dev/null)"
-  case "$state" in Z*) break ;; esac
-  /bin/sleep 0.1
-done
-/bin/sleep 0.2
-attempt=0
-until /usr/bin/open "$2"; do
-  attempt=$((attempt + 1))
-  [ "$attempt" -ge 20 ] && exit 1
-  /bin/sleep 0.25
-done
-"#;
-    let mut command = Command::new("/bin/sh");
-    command
-        .arg("-c")
-        .arg(WAIT_THEN_OPEN)
-        .arg("oxide-restart")
-        .arg(pid.to_string())
-        .arg(bundle);
-    command
-}
-
-fn native_ready(app: &AppHandle, state: &HostState) -> Result<(), String> {
-    for packet in state.delivery.flush() {
-        app.emit(PAGE_EVENT, packet)
-            .map_err(|error| error.to_string())?;
-    }
-    if let Some(window) = app.get_webview_window("main") {
-        window.show().map_err(|error| error.to_string())?;
-        window.set_focus().map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-async fn oxide_message(
-    app: AppHandle,
-    window: WebviewWindow,
-    state: State<'_, HostState>,
-    message: String,
-) -> Result<(), String> {
-    let Some(request) = Request::parse(&message) else {
-        return Ok(());
-    };
-
-    match request.command.as_str() {
-        "native_ready" => {
-            native_ready(&app, &state)?;
-            respond_ok(&state.delivery, &app, request.id, Value::Null);
-        }
-        "set_native_language" => {
-            let strings = request
-                .args
-                .get("strings")
-                .and_then(Value::as_object)
-                .map(|strings| {
-                    strings
-                        .iter()
-                        .filter_map(|(key, value)| {
-                            value.as_str().map(|value| (key.clone(), value.to_string()))
-                        })
-                        .collect::<HashMap<_, _>>()
-                })
-                .unwrap_or_default();
-            *state.menu.lock().unwrap() = menu::NativeMenu::with_strings(strings);
-            menu::install(&app, &state.menu.lock().unwrap())?;
-            respond_ok(&state.delivery, &app, request.id, Value::Null);
-        }
-        "set_native_shortcuts" => {
-            let bindings = request
-                .args
-                .get("bindings")
-                .and_then(Value::as_object)
-                .map(|bindings| {
-                    bindings
-                        .iter()
-                        .filter_map(|(key, value)| {
-                            value.as_str().map(|value| (key.clone(), value.to_string()))
-                        })
-                        .collect::<HashMap<_, _>>()
-                })
-                .unwrap_or_default();
-            state.menu.lock().unwrap().bindings = bindings;
-            menu::install(&app, &state.menu.lock().unwrap())?;
-            respond_ok(&state.delivery, &app, request.id, Value::Null);
-        }
-        "pick_folder" => {
-            let title = state
-                .menu
-                .lock()
-                .unwrap()
-                .text("ui.chooseAProjectFolder", "Choose a project folder");
-            let (sender, receiver) = oneshot::channel();
-            app.dialog()
-                .file()
-                .set_title(title)
-                .set_can_create_directories(true)
-                .pick_folder(move |folder| {
-                    let _ = sender.send(folder);
+    std::thread::Builder::new()
+        .name("oxide-packets".into())
+        .spawn(move || {
+            while let Some(packet) = packets.blocking_recv() {
+                let handle = handle.clone();
+                handle.update(move |state, tx| {
+                    state.emit_packet(packet.to_string());
+                    tx.instant();
                 });
-            let folder = receiver.await.ok().flatten();
-            let path = folder
-                .and_then(|folder| folder.into_path().ok())
-                .and_then(|path| path.to_str().map(str::to_string));
-            respond_ok(
-                &state.delivery,
-                &app,
-                request.id,
-                path.map(Value::String).unwrap_or(Value::Null),
-            );
+            }
+        })
+        .expect("starting the desktop packet bridge");
+}
+
+fn poll(state: &mut HostState, _: f64, tx: &mut Tx) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = gtk::main_iteration_do(false);
+        tx.wake_after(Duration::from_millis(8));
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = tx;
+    if state.webview.is_some() || !state.native_view.in_window() {
+        return false;
+    }
+    let Some(handle) = state.handle.clone() else {
+        return false;
+    };
+    match create_webview(&state.native_view, handle) {
+        Ok(webview) => {
+            if let Err(error) = webview.zoom(state.zoom) {
+                eprintln!("[oxide] setting the initial page zoom: {error}");
+            }
+            state.webview = Some(webview);
+            state.native_view.set_occupied(true);
+            true
         }
-        "drawio_viewer" => match oxide_core::mcp::drawio_viewer().await {
-            Ok(html) => respond_ok(&state.delivery, &app, request.id, Value::String(html)),
-            Err(error) => respond_err(&state.delivery, &app, request.id, error.to_string()),
-        },
-        "open_url" => {
-            let url = request
-                .args
-                .get("url")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            if !is_openable_url(url) {
-                respond_err(
-                    &state.delivery,
-                    &app,
-                    request.id,
-                    "Only http(s) links can be opened",
-                );
-            } else {
-                match app.opener().open_url(url, None::<&str>) {
-                    Ok(()) => respond_ok(&state.delivery, &app, request.id, Value::Null),
-                    Err(error) => respond_err(&state.delivery, &app, request.id, error.to_string()),
+        Err(error) => {
+            eprintln!("[oxide] creating the desktop page: {error}");
+            false
+        }
+    }
+}
+
+fn create_webview(native_view: &NativeView, handle: AppHandle<HostState>) -> wry::Result<WebView> {
+    #[cfg(target_os = "linux")]
+    let _ = gtk::init();
+
+    let ipc_handle = handle.clone();
+    let ui_root = ui_root();
+    WebViewBuilder::new()
+        .with_initialization_script(PAGE_BRIDGE)
+        .with_ipc_handler(move |request: HttpRequest<String>| {
+            let raw = request.body().clone();
+            let handle = ipc_handle.clone();
+            handle.update(move |state, tx| state.on_ipc(&raw, tx));
+        })
+        .with_custom_protocol(PAGE_SCHEME.into(), move |_, request| {
+            serve_asset(&ui_root, request)
+        })
+        .with_navigation_handler(|url| {
+            url.starts_with("oxide://")
+                || url.starts_with("http://oxide.localhost/")
+                || url == "about:blank"
+        })
+        .with_devtools(cfg!(debug_assertions))
+        .with_url(page_url())
+        .build_as_child(native_view)
+}
+
+fn page_url() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "http://oxide.localhost/"
+    } else {
+        "oxide://localhost/"
+    }
+}
+
+fn ui_root() -> PathBuf {
+    if let Some(path) = std::env::var_os("OXIDE_DESKTOP_UI") {
+        return PathBuf::from(path);
+    }
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(directory) = executable.parent() {
+            for candidate in [
+                directory.join("ui"),
+                directory.join("..").join("Resources").join("ui"),
+            ] {
+                if candidate.is_dir() {
+                    return candidate;
                 }
-            }
-        }
-        "set_zoom" => {
-            let scale = request
-                .args
-                .get("scale")
-                .and_then(Value::as_f64)
-                .filter(|scale| scale.is_finite())
-                .map(|scale| scale.clamp(0.7, 1.6));
-            if let Some(scale) = scale {
-                window.set_zoom(scale).map_err(|error| error.to_string())?;
-            }
-            respond_ok(&state.delivery, &app, request.id, Value::Null);
-        }
-        "notify" => {
-            let title = request
-                .args
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            let body = request
-                .args
-                .get("body")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            if !title.is_empty() {
-                let _ = app.notification().builder().title(title).body(body).show();
-            }
-            respond_ok(&state.delivery, &app, request.id, Value::Null);
-        }
-        "set_badge" => {
-            let count = request
-                .args
-                .get("count")
-                .and_then(Value::as_f64)
-                .filter(|count| count.is_finite())
-                .map(|count| count.max(0.0).round() as i64)
-                .unwrap_or(0);
-            let _ = window.set_badge_count((count > 0).then_some(count));
-            respond_ok(&state.delivery, &app, request.id, Value::Null);
-        }
-        "set_awake" => {
-            let wanted = request
-                .args
-                .get("on")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let mut awake = state.awake.lock().unwrap();
-            if wanted && awake.is_none() {
-                let mut builder = keepawake::Builder::default();
-                builder
-                    .idle(true)
-                    .display(false)
-                    .reason("Oxide is running a turn")
-                    .app_name("Oxide")
-                    .app_reverse_domain("dev.oxide.desktop");
-                match builder.create() {
-                    Ok(created) => *awake = Some(created),
-                    Err(error) => {
-                        respond_err(&state.delivery, &app, request.id, error.to_string());
-                        return Ok(());
-                    }
-                }
-            } else if !wanted {
-                *awake = None;
-            }
-            respond_ok(&state.delivery, &app, request.id, Value::Null);
-        }
-        _ => {
-            let (command, args) = route_update_command(&request);
-            let answer = state
-                .engine
-                .call(&command, args)
-                .await
-                .unwrap_or_else(|_| Err("the engine stopped answering".to_string()));
-            match answer {
-                Ok(payload) => respond_ok(&state.delivery, &app, request.id, payload),
-                Err(error) => respond_err(&state.delivery, &app, request.id, error),
             }
         }
     }
-    Ok(())
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("ui")
+}
+
+fn serve_asset(root: &Path, request: HttpRequest<Vec<u8>>) -> HttpResponse<Cow<'static, [u8]>> {
+    let requested = request.uri().path().trim_start_matches('/');
+    let requested = if requested.is_empty() {
+        "index.html"
+    } else {
+        requested
+    };
+    if requested
+        .split('/')
+        .any(|part| part.is_empty() || part == "." || part == ".." || part.contains('\\'))
+    {
+        return not_found();
+    }
+    let path = root.join(requested);
+    match std::fs::read(&path) {
+        Ok(bytes) => HttpResponse::builder()
+            .header(CONTENT_TYPE, content_type(&path))
+            .header(CACHE_CONTROL, "no-cache")
+            .body(Cow::Owned(bytes))
+            .unwrap_or_else(|_| not_found()),
+        Err(_) => not_found(),
+    }
+}
+
+fn content_type(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "ico" => "image/x-icon",
+        "ttf" => "font/ttf",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "json" | "map" => "application/json",
+        "wasm" => "application/wasm",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}
+
+fn not_found() -> HttpResponse<Cow<'static, [u8]>> {
+    HttpResponse::builder()
+        .status(404)
+        .header(CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body(Cow::Borrowed(&b"not found"[..]))
+        .expect("valid 404 response")
 }
 
 fn route_update_command(request: &Request) -> (String, Value) {
@@ -442,32 +713,6 @@ fn route_update_command(request: &Request) -> (String, Value) {
         }
         command => (command.to_string(), args),
     }
-}
-
-fn respond_ok(delivery: &Delivery, app: &AppHandle, id: u64, payload: Value) {
-    delivery.send(
-        app,
-        json!({
-            "type": "response",
-            "id": id,
-            "success": true,
-            "payload": payload,
-        })
-        .to_string(),
-    );
-}
-
-fn respond_err(delivery: &Delivery, app: &AppHandle, id: u64, error: impl Into<String>) {
-    delivery.send(
-        app,
-        json!({
-            "type": "response",
-            "id": id,
-            "success": false,
-            "error": error.into(),
-        })
-        .to_string(),
-    );
 }
 
 fn is_openable_url(url: &str) -> bool {
@@ -580,28 +825,6 @@ mod tests {
         assert!(!is_openable_url(""));
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn macos_restart_waits_before_opening_one_application_instance() {
-        let bundle = Path::new("/Applications/Oxide.app");
-        let command = macos_restart_command(bundle, 42);
-        let args: Vec<String> = command
-            .get_args()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect();
-
-        assert_eq!(args[0], "-c");
-        assert!(args[1].contains("kill -0 \"$1\""));
-        assert!(args[1].contains("case \"$state\" in Z*) break ;; esac"));
-        assert!(args[1].contains("until /usr/bin/open \"$2\"; do"));
-        assert!(args[1].contains("attempt=$((attempt + 1))"));
-        assert!(!args.iter().any(|arg| arg == "-n"));
-        assert!(!args.iter().any(|arg| arg == "-g"));
-        assert_eq!(args[2], "oxide-restart");
-        assert_eq!(args[3], "42");
-        assert_eq!(args[4], bundle.to_string_lossy());
-    }
-
     #[test]
     fn gives_desktop_update_requests_this_builds_version() {
         let request = Request {
@@ -634,18 +857,17 @@ mod tests {
     #[test]
     fn buffers_events_until_the_page_has_installed_its_listener() {
         let delivery = Delivery::default();
-        {
-            let mut inner = delivery.inner.lock().unwrap();
-            assert!(!inner.ready);
-            inner.pending.push("early".to_string());
-        }
-        let pending = {
-            let mut inner = delivery.inner.lock().unwrap();
-            inner.ready = true;
-            std::mem::take(&mut inner.pending)
-        };
-        assert_eq!(pending, vec!["early"]);
-        assert!(delivery.inner.lock().unwrap().ready);
+        assert!(delivery
+            .accept(json!({ "type": "message", "id": "agent-end" }).to_string())
+            .is_none());
+        assert_eq!(
+            delivery.flush(),
+            vec![r#"{"id":"agent-end","type":"message"}"#]
+        );
+        assert_eq!(
+            delivery.accept(json!({ "type": "message", "id": "agent-end" }).to_string()),
+            Some(r#"{"id":"agent-end","type":"message"}"#.to_string())
+        );
     }
 
     #[test]
@@ -660,5 +882,28 @@ mod tests {
         assert!(waits_for_page(
             &json!({ "type": "message", "id": "agent-end", "payload": {} }).to_string()
         ));
+    }
+
+    #[test]
+    fn serves_known_page_assets_and_refuses_traversal() {
+        let root = std::env::temp_dir().join(format!("oxide-ui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("index.html"), "ok").unwrap();
+        let response = serve_asset(
+            &root,
+            HttpRequest::builder().uri("/").body(Vec::new()).unwrap(),
+        );
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()[CONTENT_TYPE], "text/html; charset=utf-8");
+        let refused = serve_asset(
+            &root,
+            HttpRequest::builder()
+                .uri("/../secret")
+                .body(Vec::new())
+                .unwrap(),
+        );
+        assert_eq!(refused.status(), 404);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

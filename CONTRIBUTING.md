@@ -63,7 +63,7 @@ The repository is a Cargo workspace with two members — `oxide-core`
 (`crates/core`, shared agent core) and `oxide` (`crates/cli`, the terminal binary:
 `main.rs`, `tui/`, `theme.rs`, `install.rs`, `update.rs`, `uninstall.rs`) — plus
 `oxide-desktop` (`crates/desktop`), which is a workspace of its own. It contains
-the Tauri host, the in-process engine (`src/`), the desktop page (`ui/`) and
+the Rune host, the in-process engine (`src/`), the desktop page (`ui/`) and
 the platform packaging (`package.sh`), documented in
 [`docs/desktop.md`](docs/desktop.md). The VS Code extension under
 `editors/vscode` is a separate pnpm/TypeScript package, not a Cargo workspace
@@ -122,8 +122,9 @@ relative to the repository root.
 | `crates/core/src/approval.rs` | The interactive approve/deny broker shared by the TUI, the CLI's rpc mode and the desktop app: emits an `approval_request` event carrying a request id and resolves `deny`/`once`/`always` from the answer. The desktop brokers the same decisions through its Rust-host event sink in `crates/desktop/src/approval.rs`. |
 | `crates/core/src/approvals.rs` | The persisted side of an `always` answer: per-project `allow` rules in the shared `<config>/Oxide/approvals.json`, so the terminal, the desktop app and the VS Code extension stop asking for the same tool. |
 | `crates/core/src/ask.rs` | The other direction: a skill's `ask` tool, the questions it parses, and the broker the desktop app and an `--mode rpc` client answer through (unanswered after five minutes, announced closed so a dialog stops offering an answer nothing waits for). |
-| `crates/desktop/src/commands.rs` | The desktop command layer (projects, sessions, turns, models, themes, providers, approvals). The page reaches it through the single `oxide_invoke` packet the Tauri host dispatches in-process. |
-| `crates/desktop/src/main.rs` | The Tauri host: bridges the desktop page to native services and the engine, rebuilds the translated macOS menu, and relaunches the app after an update. |
+| `crates/desktop/src/commands.rs` | The desktop command layer (projects, sessions, turns, models, themes, providers, approvals). The page reaches it through the single `oxide_invoke` packet the Rune host dispatches in-process. |
+| `crates/desktop/src/main.rs` | The Rune host: embeds the desktop page in a hosted native view, bridges it to native services and the engine, and rebuilds translated menus. |
+| `crates/desktop/src/menu.rs` | Rune native menu items, translated labels and saved page accelerators. |
 | `editors/vscode/` | VS Code extension (separate pnpm/TypeScript package): a chat webview and editor actions that drive the installed `oxide` binary as `oxide --mode rpc` (its prompt, and the answer to a tool approval, are request frames on the process's stdin); `src/core/` is webview-free and unit tested under `node --test`. |
 | `.oxide/` | Project agents, commands, prompts, skills, and plugins (Oxide layout). |
 
@@ -275,8 +276,7 @@ workflow runs `scripts/set-version.sh "$GITHUB_REF_NAME"` followed by
 `cargo update --workspace`, so the built CLI binary or desktop app reports the
 tag version — there is no manual version bump. Oxide Desktop is its own
 workspace, so `set-version.sh` writes its version into
-`crates/desktop/Cargo.toml` and `crates/desktop/tauri.conf.json`, as well as the
-root one. The VS Code extension is
+`crates/desktop/Cargo.toml`, as well as the root one. The VS Code extension is
 versioned separately in `editors/vscode/package.json`; the script patches it
 there for an `extension-v*` tag. To cut a release, push the tag:
 

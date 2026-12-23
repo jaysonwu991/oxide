@@ -10,7 +10,7 @@
 //! conversation can open. These build without any GUI dependency so they
 //! are unit tested like the rest of the workspace. `commands` is the packet
 //! contract, `approval` and `ask` are the two brokers a turn waits on, `bridge`
-//! carries packets back to the Tauri host, and `src/main.rs` wires them into the
+//! carries packets back to the Rune host, and `src/main.rs` wires them into the
 //! native window.
 
 pub mod approval;
