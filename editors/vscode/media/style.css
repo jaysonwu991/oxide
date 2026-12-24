@@ -1431,9 +1431,9 @@ footer {
   margin-left: auto;
   margin-right: auto;
   border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
-  border-radius: 20px;
+  border-radius: 28px;
   background: var(--vscode-input-background);
-  padding: 10px 12px;
+  padding: 8px 0 0;
 }
 
 #composer.filled { border-color: var(--vscode-focusBorder); }
@@ -1450,13 +1450,17 @@ footer {
   border: none;
   background: transparent;
   color: var(--vscode-input-foreground);
-  padding: 4px 2px 8px;
+  padding: 4px 8px 0 14px;
   font-family: inherit;
-  font-size: inherit;
-  line-height: 1.45;
-  min-height: calc(2lh + 12px);
+  font-size: 14px;
+  line-height: 24px;
+  min-height: 36px;
   max-height: 200px;
   overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  caret-color: var(--vscode-focusBorder);
 }
 
 #input:focus {
@@ -1723,8 +1727,8 @@ footer {
   gap: 3px;
   min-width: 0;
   min-height: var(--control-size);
-  margin-top: 4px;
-  padding: 0;
+  margin-top: 12px;
+  padding: 4px 8px 8px;
 }
 
 /* Attach, stop and send are icon-only; their shape comes from `button.icon`. */
@@ -1809,7 +1813,7 @@ footer {
 /* The active turn uses Codex's compact composer. The project/branch/context
    facts are restored as soon as the turn ends. */
 body.running .composer-strip { display: none; }
-body.running #composer { border-radius: 20px; }
+body.running #composer { border-radius: 28px; }
 .live-changes {
   align-self: center;
   display: flex;
@@ -3081,13 +3085,308 @@ button.approvals-control { width: auto; gap: 6px; padding: 0 6px; font-size: 11.
 .jump-latest:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
 
 .markdown-input .file-reference {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  max-width: 240px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 4px;
   color: var(--vscode-textLink-foreground);
-  background-color: color-mix(in srgb, var(--vscode-textLink-foreground) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground) 35%, transparent);
-  border-radius: 4px;
-  padding: 1px 3px;
-  font-weight: 600;
+  background: transparent;
+  font-weight: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+  white-space: nowrap;
+  user-select: none;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
+}
+.markdown-input .file-reference:hover {
+  background: color-mix(in srgb, var(--vscode-textLink-foreground) 18%, transparent);
+}
+.markdown-input .file-reference-mark { flex: none; font-weight: 500; }
+.markdown-input .file-reference-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* DeepSeek Harness transcript grammar, mapped onto the active VS Code theme. */
+#transcript { padding: 16px 32px 24px; }
+#transcript > :not([hidden]) { margin-top: 4px; margin-bottom: 0; }
+#transcript > .msg.assistant,
+#transcript > .msg.assistant + :not([hidden]) { margin-top: 12px; }
+.msg,
+.tool-activity,
+.changes,
+.thinking,
+.approval,
+.question { max-width: min(100%, 880px); margin-left: auto; margin-right: auto; }
+.msg {
+  margin: 0 auto;
+  color: var(--vscode-foreground);
+  font-size: 14px;
+  line-height: 24px;
+}
+.msg.user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 100%;
+  max-width: min(100%, 880px);
+  margin: 0 auto;
+}
+.msg.user .bubble {
+  max-width: min(70.2%, 82%);
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--vscode-input-background, rgba(128, 128, 128, 0.14));
+  font-size: 14px;
+  line-height: 22px;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.msg.user .ctx { margin-top: 8px; }
+.msg.assistant { display: flex; flex-direction: column; align-items: stretch; }
+.msg.assistant .assistant-name { display: none; }
+.msg.assistant .body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 24px;
+}
+.msg .body > * { margin: 0; }
+.msg .body p { line-height: 24px; }
+.msg.user .body p { line-height: 22px; }
+.msg .body :is(h1, h2, h3, h4, h5, h6) { margin: 0; line-height: 1.3; }
+.msg .body :is(ul, ol) { margin: 0; padding-left: 22px; }
+.msg .body li { line-height: 24px; }
+.msg .body pre {
+  margin: 0;
+  padding: 12px 16px;
+  border: 0.5px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.28));
+  border-radius: 16px;
+  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.17));
+}
+.msg .body code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--vscode-textPreformat-background, color-mix(in srgb, var(--vscode-foreground, #808080) 10%, transparent));
+}
+.msg .body table { margin: 0; }
+
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin-top: 6px;
+  color: var(--vscode-descriptionForeground);
+  pointer-events: auto;
+  transition: opacity 80ms ease;
+}
+.msg.assistant .message-actions { margin-top: 16px; margin-left: -6px; }
+.msg.assistant.commentary .message-actions { display: none; }
+.message-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+}
+.message-action svg { display: block; width: 15px; height: 15px; }
+.message-action:hover,
+.message-action:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.12));
+  color: var(--vscode-foreground);
+}
+.message-action.copied { color: var(--vscode-textLink-foreground); }
+#transcript > .msg.user:has(~ .msg.user) .message-actions,
+#transcript > .msg.assistant:has(~ .msg.assistant) .message-actions { opacity: 0; pointer-events: none; }
+#transcript > .msg.user:hover .message-actions,
+#transcript > .msg.user:focus-within .message-actions,
+#transcript > .msg.assistant:hover .message-actions,
+#transcript > .msg.assistant:focus-within .message-actions { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  #transcript > .msg .message-actions { opacity: 1; pointer-events: auto; }
+}
+
+.tool-activity {
+  gap: 4px;
+  margin: 0 auto;
+  padding: 0;
+  color: var(--vscode-descriptionForeground);
+  font-size: 13px;
+  line-height: 24px;
+}
+.tool-activity .tahead {
+  position: relative;
+  height: 24px;
+  min-height: 24px;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  line-height: 24px;
+}
+.tool-activity .tahead[role="button"]:hover { background: transparent; color: var(--vscode-foreground); }
+.tool-activity .ta-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: inherit;
+  opacity: 1;
+  transition: opacity 100ms ease;
+}
+.tool-activity .ta-icon svg { display: block; width: 14px; height: 14px; }
+.tool-activity .ta-caret {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: inherit;
+  opacity: 0;
+  transform: translateY(-50%) rotate(0deg);
+  transition: opacity 100ms ease;
+}
+.tool-activity .tahead:is(:hover, :focus-visible, [aria-expanded="true"]) .ta-icon { opacity: 0; }
+.tool-activity .tahead:is(:hover, :focus-visible, [aria-expanded="true"]) .ta-caret { opacity: 1; }
+.tool-activity .tahead[aria-expanded="true"] .ta-caret { transform: translateY(-50%) rotate(180deg); }
+.tool-activity .ta-label {
+  flex: 0 1 auto;
+  color: inherit;
+  font-size: 13px;
+  line-height: 24px;
+}
+.tool-activity .ta-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: inherit;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 24px;
+}
+.tool-activity .ta-detail::before {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 2px;
+  margin: 0 8px;
+  border-radius: 1px;
+  background: currentColor;
+  vertical-align: middle;
+}
+.tool-activity .ta-state {
+  flex: none;
+  color: var(--vscode-focusBorder, var(--vscode-textLink-foreground));
+  font-size: 12px;
+  line-height: 24px;
+}
+.tool-activity .ta-state::before {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 2px;
+  margin-right: 8px;
+  border-radius: 1px;
+  background: currentColor;
+  vertical-align: middle;
+}
+.tool-activity.failed .ta-label,
+.tool-activity.failed .ta-icon,
+.tool-activity.failed .ta-state { color: var(--vscode-errorForeground, var(--vscode-charts-red, #f14c4c)); }
+.tool-activity.stopped .ta-label,
+.tool-activity.stopped .ta-icon,
+.tool-activity.stopped .ta-state { color: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow, #cca700)); }
+.tool-activity .tahead.running .ta-label,
+.tool-activity .tahead.running .ta-detail {
+  background: linear-gradient(105deg, var(--vscode-descriptionForeground), var(--vscode-textLink-foreground) 42%, var(--vscode-foreground) 50%, var(--vscode-textLink-foreground) 58%, var(--vscode-descriptionForeground));
+  background-size: 220% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: dsh-vscode-shimmer 1.5s steps(48, end) infinite;
+}
+.tool-activity .tabody { gap: 4px; padding: 4px 0 2px 4px; }
+.tool-activity.single .tabody { padding: 4px 0 2px 4px; }
+.tool-activity.single .tabody > .tool {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
+.tool-activity.single .tabody > .tool > .thead { display: none; }
+.tool-activity.single .tabody > .tool pre { margin-top: 0; }
+@keyframes dsh-vscode-shimmer {
+  0% { background-position: 100% 0; }
+  70%, 100% { background-position: -100% 0; }
+}
+
+.run-time {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  margin: 12px auto 0;
+  padding: 0;
+  border: 0;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.run-time.active { color: var(--vscode-textLink-foreground); }
+.run-clock-icon { display: inline-flex; flex: none; width: 14px; height: 14px; }
+.run-clock-icon svg { display: block; width: 14px; height: 14px; }
+.run-clock-text { display: inline-block; }
+.run-time.active .run-clock-text {
+  background: linear-gradient(105deg, var(--vscode-textLink-foreground), var(--vscode-foreground) 50%, var(--vscode-textLink-foreground));
+  background-size: 220% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: dsh-vscode-shimmer 1.5s steps(48, end) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool-activity .tahead.running .ta-label,
+  .tool-activity .tahead.running .ta-detail,
+  .run-time.active .run-clock-text { animation: none; color: var(--vscode-textLink-foreground); background: none; }
+}
+
+.jump-latest {
+  right: max(16px, calc((100% - 880px) / 2));
+  left: auto;
+  width: 34px;
+  height: 34px;
+  padding: 8px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.28));
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  transform: none;
+}
+.jump-latest:hover {
+  background: var(--vscode-toolbar-hoverBackground, color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 82%, var(--vscode-foreground)));
+}
+.jump-latest svg { width: 16px; height: 16px; }

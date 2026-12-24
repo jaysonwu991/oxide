@@ -1436,7 +1436,7 @@ vm.runInThisContext(
     " startTool, finishTool, toggleTool, renderStoredTranscript, openUpdate, installUpdate, cancelUpdate," +
     " installedUpdate, catchUpOnLaunchUpdate, handleUpdateProgress, handleUpdateReady, handleUpdateFailed," +
     " paintJumpLatest, scrollDown, chatTabs, activeChatTab, newChatTab, activateChatTab, closeChatTab, renderMessageNavigator, paintDockToggles," +
-    " bubble, renderMarkdown, markdownToText, readMarkdown, SCROLLBAR_LINGER, setUsage, setReasoning, setStatus, showToast, answerTrust, paintStatus, confirmDialog, promptDialog," +
+    " bubble, renderMarkdown, renderComposerSource, markdownToText, readMarkdown, SCROLLBAR_LINGER, setUsage, setReasoning, setStatus, showToast, answerTrust, paintStatus, confirmDialog, promptDialog," +
     " openSettings, closeSettings, showSettingsSection, paintSettingsControls, renderShortcuts," +
     " filterSettingsSections," +
     " openCommandMenu, closeCommandMenu, renderCommandMenu, runCommand, commandMatches, commandActions," +
@@ -2671,16 +2671,35 @@ check(
 const railNavigation = shell.slice(shellAt('class="navigation-rail"'), shellAt('class="rail-utilities"'));
 check(
   "placed Codex's labeled destinations in one sidebar",
-  ["new-chat", "rail-projects", "rail-review", "rail-plugins", "rail-more"].every((id, index, ids) =>
+  ["new-chat", "rail-plugins", "rail-more"].every((id, index, ids) =>
     index === 0 ||
     railNavigation.indexOf(`id="${ids[index - 1]}"`) < railNavigation.indexOf(`id="${id}"`),
   ) &&
-    !/id="rail-(worktrees|customize)"|class="rail-divider"/.test(railNavigation),
+    !/id="rail-(projects|review|worktrees|customize)"|class="rail-divider"/.test(railNavigation),
   idsIn(railNavigation),
 );
 check(
-  "kept Review and Plugins in the command menu",
-  ["review", "plugins"].every((id) => app.commandActions().some((action) => action.id === id)),
+  "matched Codex's sidebar width, selected-project row and footer label",
+  /\.topbar-leading \{ flex-basis: calc\(var\(--sidebar-width, 320px\)/.test(sheet) &&
+    /\.sidebar \{\s*width: 320px;/.test(sheet) &&
+    /\.project-item\.active \{ background: var\(--panel-3\); \}/.test(sheet) &&
+    /\.project-item\.active \.name \{ font-weight: 500; \}/.test(sheet) &&
+    railUtilities.includes('data-i18n="settings.title">Settings</span>') &&
+    /\.rail-utilities \.rail-button \{[^}]*width: 100%;/.test(sheet) &&
+    sheet.slice(sheet.lastIndexOf(".topbar {")).includes("border-bottom: 0;") &&
+    /:root \{ --rail-width: 0px; \}/.test(sheet) &&
+    /\.topbar-leading \{ flex-basis: calc\(var\(--sidebar-width, 320px\) \+ var\(--rail-width\) \+ 6px\)/.test(sheet) &&
+    /body \{ grid-template-columns: var\(--rail-width\) auto 7px minmax\(0, 1fr\); \}/.test(sheet),
+  sheet.slice(sheet.lastIndexOf(".sidebar {"), sheet.lastIndexOf(".sidebar {") + 80),
+);
+check(
+  "drew Codex's activity bell and Plugins mark",
+  buttonFor("filter-chats").includes("M5 17V10a7 7 0 0 1 14 0v7l2 2H3ZM10 22h4") &&
+    buttonFor("rail-plugins").includes("M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"),
+);
+check(
+  "kept Code Review, Projects and Plugins in the command menu",
+  ["code-review", "projects", "plugins"].every((id) => app.commandActions().some((action) => action.id === id)),
   app.commandActions().map((action) => action.id).join(" "),
 );
 check(
@@ -2932,9 +2951,11 @@ check(
 // selected-project prompts are two rows of two rather than filling three then one.
 check(
   "matched the welcome and composer widths",
-  /\.welcome \{[^}]*max-width: 820px;/.test(sheet) &&
-    /\.welcome-project \{ max-width: 820px; \}/.test(sheet) &&
-    /\.composer \{[^}]*max-width: 820px;/.test(sheet),
+  /\.welcome \{[^}]*max-width: 750px;/.test(sheet) &&
+    /\.welcome-project \{ max-width: 750px; \}/.test(sheet) &&
+    /\.composer \{[^}]*max-width: 750px;/.test(sheet) &&
+    /\.composer-strip \{[^}]*max-width: 724px;/.test(sheet) &&
+    /\.details-pane \{ position: relative; flex: 0 0 310px;/.test(sheet),
   sheet.slice(sheet.lastIndexOf(".welcome {"), sheet.lastIndexOf(".welcome {") + 160),
 );
 check(
@@ -3017,7 +3038,9 @@ const sheetRules = [...sheet.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selectors
   body,
 ]);
 const sidebarActionRule = (selectors) =>
-  /\.row-(?:add|more|thread-more)|\.session-pull|\.recent-pull|\.projects-actions/.test(selectors);
+  /\.row-(?:add|more|thread-action|thread-more)|\.session-pull|\.recent-pull|\.projects-actions/.test(selectors);
+const runningActionRule = (selectors) =>
+  /\.(?:session-actions\.has-run|recent-session-item\.running) \.row-thread-action/.test(selectors);
 const inertSidebarActionSurface = (selectors, body) =>
   selectors.includes(".project-item::after") &&
   selectors.includes(".session-item::after") &&
@@ -3025,6 +3048,10 @@ const inertSidebarActionSurface = (selectors, body) =>
 const hidesPullStatusForRowActions = (selectors, body) =>
   selectors.includes(".session-item:hover .session-pull") &&
   /(^|[;\s])opacity:\s*0(?:[;\s]|$)/.test(body) &&
+  /pointer-events:\s*none/.test(body);
+const hidesEarlierMessageActions = (selectors, body) =>
+  /\.message-actions/.test(selectors) &&
+  /opacity:\s*0/.test(body) &&
   /pointer-events:\s*none/.test(body);
 const hiddenAtRest = (body) =>
   /(^|[;\s])opacity:\s*0(?:[;\s]|$)/.test(body) ||
@@ -3037,6 +3064,7 @@ const restingBody = (selectors) =>
     .join(";");
 const hiddenUntilPointedAt = sheetRules
   .filter(([selectors]) => /:hover|:focus/.test(selectors))
+  .filter(([selectors]) => !runningActionRule(selectors))
   .filter(([selectors]) => hiddenAtRest(restingBody(selectors)))
   .map(([selectors]) => selectors);
 check(
@@ -3091,18 +3119,24 @@ check(
 // carries is only what hides it while no later rule can outrank it, since a
 // dialog the app has put away must not be painted over the window again.
 const decorativeProjectGlyph = (selectors) =>
+  /^\.tool-activity \.tahead:is\([^)]*\) \.ta-icon$/.test(selectors.trim()) ||
   selectors.split(",").every((selector) =>
-    /^\.project-collapse > span$|^\.project-collapse \.project-caret$|^\.project-item:(?:hover|focus-within) \.project-folder$/.test(selector.trim()));
+    /^\.project-(?:collapse > span|collapse \.project-caret|item:.* \.project-(?:folder|caret))$/.test(selector.trim()) ||
+    /^\.tool-activity (?:\.ta-caret|\.tahead:.* \.ta-icon)$/.test(selector.trim()) ||
+    selector.trim() === ".composer-wrap::before");
 const invisibleRules = [
   ...sheetRules
     .filter(([, body]) => /(^|[;\s])opacity:\s*0(?:[;\s]|$)/.test(body))
     .filter(([selectors, body]) => !inertSidebarActionSurface(selectors, body))
+    .filter(([selectors, body]) => !hidesEarlierMessageActions(selectors, body))
     .filter(([selectors]) => !sidebarActionRule(selectors) && !decorativeProjectGlyph(selectors))
     .map(([selectors]) => `${selectors} { opacity: 0 }`),
   ...sheetRules
-    .filter(([, body]) => /pointer-events/.test(body))
+    .filter(([, body]) => /pointer-events:\s*none/.test(body))
     .filter(([selectors, body]) => !inertSidebarActionSurface(selectors, body))
+    .filter(([selectors]) => !runningActionRule(selectors))
     .filter(([selectors, body]) => !hidesPullStatusForRowActions(selectors, body))
+    .filter(([selectors, body]) => !hidesEarlierMessageActions(selectors, body))
     .filter(([selectors]) => !decorativeProjectGlyph(selectors))
     .map(([selectors]) => `${selectors} { pointer-events }`),
 ];
@@ -3118,6 +3152,7 @@ check(
 // control that is not drawn.
 const hiddenSidebarControls = sheetRules
   .filter(([selectors, body]) => sidebarActionRule(selectors) && /pointer-events|display:\s*none|visibility:\s*hidden/.test(body))
+  .filter(([selectors]) => !runningActionRule(selectors))
   .filter(([selectors, body]) => !hidesPullStatusForRowActions(selectors, body))
   .map(([selectors, body]) => `${selectors} { ${body.trim()} }`);
 const revealRule = sheetRules.find(([selectors, body]) =>
@@ -3125,18 +3160,23 @@ const revealRule = sheetRules.find(([selectors, body]) =>
   [
     ".project-item:hover .row-add",
     ".project-item:hover .row-more",
-    ".project-item:focus-within .row-add",
-    ".project-item:focus-within .row-more",
+    ".project-item:focus-visible .row-add",
+    ".project-item:focus-visible .row-more",
+    ".project-item:has(.row-add:focus-visible) .row-add",
+    ".project-item:has(.row-more:focus-visible) .row-more",
     ".session-item:hover .row-thread-action",
-    ".session-item:focus-within .row-thread-action",
+    ".session-item:focus-visible .row-thread-action",
+    ".session-item:has(.row-thread-action:focus-visible) .row-thread-action",
   ].every((selector) => selectors.split(",").some((each) => each.trim() === selector)));
 const restRule = sheetRules.find(([selectors, body]) =>
   /(^|[;\s])opacity:\s*0(?:[;\s]|$)/.test(body) &&
   [".row-add", ".row-more", ".row-thread-action"]
     .every((selector) => selectors.split(",").some((each) => each.trim() === selector)));
 check(
-  "revealed project and thread actions on their row's hover or focus, never removing them from Tab order",
-  hiddenSidebarControls.length === 0 && Boolean(revealRule) && Boolean(restRule),
+  "revealed idle row actions on hover or keyboard focus without letting a pointer click pin them open",
+  hiddenSidebarControls.length === 0 && Boolean(revealRule) && Boolean(restRule) &&
+    !/\.session-item:focus-within \.row-thread-action/.test(sheet) &&
+    !/\.recent-session-item:focus-within \.row-thread-action/.test(sheet),
   hiddenSidebarControls.join(" | ") || `reveal ${Boolean(revealRule)} / rest ${Boolean(restRule)}`,
 );
 // The reveal is paint only: the row's hover changes nothing but opacity, so
@@ -3224,7 +3264,7 @@ check(
     /\.project-item::after,[\s\S]*?\.session-item::after \{[^}]*width: 54px;[^}]*pointer-events: none;/.test(sheet) &&
     !/\.session-item\.has-pull::after/.test(sheet) &&
     /\.session-item\.running::after \{ width: 44px; \}/.test(sheet) &&
-    /\.project-item:hover::after,[\s\S]*?\.session-item:focus-within::after \{ opacity: 1; \}/.test(sheet) &&
+    /\.project-item:hover::after,[\s\S]*?\.session-item:has\(\.row-thread-action:focus-visible\)::after \{ opacity: 1; \}/.test(sheet) &&
     /z-index: 1/.test(rowRule(".row-more")) &&
     /z-index: 1/.test(rowRule(".session-item .session-actions")),
   `${rightPadding(".project-item")}px / ${rightPadding(".session-item")}px / ${rightPadding(".session-item.has-pull")}px`,
@@ -3256,12 +3296,15 @@ check(
   rowRule(".session-item:hover .session-pull"),
 );
 check(
-  "reserved only the running mark's width and let Pin overlay the title on hover",
+  "kept the running row to its trailing spinner and suppressed Pin and Archive until keyboard focus",
   lastPixels(rowBodies(".session-item .session-run"), "width") === 12 &&
     /position: relative/.test(rowBodies(".session-item .session-actions.has-run")) &&
     /position: absolute/.test(rowBodies(".session-item .has-run .row-pin")) &&
     /right: calc\(100% \+ 2px\)/.test(rowBodies(".session-item .has-run .row-pin")) &&
-    /display: none/.test(rowBodies(".session-item .has-run .row-archive:disabled")),
+    /display: none/.test(rowBodies(".session-item .has-run .row-archive:disabled")) &&
+    /\.session-item \.session-actions\.has-run \.row-thread-action,\s*\.recent-session-item\.running \.row-thread-action \{[^}]*opacity: 0;[^}]*pointer-events: none/.test(sheet) &&
+    /\.session-item \.row-thread-action:hover,\s*\.recent-session-item \.row-thread-action:hover \{[^}]*background: color-mix\(in srgb, var\(--panel-3\) 90%, var\(--text\)\)/.test(sheet) &&
+    /\.row-thread-action \{ border-radius: 50%; \}/.test(sheet),
 );
 check(
   "covered sidebar titles with opaque request and row-action backgrounds",
@@ -3336,13 +3379,15 @@ check(
   "revealed the Projects actions when the header is pointed at or focused",
   /(^|[;\s])opacity:\s*0(?:[;\s]|$)/.test(rowBodies(".projects-actions")) &&
     /opacity:\s*1/.test(rowBodies(".projects-header:hover .projects-actions")) &&
-    /opacity:\s*1/.test(rowBodies(".projects-header:focus-within .projects-actions")) &&
+    /opacity:\s*1/.test(rowBodies(".projects-header:focus-visible .projects-actions")) &&
+    /opacity:\s*1/.test(rowBodies(".projects-header:has(button:focus-visible) .projects-actions")) &&
     !/pointer-events/.test(rowBodies(".projects-actions")),
 );
 check(
-  "drew the Projects disclosure before it is pointed at",
-  /\.projects-title svg \{[^}]*color:\s*var\(--dim\)/.test(sheet) &&
-    !/\.projects-header:(?:hover|focus-within) button\.projects-title svg/.test(sheet),
+  "kept the Projects heading clean while retaining its fold control",
+  !shell.includes('id="projects-collapse-icon"') &&
+    !/\.projects-title svg/.test(sheet) &&
+    /id="projects-collapse"[^>]*aria-expanded="true"/.test(shell),
 );
 
 // A scrollbar is painted over the last pixels of the box it scrolls, so every
@@ -3431,9 +3476,46 @@ check(
   String(sheet.indexOf(".conversation > *")),
 );
 check(
-  "kept the transcript's reading column at the shared 820px width",
-  /\.msg,[^}]*\.run-error \{\s*max-width:\s*820px;/.test(sheet),
+  "kept the transcript's reading column at the shared 750px width",
+  /\.msg,[^}]*\.run-error \{\s*max-width:\s*750px;/.test(sheet) &&
+    /\.composer \{[^}]*max-width: 750px;/.test(sheet) &&
+    /\.details-pane \{ position: relative; flex: 0 0 310px;/.test(sheet),
   String(sheet.indexOf(".run-error {")),
+);
+check(
+  "matched DeepSeek Harness's adaptive transcript axis and tight flow rhythm",
+  /\.conversation-pane \{[^}]*--dsh-chat-width: clamp\(680px, 64cqw, 880px\);[^}]*container-type: inline-size;/.test(sheet) &&
+    /\.conversation \{ gap: 4px; padding: 16px 32px 24px; \}/.test(sheet) &&
+    /\.composer-wrap \{ position: relative; padding: 16px 16px 14px; \}/.test(sheet) &&
+    /\.composer \{ max-width: calc\(var\(--dsh-chat-width\) \+ 32px\); \}/.test(sheet) &&
+    /\.composer-strip \{ width: calc\(100% - 32px\); max-width: calc\(var\(--dsh-chat-width\) \+ 16px\); \}/.test(sheet),
+);
+check(
+  "matched DeepSeek Harness's user bubble and assistant prose",
+  /\.msg\.user \.bubble \{[^}]*max-width: min\(calc\(var\(--dsh-chat-width\) \* \.702\), 82%\);[^}]*padding: 10px 16px;[^}]*border-radius: 20px;[^}]*background: var\(--dsh-bubble\)/.test(sheet) &&
+    /\.msg\.assistant \.body \{[^}]*display: flex;[^}]*flex-direction: column;[^}]*gap: 16px;[^}]*font-size: 14px;[^}]*line-height: 24px;/.test(sheet) &&
+    /\.msg\.assistant \.label,[\s\S]*?display: none;/.test(sheet) &&
+    app.bubble("user", "copy me").querySelector(".message-copy")?.getAttribute("aria-label") === "Copy",
+);
+check(
+  "matched DeepSeek Harness's plain-source composer rendering",
+  /\.composer \{\s*display: flex;\s*flex-direction: column;\s*gap: 12px;\s*padding: 8px 0 0;\s*border-color: transparent;\s*border-radius: 28px;\s*background: var\(--dsh-bubble\)/.test(sheet) &&
+    /\.composer \.markdown-input \{[^}]*min-height: 36px;[^}]*padding: 4px 8px 0 14px;[^}]*font-size: 14px;[^}]*line-height: 24px;[^}]*white-space: pre-wrap;[^}]*caret-color: var\(--dsh-business\)/.test(sheet) &&
+    /\.markdown-input \.file-reference \{[^}]*border: 0;[^}]*background: transparent;[^}]*color: var\(--dsh-business\);[^}]*font-weight: inherit/.test(sheet) &&
+    /\.markdown-input \.file-reference:hover \{ background: #34415b; \}/.test(sheet),
+);
+check(
+  "matched DeepSeek Harness's process-row disclosure and running shimmer",
+  /\.tool-activity \.tahead \{[^}]*height: 24px;[^}]*min-height: 24px;[^}]*gap: 6px;[^}]*color: var\(--dsh-label-tertiary\);[^}]*font-size: 13px;/.test(sheet) &&
+    /\.tool-activity \.tahead:is\(:hover, :focus-visible, \[aria-expanded="true"\]\) \.ta-icon \{ opacity: 0; \}/.test(sheet) &&
+    /\.tool-activity \.ta-caret \{[^}]*left: 0;[^}]*opacity: 0;/.test(sheet) &&
+    /\.tool-activity \.ta-summary \{[^}]*flex: 1 1 auto;[^}]*text-overflow: ellipsis;/.test(sheet) &&
+    /\.tool-activity \.tahead\.running \.ta-label,\s*\.tool-activity \.tahead\.running \.ta-summary \{[\s\S]*?animation: dsh-text-shimmer/.test(sheet) &&
+    /\.run-time\.active \.run-clock-text \{[\s\S]*?animation: dsh-text-shimmer/.test(sheet),
+);
+check(
+  "anchored DeepSeek Harness's back-to-bottom control to the transcript's right edge",
+  /\.jump-latest \{\s*right: max\(16px, calc\(\(100% - var\(--dsh-chat-width\)\) \/ 2\)\);[^}]*left: auto;[^}]*width: 34px;[^}]*height: 34px;/.test(sheet),
 );
 check(
   "broke a long token inside a tool's output rather than widening the card",
@@ -5310,13 +5392,14 @@ app.renderStoredTranscript(replayActivity, [
 ]);
 const replayActivities = replayActivity.querySelectorAll(".tool-activity");
 check(
-  "replayed adjacent tools as one activity and kept a single call compact",
-  replayActivities.length === 2 &&
+  "replayed every tool call as its own compact DSH row",
+  replayActivities.length === 3 &&
     replayActivities[0].querySelector(".tahead").hidden === false &&
     replayActivities[0].querySelector(".tabody").hidden === true &&
-    replayActivities[0].querySelector(".ta-label").textContent === "Inspecting files" &&
-    replayActivities[0].querySelector(".tahead").getAttribute("aria-label").startsWith("2 tool calls") &&
-    String(replayActivities[1].className).includes("single"),
+    replayActivities[0].querySelector(".ta-label").textContent === "Reading one.rs" &&
+    replayActivities[0].querySelector(".ta-summary").textContent === "src/one.rs" &&
+    replayActivities[1].querySelector(".ta-label").textContent === "Reading two.rs" &&
+    String(replayActivities[2].className).includes("single"),
   String(replayActivities.length),
 );
 const replayProgress = document.createElement("div");
@@ -5332,7 +5415,7 @@ check("kept each update next to its plain-language step and the answer separate"
   replayProgress.children.length === 5 && replayProgress.children[1] === steps[0] && replayProgress.children[3] === steps[1] &&
   steps[0].querySelector(".ta-label").textContent === "Searching the project" &&
   steps[1].querySelector(".ta-label").textContent === "Running tests" &&
-  steps[1].querySelector(".ta-state").textContent === "1 failed" &&
+  steps[1].querySelector(".ta-state").textContent === "Failed" &&
   steps[1].querySelector(".tabody").hidden && steps[1].querySelector(".tabody").outline().includes("no match") &&
   replayProgress.children[4].classList.contains("final_answer"), replayProgress.outline());
 
@@ -5350,7 +5433,9 @@ const discovery = app.startTool("tool_search", '{"query":"docs"}');
 const remote = app.startTool("gateway__docs-v2_getContentFormatGuide", "{}");
 app.startTool("metrics__execute_nrql_query", "{}");
 check("summarized tool searches and MCP calls without wire identifiers",
-  discovery.activity.head.title.includes("Searched tools 1 · MCP calls 2") &&
+  discovery.activity.head.title.includes("Finding available tools") &&
+    discovery.activity.head.title.includes("docs") &&
+    !discovery.activity.head.title.includes("gateway__") &&
     remote.block.querySelector(".tname").children[1].textContent === "Docs v2 get Content Format Guide" &&
     remote.block.querySelector(".tname").children[1].title === "gateway__docs-v2_getContentFormatGuide");
 app.state.currentActivity = null;
@@ -5359,20 +5444,22 @@ const activityRead = app.startTool("read", JSON.stringify({ path: "src/one.rs" }
 const activitySearch = app.startTool("grep", JSON.stringify({ pattern: "needle", path: "src" }));
 const activity = activityRead.activity;
 check(
-  "made two adjacent calls one activity",
-  activity === activitySearch.activity &&
-    activity.tools.length === 2 &&
+  "kept two adjacent calls as independent rows",
+  activity !== activitySearch.activity &&
+    activity.tools.length === 1 &&
+    activitySearch.activity.tools.length === 1 &&
     activityRead.block.parentNode === activity.body &&
-    activitySearch.block.parentNode === activity.body,
+    activitySearch.block.parentNode === activitySearch.activity.body,
 );
 check(
-  "showed only the activity row while its calls run",
+  "showed each running call with its DSH title and summary",
   activity.head.hidden === false &&
     activity.body.hidden === true &&
-    activity.label.textContent === "Searching the project" &&
-    activity.head.title.includes("Read 1 · Searched 1") &&
+    activity.label.textContent === "Reading one.rs" &&
+    activity.summary.textContent === "src/one.rs" &&
+    activitySearch.activity.label.textContent === "Searching the project" &&
+    activitySearch.activity.summary.textContent.includes("needle") &&
     activity.head.getAttribute("aria-label").includes("Running") &&
-    activity.head.getAttribute("aria-label").startsWith("2 tool calls") &&
     activity.head.getAttribute("role") === "button" &&
     activity.head.getAttribute("aria-expanded") === "false",
   `${activity.label.textContent} / ${activity.status.textContent}`,
@@ -5384,41 +5471,54 @@ check(
 app.finishTool(activityRead, "one", { elapsed: 4 });
 app.finishTool(activitySearch, "two", { elapsed: 7 });
 check(
-  "kept the completed run on one quiet line",
+  "settled each call row without duplicating its summary",
   activity.head.hidden === false &&
     activity.body.hidden === true &&
-    activity.status.textContent === "",
+    activity.head.classList.contains("running") === false &&
+    activitySearch.activity.head.classList.contains("running") === false,
 );
 const activityFailure = app.startTool("edit", JSON.stringify({ path: "src/two.rs" }));
 app.finishTool(activityFailure, "oldText matched twice", { isError: true });
 check(
-  "counted a failed call in the activity row",
-  activity.head.getAttribute("aria-label").startsWith("3 tool calls · 1 failed") &&
-    activity.status.textContent === "1 failed" &&
-    String(activity.block.className).includes("failed"),
-  activity.head.getAttribute("aria-label"),
+  "marked a failed call with DSH's explicit failure state",
+  activityFailure.activity.status.textContent === "Failed" &&
+    String(activityFailure.activity.block.className).includes("failed") &&
+    activityFailure.activity.head.classList.contains("error"),
+  activityFailure.activity.head.getAttribute("aria-label"),
+);
+const stoppedCall = app.startTool("bash", JSON.stringify({ command: "sleep 30" }));
+app.finishTool(stoppedCall, "cancelled by the user", { isError: true });
+check(
+  "showed a cancelled call as Stopped rather than an execution failure",
+  stoppedCall.stopped === true &&
+    stoppedCall.activity.status.textContent === "Stopped" &&
+    String(stoppedCall.activity.block.className).includes("stopped") &&
+    stoppedCall.activity.head.classList.contains("stopped") &&
+    !stoppedCall.activity.head.classList.contains("error"),
+  stoppedCall.activity.head.getAttribute("aria-label"),
 );
 const activityRecovery = app.startTool("read", JSON.stringify({ path: "src/two.rs" }));
 app.finishTool(activityRecovery, "corrected", { elapsed: 3 });
 check(
-  "kept failed edits visible after an unrelated successful read",
-  activity.head.getAttribute("aria-label").startsWith("4 tool calls · 1 failed") &&
-    String(activity.block.className).includes("failed") &&
-    activity.label.textContent === "Reading two.rs" && activity.status.textContent === "1 failed" &&
-    activity.head.title.includes("Read 2 · Searched 1 · Edited 1"),
-  `${activity.head.getAttribute("aria-label")} / ${activity.block.className}`,
+  "kept a failed call visible without contaminating the next call",
+  String(activityFailure.activity.block.className).includes("failed") &&
+    activityRecovery.activity.label.textContent === "Reading two.rs" &&
+    !String(activityRecovery.activity.block.className).includes("failed") &&
+    activityRecovery.activity.status.textContent === "",
+  `${activityFailure.activity.head.getAttribute("aria-label")} / ${activityRecovery.activity.head.getAttribute("aria-label")}`,
 );
 activity.head.onclick();
 check(
-  "opened every call in the activity",
+  "opened the call's result in place",
   activity.expanded === true &&
     activity.body.hidden === false &&
-    activity.head.getAttribute("aria-expanded") === "true",
+    activity.head.getAttribute("aria-expanded") === "true" &&
+    activityRead.expanded === true,
 );
 activity.head.onkeydown?.({ key: " ", preventDefault() {} });
 check(
-  "closed the activity from the keyboard",
-  activity.expanded === false && activity.body.hidden === true,
+  "closed the call row from the keyboard",
+  activity.expanded === false && activity.body.hidden === true && activityRead.expanded === false,
 );
 app.handleEvent({
   type: "message_update",
@@ -6223,10 +6323,11 @@ pullsDetail = {
   files: [{ path: "src/new.rs", additions: 1, deletions: 1 }],
   comments: [{ author: "teammate", body: "Please review", review: "COMMENTED" }],
 };
-await elementFor("rail-review").onclick();
+await app.openPulls();
 check("opened a project-independent PR inbox instead of local Changes",
   !elementFor("pulls-page").hidden && elementFor("review-modal").hidden &&
-  elementFor("rail-review").getAttribute("aria-current") === "page" &&
+  ["rail-home", "rail-plugins", "settings"].every((id) =>
+    elementFor(id).getAttribute("aria-current") === null) &&
   elementFor("pulls-detail").outline().includes("Select a pull request"));
 check("grouped authored, requested and team reviews", elementFor("pulls-list").querySelectorAll("section").length === 3);
 await elementFor("pulls-list").querySelectorAll(".pulls-row")[1].onclick();
@@ -7266,14 +7367,15 @@ check(
   `${elementFor("status").hidden} / ${elementFor("stop").title}`,
 );
 const runClockNode = () => elementFor("transcript").querySelector(".run-time");
+const runClockText = () => runClockNode()?.querySelector(".run-clock-text")?.textContent || "";
 check(
   "showed the turn's total working time after its output",
   runClockNode()?.hidden === false &&
     runClockNode().getAttribute("role") === "timer" &&
     elementFor("transcript").children.at(-1) === runClockNode() &&
-    /^Working for \d+s$/.test(runClockNode().textContent) &&
+    /^Working for \d+s$/.test(runClockText()) &&
     /\.run-time \{[^}]*max-width: 780px;[^}]*font-variant-numeric: tabular-nums;/.test(sheet),
-  `${runClockNode()?.hidden} / ${runClockNode()?.textContent} / ${[...elementFor("transcript").children].map((node) => node.className).join(",")} / ${app.state.runStartedAt} / ${app.visibleThread().runStartedAt} / ${app.visibleThread().clock ? "clock" : "noclock"}`,
+  `${runClockNode()?.hidden} / ${runClockText()} / ${[...elementFor("transcript").children].map((node) => node.className).join(",")} / ${app.state.runStartedAt} / ${app.visibleThread().runStartedAt} / ${app.visibleThread().clock ? "clock" : "noclock"}`,
 );
 elementFor("prompt").value = "keep going";
 app.updateSendState();
@@ -7308,16 +7410,16 @@ check(
   `${elementFor("send").title} / stop ${elementFor("stop").hidden}`,
 );
 check(
-  "kept the completed turn's total working time",
-  runClockNode()?.hidden === false &&
-    /^Worked for \d+s$/.test(runClockNode().textContent),
-  `${runClockNode()?.hidden} / ${runClockNode()?.textContent}`,
+  "dropped the completed turn's running status like DeepSeek Harness",
+  runClockNode()?.hidden === true,
+  `${runClockNode()?.hidden} / ${runClockText()}`,
 );
 app.setBusy();
 check(
   "counted a second turn in the same thread from its own start",
-  runClockNode()?.hidden === false && /^Working for 0s$/.test(runClockNode().textContent),
-  runClockNode()?.textContent,
+  runClockNode()?.hidden === false && /^Working for 0s$/.test(runClockText()) &&
+    runClockNode().classList.contains("active"),
+  runClockText(),
 );
 app.setIdle();
 app.setBusy();
@@ -8213,8 +8315,8 @@ runningTreeRow.querySelectorAll = (selector) =>
   runningTreeRow.descendants().filter((node) => node.matches(selector));
 runningTreeRow.fire("mouseenter", {});
 check(
-  "scrolled the running title only far enough to clear Pin",
-  runningTreeName.style.getPropertyValue("--title-shift") === "-140px",
+  "scrolled the running title to its own spinner without reserving hidden action controls",
+  runningTreeName.style.getPropertyValue("--title-shift") === "-120px",
   runningTreeName.style.getPropertyValue("--title-shift"),
 );
 runningTreeRow.fire("mouseleave", {});
@@ -8234,8 +8336,8 @@ check(
   "styled the running-thread mark in both listings",
   /\.session-item \.session-run \{[^}]*display:\s*flex/.test(sheet) &&
     /\.session-row \.session-run \{[^}]*align-self:\s*flex-start/.test(sheet) &&
-    (sheet.match(/\.session-run \.spinner \{\s*border-color:\s*var\(--accent\)/g) || [])
-      .length === 2,
+    /\.session-item \.session-run \.spinner \{ border-color: var\(--dim\); border-top-color: transparent; \}/.test(sheet) &&
+    /\.session-row \.session-run \.spinner \{ border-color: var\(--accent\); border-top-color: transparent; \}/.test(sheet),
   (sheet.match(/\.session-(?:item|row) \.session-run \{[^}]*\}/g) || []).join(" "),
 );
 // One conversation's reply is not painted into another's transcript, which is
@@ -8381,13 +8483,10 @@ check(
   app.state.usage?.input === 4000,
   String(app.state.usage?.input),
 );
-// The bubble names its speaker with the app's own mark beside the name, the same
-// drawing the home state opens with, rather than a `◆` typed into a label.
-const speaker = el("transcript").querySelectorAll(".assistant")[0].children[0];
 check(
-  "signed the reply with the app's own mark rather than a character",
-  speaker?.children[0]?.innerHTML === app.ICONS.mark && speaker.children[1]?.textContent === "Oxide",
-  `${speaker?.children[0]?.innerHTML} / ${speaker?.children[1]?.textContent}`,
+  "left assistant prose unsigned the way DeepSeek Harness does",
+  el("transcript").querySelectorAll(".assistant")[0].querySelector(".label") === null,
+  el("transcript").querySelectorAll(".assistant")[0].outline(),
 );
 // A turn that ends while the reader is elsewhere really did change those files,
 // so its card lands in the transcript the run has been painting into — kept for
@@ -10998,15 +11097,29 @@ const markdownSource = "# Plan\n\n**bold** and `code`\n\n<script>alert(1)</scrip
 markdownComposer.value = markdownSource;
 app.updateSendState();
 const previewHtml = markdownComposer.innerHTML;
-check("rendered Markdown in the only editable input",
-  /id="prompt"[^>]*contenteditable="true"/.test(shell) && !shell.includes('id="markdown-preview"') && previewHtml.includes("<h1>Plan</h1>") &&
-  previewHtml.includes("<strong>bold</strong>") && !previewHtml.includes("<script>") &&
-  markdownComposer.value === markdownSource);
+check("kept the composer's Markdown as DeepSeek Harness's plain source",
+  /id="prompt"[^>]*contenteditable="true"/.test(shell) &&
+    previewHtml.includes("# Plan") && previewHtml.includes("**bold**") &&
+    previewHtml.includes("`code`") && !previewHtml.includes("<h1>") &&
+    !previewHtml.includes("<strong>") && !previewHtml.includes("<script>") &&
+    markdownComposer.value === markdownSource);
+const composerSourceHtml = app.renderComposerSource("Use @README.md and **bold**\n# still source");
+check("projected composer references as atomic DSH chips without formatting the rest",
+  composerSourceHtml.includes('class="file-reference" contenteditable="false"') &&
+    composerSourceHtml.includes('class="file-reference-mark"') &&
+    composerSourceHtml.includes("**bold**") && composerSourceHtml.includes("# still source") &&
+    !composerSourceHtml.includes("<strong>") && !composerSourceHtml.includes("<h1>"));
 // Stored and parked transcripts both retain the source on the user bubble.
 const recalledUser = app.bubble("user", markdownSource);
 check("rendered sent user Markdown and retained its source",
-  recalledUser.children[1].innerHTML.includes("<strong>bold</strong>") && recalledUser.dataset.prompt === markdownSource);
+  recalledUser.children[0].querySelector(".body").innerHTML.includes("<strong>bold</strong>") &&
+    recalledUser.dataset.prompt === markdownSource);
 elementFor("transcript").appendChild(recalledUser);
+const recalledCopy = recalledUser.querySelector(".message-copy");
+recalledCopy.click();
+await nextTick();
+check("copied a transcript message's source from its action row",
+  copiedTexts.at(-1) === markdownSource && recalledCopy.title === "Copied");
 markdownComposer.value = "";
 app.updateSendState();
 check("cleared the rendered input", markdownComposer.innerHTML === "");
@@ -11014,7 +11127,7 @@ let recalledPrevented = false;
 markdownComposer.fire("keydown", { key: "ArrowUp", preventDefault() { recalledPrevented = true; } });
 check("Up recalled the original Markdown from the current transcript",
   recalledPrevented && markdownComposer.value === markdownSource && markdownComposer.selectionStart === markdownSource.length &&
-  markdownComposer.innerHTML.includes("<h1>Plan</h1>"));
+  markdownComposer.innerHTML.includes("# Plan") && !markdownComposer.innerHTML.includes("<h1>"));
 markdownComposer.value = "my draft";
 markdownComposer.fire("keydown", { key: "ArrowUp", preventDefault() {} });
 check("Up preserved an existing draft", markdownComposer.value === "my draft");
@@ -11743,7 +11856,7 @@ app.state.projects = [
   { id: "older", name: "Older folder", path: "/tmp/older", last_session_at: 100 },
   { id: "newer", name: "Newer folder", path: "/tmp/newer", last_session_at: 200 },
 ];
-elementFor("rail-projects").onclick();
+app.openProjectDirectory();
 check("opened a full-page project directory", !elementFor("projects-page").hidden && document.body.classList.contains("projects-open") && elementFor("projects-modal").hidden);
 check("focused the directory title instead of painting its search field", document.activeElement === elementFor("projects-page-title"));
 check("sorted the directory by newest activity", elementFor("projects-directory").children[0]?.dataset.project === "newer");
@@ -13071,17 +13184,17 @@ app.paintNavigation();
 check("did not mark New Chat selected while reading a conversation",
   elementFor("rail-home").getAttribute("aria-current") === null);
 app.openProjectDirectory();
-check("selected Projects alone and enabled Back without chat history",
-  elementFor("rail-projects").getAttribute("aria-current") === "page" &&
+check("left primary destinations unselected in Projects and enabled Back without chat history",
   elementFor("rail-home").getAttribute("aria-current") === null &&
+  elementFor("rail-plugins").getAttribute("aria-current") === null &&
   !elementFor("nav-back").disabled);
 app.openSettings();
 check("selected Settings without leaving Projects selected",
   elementFor("settings").getAttribute("aria-current") === "page" &&
-  elementFor("rail-projects").getAttribute("aria-current") === null);
+  elementFor("rail-home").getAttribute("aria-current") === null);
 app.closeSettings();
 check("returned to the chat without a stale rail highlight",
-  ["rail-home", "rail-projects", "rail-plugins", "settings"].every((id) =>
+  ["rail-home", "rail-plugins", "settings"].every((id) =>
     elementFor(id).getAttribute("aria-current") === null));
 app.state.sessions = [];
 threads = [];

@@ -849,16 +849,15 @@ describe("webview footer", () => {
     assert.match(style, /\.composer-strip \{[^}]*max-width: 756px;/s);
     assert.match(style, /#composer \{[^}]*max-width: 780px;/s);
     assert.match(style, /\.composer-strip \{[^}]*border-radius: 10px 10px 0 0;/s);
-    assert.match(style, /#composer \{[^}]*border-radius: 20px;/s);
+    assert.match(style, /#composer \{[^}]*border-radius: 28px;/s);
     // The readout takes the row's own auto margin, so the gauge rides at the end
     // after it and the branch takes whatever room is left.
     assert.match(style, /\.composer-strip \.usage \{ margin-left: auto; \}/);
     assert.doesNotMatch(style, /#footline/);
-    // The box opens on two lines: an empty composer reads as somewhere to write
-    // a message rather than as a one-line field, and it grows from there. The
-    // rule includes its vertical padding, so two text lines remain visible.
+    // The docked composer uses DSH's one-line 36px floor and grows from there.
     const input = [...style.matchAll(/#input \{[^}]*\}/gs)].at(-1)?.[0] ?? "";
-    assert.match(input, /min-height: calc\(2lh \+ 12px\);/);
+    assert.match(input, /min-height: 36px;/);
+    assert.match(input, /padding: 4px 8px 0 14px;/);
   });
 
   it("paints the branch, the usage line and the gauge the host hands it", () => {
@@ -1165,16 +1164,10 @@ describe("webview composer", () => {
     assert.equal(byId.get("status")!.hidden, true);
     assert.equal(byId.get("stop")!.hidden, true);
     assert.equal(byId.get("send")!.dataset.level, "info");
-    assert.equal(byId.get("run-time")!.hidden, false);
-    assert.equal(byId.get("run-time-text")!.textContent, "Worked for 5s");
-    assert.equal(byId.get("transcript")!.children.at(-1), byId.get("run-time"));
+    assert.equal(byId.get("run-time")!.hidden, true, "completion removes the running status");
     now = 66_500;
     send(stateMessage());
-    assert.equal(
-      byId.get("run-time-text")!.textContent,
-      "Worked for 5s",
-      "idle refreshes do not count time after the turn finished",
-    );
+    assert.equal(byId.get("run-time")!.hidden, true);
     send(stateMessage({ sessionId: "another-thread", folder: "/repo" }));
     assert.equal(byId.get("run-time")!.hidden, true, "another thread does not inherit the total");
     assert.equal(byId.get("send")!.hidden, false);
@@ -1497,15 +1490,15 @@ describe("webview composer", () => {
     const prompt = 'Use @Packages to Country - Things to do component - Reviewed.xlsx and @"src/my_file.ts"#2-5 please';
     input.value = prompt;
     input.fire("input");
-    assert.match(input.innerHTML, /class="file-reference">@Packages to Country - Things to do component - Reviewed\.xlsx<\/span>/);
-    assert.match(input.innerHTML, /class="file-reference">@&quot;src\/my_file\.ts&quot;#2-5<\/span>/);
+    assert.match(input.innerHTML, /class="file-reference" contenteditable="false"[^>]*><span class="file-reference-mark"[^>]*>@<\/span><span class="file-reference-label">Packages to Country - Things to do component - Reviewed\.xlsx<\/span><\/span>/);
+    assert.match(input.innerHTML, /class="file-reference" contenteditable="false"[^>]*><span class="file-reference-mark"[^>]*>@<\/span><span class="file-reference-label">&quot;src\/my_file\.ts&quot;#2-5<\/span><\/span>/);
     assert.equal(input.value, prompt);
     input.fire("keydown", { key: "Enter", shiftKey: false, preventDefault() {} });
     const sent = posted.filter((message) => message.k === "send").at(-1);
     assert.equal(sent?.text, prompt);
   });
 
-  it("preserves inline code mixed with references and a later filename", () => {
+  it("keeps Markdown delimiters literal beside composer references", () => {
     const { byId } = loadRenderer();
     const input = byId.get("input")!;
     for (const prompt of [
@@ -1514,14 +1507,15 @@ describe("webview composer", () => {
       "Update @README using `cargo fmt` then `cargo test` and Cargo.toml",
     ]) {
       input.value = prompt;
-      assert.match(input.innerHTML, /<code>cargo fmt<\/code>/);
-      if (prompt.includes("cargo test")) assert.match(input.innerHTML, /<code>cargo test<\/code>/);
+      assert.ok(input.innerHTML.includes("`cargo fmt`"));
+      if (prompt.includes("cargo test")) assert.ok(input.innerHTML.includes("`cargo test`"));
+      assert.doesNotMatch(input.innerHTML, /<code>/);
       assert.doesNotMatch(input.innerHTML, /\u0000/);
       assert.equal(input.value, prompt);
     }
   });
 
-  it("edits rendered Markdown in one input, sends its source, and recalls it with Up", () => {
+  it("edits plain Markdown source in one input, sends it, and recalls it with Up", () => {
     const { byId, posted, send } = loadRenderer();
     send(stateMessage());
     const input = byId.get("input")!;
@@ -1531,8 +1525,11 @@ describe("webview composer", () => {
     assert.ok(/id="input"[^>]*contenteditable="true"/.test(shell));
     assert.ok(!shell.includes('id="markdown-preview"'));
     const html = input.innerHTML;
-    assert.ok(html.includes("<h1>Plan</h1>"));
-    assert.ok(html.includes("<strong>bold</strong>"));
+    assert.ok(html.includes("# Plan"));
+    assert.ok(html.includes("**bold**"));
+    assert.ok(html.includes("`code`"));
+    assert.ok(!html.includes("<h1>"));
+    assert.ok(!html.includes("<strong>"));
     assert.ok(!html.includes("<script>"));
     byId.get("send")!.fire("click");
     assert.deepEqual(last(posted), { k: "send", text: source });
@@ -1540,10 +1537,34 @@ describe("webview composer", () => {
     input.fire("keydown", { key: "ArrowUp", preventDefault() {} });
     assert.equal(input.value, source);
     assert.equal(input.selectionStart, source.length);
-    assert.ok(input.innerHTML.includes("<h1>Plan</h1>"));
+    assert.ok(input.innerHTML.includes("# Plan"));
+    assert.ok(!input.innerHTML.includes("<h1>"));
     input.value = "my draft";
     input.fire("keydown", { key: "ArrowUp", preventDefault() {} });
     assert.equal(input.value, "my draft");
+  });
+
+  it("renders the DSH transcript grammar with unsigned prose and message copy actions", () => {
+    const { byId, posted, send } = loadRenderer();
+    send(stateMessage({
+      items: [
+        { id: 1, kind: "user", text: "Explain **this**" },
+        { id: 2, kind: "assistant", text: "The **plain** reply.", phase: "final_answer" },
+      ],
+    }));
+    const transcript = byId.get("transcript")!;
+    const user = transcript.querySelector(".msg.user")!;
+    const assistant = transcript.querySelector(".msg.assistant")!;
+    assert.ok(user.querySelector(".bubble"));
+    assert.equal(assistant.querySelector(".assistant-name"), null);
+    const copy = assistant.querySelector(".message-copy")!;
+    assert.equal(copy.getAttribute("aria-label"), "Copy");
+    copy.fire("click", { stopPropagation() {} });
+    assert.deepEqual(last(posted), { k: "copyText", text: "The **plain** reply." });
+    assert.match(style, /#transcript \{ padding: 16px 32px 24px; \}/);
+    assert.match(style, /\.msg\.user \.bubble \{[^}]*border-radius: 20px;/s);
+    assert.match(style, /\.msg\.assistant \.body \{[^}]*gap: 16px;[^}]*font-size: 14px;[^}]*line-height: 24px;/s);
+    assert.match(style, /\.jump-latest \{\s*right: max\(16px, calc\(\(100% - 880px\) \/ 2\)\);\s*left: auto;/s);
   });
 
   it("recalls the raw last user message from a resumed chat and isolates chats", () => {
@@ -1638,7 +1659,7 @@ describe("webview composer", () => {
     assert.equal(queue.hidden, false);
     assert.equal(body.classList.contains("running"), true);
     assert.match(style, /body\.running \.composer-strip \{ display: none; \}/);
-    assert.match(style, /body\.running #composer \{ border-radius: 20px; \}/);
+    assert.match(style, /body\.running #composer \{ border-radius: 28px; \}/);
     assert.deepEqual(queue.children.slice(0, 2).map((row) => row.children[1].textContent), [
       "first follow-up",
       "second follow-up",
@@ -3631,7 +3652,7 @@ describe("webview links", () => {
     const text = "✅ Committed  \n✅ Verified  \n✅ Ready\n\nWrapped\nprose\n\nFirst\\\nSecond";
     send(stateMessage({ items: [{ id: 1, kind: "assistant", text }] }));
     const assistant = byId.get("transcript")!.querySelector(".msg.assistant")!;
-    const html = assistant.children[1].innerHTML;
+    const html = assistant.querySelector(".body")!.innerHTML;
     assert.equal(html, "<p>✅ Committed<br>✅ Verified<br>✅ Ready</p><p>Wrapped prose</p><p>First<br>Second</p>");
   });
 
@@ -3646,7 +3667,7 @@ describe("webview links", () => {
     ]) {
       send(stateMessage({ items: [{ id: 1, kind: "assistant", text }] }));
       const assistant = byId.get("transcript")!.querySelector(".msg.assistant")!;
-      const html = assistant.children[1].innerHTML;
+      const html = assistant.querySelector(".body")!.innerHTML;
       assert.equal(html, expected);
     }
   });
@@ -3660,7 +3681,7 @@ describe("webview links", () => {
     ] as const) {
       send(stateMessage({ items: [{ id: 1, kind: "assistant", text }] }));
       const assistant = byId.get("transcript")!.querySelector(".msg.assistant")!;
-      const html = assistant.children[1].innerHTML;
+      const html = assistant.querySelector(".body")!.innerHTML;
       assert.equal(html.includes('data-complete="true"'), complete);
     }
   });
@@ -3670,7 +3691,7 @@ describe("webview links", () => {
     const text = "PR [#11519 [CYB-5757] feat: allow indexing](https://github.com/Skyscanner/falcon/pull/11519) is open.";
     send(stateMessage({ items: [{ id: 1, kind: "assistant", text }] }));
     const assistant = byId.get("transcript")!.querySelector(".msg.assistant")!;
-    const html = assistant.children[1].innerHTML;
+    const html = assistant.querySelector(".body")!.innerHTML;
     assert.equal(html, '<p>PR <a href="https://github.com/Skyscanner/falcon/pull/11519" target="_blank" rel="noreferrer">#11519 [CYB-5757] feat: allow indexing</a> is open.</p>');
   });
 
@@ -4237,7 +4258,7 @@ describe("webview tool card", () => {
     },
   });
 
-  it("collapses adjacent calls into one expandable activity row", () => {
+  it("keeps each tool call as its own expandable DSH process row", () => {
     const { byId, send } = loadRenderer();
     send(stateMessage());
     const transcript = byId.get("transcript")!;
@@ -4248,22 +4269,21 @@ describe("webview tool card", () => {
     const activities = transcript.querySelectorAll(".tool-activity");
     const activity = activities[0];
     const head = activity.querySelector(".tahead")!;
-    assert.equal(activities.length, 1);
+    assert.equal(activities.length, 3);
     assert.equal(head.hidden, false);
     assert.equal(activity.querySelector(".tabody")!.hidden, true);
-    assert.equal(activity.querySelector(".ta-label")!.textContent, "Read 1 · Searched 1 · Edited 1");
-    assert.match(head.getAttribute("aria-label")!, /^3 tool calls · 1 failed/);
-    assert.deepEqual(
-      activity.querySelectorAll(".ta-kind").map((kind) => kind.children[1]?.textContent),
-      [],
-    );
+    assert.equal(activity.querySelector(".ta-label")!.textContent, "Reading one.rs");
+    assert.equal(activity.querySelector(".ta-detail")!.textContent, "src/one.rs");
+    assert.equal(activities[1].querySelector(".ta-label")!.textContent, "Searching the project");
+    assert.match(activities[1].querySelector(".ta-detail")!.textContent!, /needle/);
+    assert.equal(activities[2].querySelector(".ta-state")!.textContent, "Failed");
     assert.equal(head.getAttribute("role"), "button");
     assert.equal(head.getAttribute("aria-expanded"), "false");
-    assert.equal(activity.classList.contains("failed"), true);
+    assert.equal(activities[2].classList.contains("failed"), true);
 
     send({ k: "push", item: { id: 5, kind: "tool", name: "read", args: '{"path":"src/two.rs"}', output: "corrected", running: false } });
-    assert.match(head.getAttribute("aria-label")!, /^4 tool calls · 1 failed/);
-    assert.equal(activity.classList.contains("failed"), true);
+    assert.equal(transcript.querySelectorAll(".tool-activity").length, 4);
+    assert.equal(activities[2].classList.contains("failed"), true);
 
     head.fire("click");
     assert.equal(activity.querySelector(".tabody")!.hidden, false);
@@ -4274,15 +4294,15 @@ describe("webview tool card", () => {
     send({ k: "push", item: { id: 6, kind: "assistant", text: "The search found the next file." } });
     send({ k: "push", item: { id: 7, kind: "tool", name: "read", args: '{"path":"src/three.rs"}', output: "three", running: false } });
     const after = transcript.querySelectorAll(".tool-activity");
-    assert.equal(after.length, 2, "commentary starts a new activity");
-    assert.equal(after[1].classList.contains("single"), true);
-    assert.equal(after[1].querySelector(".tahead")!.hidden, true);
-    assert.equal(after[1].querySelector(".tabody")!.hidden, false);
+    assert.equal(after.length, 5);
+    assert.equal(after[4].classList.contains("single"), true);
+    assert.equal(after[4].querySelector(".tahead")!.hidden, false);
+    assert.equal(after[4].querySelector(".tabody")!.hidden, true);
     assert.match(style, /\.tool-activity\.failed \.ta-label,/);
-    assert.match(style, /\.tool-activity\.single \.tabody \{\s*padding-left: 0;/s);
+    assert.match(style, /\.tool-activity \.tahead\.running \.ta-label,/);
   });
 
-  it("groups tool cards replayed from a stored thread", () => {
+  it("replays every stored tool call as its own process row", () => {
     const { byId, send } = loadRenderer();
     send(stateMessage({
       items: [
@@ -4293,10 +4313,11 @@ describe("webview tool card", () => {
       ],
     }));
     const activities = byId.get("transcript")!.querySelectorAll(".tool-activity");
-    assert.equal(activities.length, 2);
-    assert.equal(activities[0].querySelector(".ta-label")!.textContent, "Read 2");
-    assert.match(activities[0].querySelector(".tahead")!.getAttribute("aria-label")!, /^2 tool calls/);
-    assert.equal(activities[1].classList.contains("single"), true);
+    assert.equal(activities.length, 3);
+    assert.equal(activities[0].querySelector(".ta-label")!.textContent, "Reading one.rs");
+    assert.equal(activities[0].querySelector(".ta-detail")!.textContent, "src/one.rs");
+    assert.equal(activities[1].querySelector(".ta-label")!.textContent, "Reading two.rs");
+    assert.equal(activities[2].classList.contains("single"), true);
   });
 
   it("summarizes the active turn's file changes above the compact composer", () => {
@@ -5067,10 +5088,9 @@ describe("webview conversations", () => {
 });
 
 describe("webview composer keys", () => {
-  /// The editor that indents a list item with Tab is installed outside the
-  /// renderer's closure, and the list helpers once lived inside it: every plain
-  /// Tab in the composer threw instead of indenting.
-  it("indents a list item with Tab, and leaves plain text to the next handler", () => {
+  /// DeepSeek Harness leaves an unclaimed Tab to native focus traversal and
+  /// edits Markdown as source instead of transforming list markers.
+  it("keeps Markdown list source literal and leaves Tab to native focus traversal", () => {
     const { byId, send } = loadRenderer();
     send(stateMessage());
     const input = byId.get("input")!;
@@ -5078,8 +5098,8 @@ describe("webview composer keys", () => {
     input.setSelectionRange(input.value.length, input.value.length);
     let prevented = false;
     input.fire("keydown", { key: "Tab", shiftKey: false, preventDefault() { prevented = true; } });
-    assert.equal(input.value, "- one\n  - two");
-    assert.equal(prevented, true);
+    assert.equal(input.value, "- one\n- two");
+    assert.equal(prevented, false);
 
     input.value = "plain words";
     input.setSelectionRange(input.value.length, input.value.length);

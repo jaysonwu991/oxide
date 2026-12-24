@@ -352,11 +352,14 @@ what was called, and a stored thread is mostly the second: an assistant step tha
 only dispatched tools paints no bubble, each call it made paints the same tool
 card the live turn painted, while stored reasoning stays on the protocol message
 instead of entering the transcript. Ordinary commentary from that step remains
-visible before its tool cards and answer. Commentary is rendered without a
-speaker label; only the final answer carries the Oxide label. The result the CLI
+visible before its tool cards and answer. Assistant prose is rendered without a
+speaker label. The result the CLI
 stores as a message of its own is folded into the card it answers rather than
-shown beside it. Tool rows use the same friendly labels, activity chips and
-latest-call summary as the desktop transcript. A shell call exposes `Copy
+shown beside it. Every tool call uses the same independent DSH process row as
+the desktop transcript: a business icon that becomes a disclosure chevron on
+hover, a title plus summary, explicit running/failed/stopped state, and an
+in-place result expansion. A running turn's row shimmers and a cancelled call
+reads Stopped rather than Failed. A shell call exposes `Copy
 command`, and a finished call with non-empty output exposes `Copy output` for
 the complete textual result. The tail is counted in those stored messages, so
 reopening a long thread shows several of its turns rather than its last reply
@@ -674,12 +677,12 @@ keeps the room the corner action and the phase need.
     is the row's flexible cell, so a long one is cut with an ellipsis rather than
   wrapped.
 - **Composer** — the message box: the attachment strip, the box itself and the
-  toolbar inside one bordered block. The box is one rendered `contenteditable`
-  surface (`#input`) rather than a textarea beside a preview: the Markdown is
-  painted in it as it is typed (`installMarkdownInput`, the editor the desktop
-  app's composer uses too). The sheet gives it two lines to open in
-  (`min-height: calc(2lh + 12px)`) and a 200px cap, past which it scrolls.
-  Native copy and cut write the Markdown source under the selection, and native
+  toolbar inside one 28px-radius block. The box is one `contenteditable`
+  surface (`#input`) showing DeepSeek Harness's plain Markdown source:
+  delimiters and newlines stay literal and `@path` references are atomic inline
+  chips, with no live heading, list, emphasis, code or table transformation.
+  It opens at one 36px line and caps at 200px, past which it scrolls. Native
+  copy and cut write the exact Markdown source under the selection, and native
   undo and redo advance the same per-thread history as the editor's keyboard
   path.
 - **Toolbar** — the **Attach** icon (the file picker), the phase while there is
@@ -688,8 +691,9 @@ keeps the room the corner action and the phase need.
   line), the chips, the usage reading and the corner action, which swaps rather
   than sitting beside a second button: **Stop** while a turn runs with nothing
   to say, **Send** the moment the box holds something. The elapsed time is a line
-  of its own at the end of the transcript — `Working for 12s` while the turn
-  runs, `Worked for 12s` once it settles. The corner button does
+  of its own at the end of the transcript — `Working for 12s` with the DSH
+  whale-tail shimmer while the turn runs, then removed once it settles. The
+  corner button does
   not move as the box is typed into; an attachment is something to send too,
   while a context chip on its own is not.
 - **Queue / Steer** — how a message typed while a turn runs is delivered, and
