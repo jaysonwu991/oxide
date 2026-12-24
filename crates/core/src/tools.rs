@@ -4543,7 +4543,7 @@ fn parse_shell_grep(segment: &str) -> Option<ShellGrep> {
                         if flag == 'r' || flag == 'R' {
                             grep.recursive = true;
                         }
-                        if matches!(flag, 'A' | 'B' | 'C') {
+                        if matches!(flag, 'A'..='C') {
                             let value = if flags.peek().is_none() {
                                 arguments.next().map(|value| value.to_string())
                             } else {
