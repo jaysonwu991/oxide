@@ -1436,7 +1436,7 @@ vm.runInThisContext(
     " startTool, finishTool, toggleTool, renderStoredTranscript, openUpdate, installUpdate, cancelUpdate," +
     " installedUpdate, catchUpOnLaunchUpdate, handleUpdateProgress, handleUpdateReady, handleUpdateFailed," +
     " paintJumpLatest, scrollDown, chatTabs, activeChatTab, newChatTab, activateChatTab, closeChatTab, renderMessageNavigator, paintDockToggles," +
-    " bubble, renderMarkdown, renderComposerSource, markdownToText, readMarkdown, SCROLLBAR_LINGER, setUsage, setReasoning, setStatus, showToast, answerTrust, paintStatus, confirmDialog, promptDialog," +
+    " bubble, renderMarkdown, markdownToText, readMarkdown, SCROLLBAR_LINGER, setUsage, setReasoning, setStatus, showToast, answerTrust, paintStatus, confirmDialog, promptDialog," +
     " openSettings, closeSettings, showSettingsSection, paintSettingsControls, renderShortcuts," +
     " filterSettingsSections," +
     " openCommandMenu, closeCommandMenu, renderCommandMenu, runCommand, commandMatches, commandActions," +
@@ -3498,11 +3498,10 @@ check(
     app.bubble("user", "copy me").querySelector(".message-copy")?.getAttribute("aria-label") === "Copy",
 );
 check(
-  "matched DeepSeek Harness's plain-source composer rendering",
-  /\.composer \{\s*display: flex;\s*flex-direction: column;\s*gap: 12px;\s*padding: 8px 0 0;\s*border-color: transparent;\s*border-radius: 28px;\s*background: var\(--dsh-bubble\)/.test(sheet) &&
+  "matched Codex Desktop's rendered composer styling",
+  /\.composer \{\s*padding: 8px 0 0;\s*border-color: transparent;\s*border-radius: 28px;\s*background: var\(--dsh-bubble\)/.test(sheet) &&
     /\.composer \.markdown-input \{[^}]*min-height: 36px;[^}]*padding: 4px 8px 0 14px;[^}]*font-size: 14px;[^}]*line-height: 24px;[^}]*white-space: pre-wrap;[^}]*caret-color: var\(--dsh-business\)/.test(sheet) &&
-    /\.markdown-input \.file-reference \{[^}]*border: 0;[^}]*background: transparent;[^}]*color: var\(--dsh-business\);[^}]*font-weight: inherit/.test(sheet) &&
-    /\.markdown-input \.file-reference:hover \{ background: #34415b; \}/.test(sheet),
+    /\.markdown-input \.file-reference \{[^}]*border-radius: 4px;[^}]*padding: 1px 3px;[^}]*font-weight: 600;/.test(sheet),
 );
 check(
   "matched DeepSeek Harness's process-row disclosure and running shimmer",
@@ -11097,18 +11096,11 @@ const markdownSource = "# Plan\n\n**bold** and `code`\n\n<script>alert(1)</scrip
 markdownComposer.value = markdownSource;
 app.updateSendState();
 const previewHtml = markdownComposer.innerHTML;
-check("kept the composer's Markdown as DeepSeek Harness's plain source",
-  /id="prompt"[^>]*contenteditable="true"/.test(shell) &&
-    previewHtml.includes("# Plan") && previewHtml.includes("**bold**") &&
-    previewHtml.includes("`code`") && !previewHtml.includes("<h1>") &&
-    !previewHtml.includes("<strong>") && !previewHtml.includes("<script>") &&
+check("rendered Markdown in the only editable input",
+  /id="prompt"[^>]*contenteditable="true"/.test(shell) && !shell.includes('id="markdown-preview"') &&
+    previewHtml.includes("<h1>Plan</h1>") && previewHtml.includes("<strong>bold</strong>") &&
+    previewHtml.includes("<code>code</code>") && !previewHtml.includes("<script>") &&
     markdownComposer.value === markdownSource);
-const composerSourceHtml = app.renderComposerSource("Use @README.md and **bold**\n# still source");
-check("projected composer references as atomic DSH chips without formatting the rest",
-  composerSourceHtml.includes('class="file-reference" contenteditable="false"') &&
-    composerSourceHtml.includes('class="file-reference-mark"') &&
-    composerSourceHtml.includes("**bold**") && composerSourceHtml.includes("# still source") &&
-    !composerSourceHtml.includes("<strong>") && !composerSourceHtml.includes("<h1>"));
 // Stored and parked transcripts both retain the source on the user bubble.
 const recalledUser = app.bubble("user", markdownSource);
 check("rendered sent user Markdown and retained its source",
@@ -11127,7 +11119,7 @@ let recalledPrevented = false;
 markdownComposer.fire("keydown", { key: "ArrowUp", preventDefault() { recalledPrevented = true; } });
 check("Up recalled the original Markdown from the current transcript",
   recalledPrevented && markdownComposer.value === markdownSource && markdownComposer.selectionStart === markdownSource.length &&
-  markdownComposer.innerHTML.includes("# Plan") && !markdownComposer.innerHTML.includes("<h1>"));
+  markdownComposer.innerHTML.includes("<h1>Plan</h1>"));
 markdownComposer.value = "my draft";
 markdownComposer.fire("keydown", { key: "ArrowUp", preventDefault() {} });
 check("Up preserved an existing draft", markdownComposer.value === "my draft");
@@ -13142,7 +13134,15 @@ const chatSidebar = document.createElement("aside");
 const originalQuerySelector = document.querySelector;
 document.querySelector = (selector) =>
   selector === ".sidebar:not(.customize-sidebar)" ? chatSidebar : originalQuerySelector(selector);
+const sidebarWidthStorage = new Map([["oxide.sidebarWidth", "268"]]);
+const originalSidebarWidthRead = localStorage.getItem;
+localStorage.getItem = (key) => sidebarWidthStorage.get(key) ?? null;
 app.initSidebarResize();
+check(
+  "ignored the pre-alignment saved sidebar width",
+  chatSidebar.style.width === "300px" && elementFor("sidebar-resizer").getAttribute("aria-valuenow") === "300",
+  `${chatSidebar.style.width} / ${elementFor("sidebar-resizer").getAttribute("aria-valuenow")}`,
+);
 elementFor("sidebar-resizer").fire("pointerdown", {
   preventDefault() {},
   pointerId: 1,
@@ -13164,6 +13164,7 @@ window.innerWidth = wideWindow;
 window.fire("resize", {});
 check("restored the preferred sidebar width when the window grew again",
   elementFor("sidebar-resizer").getAttribute("aria-valuenow") === preferredSidebarWidth);
+localStorage.getItem = originalSidebarWidthRead;
 document.querySelector = originalQuerySelector;
 
 document.fire("pointerdown", press({target: elementFor("settings")}));

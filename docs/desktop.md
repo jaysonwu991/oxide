@@ -115,6 +115,9 @@ Chat rows support keyboard activation; changed listings retain the focused row o
 action and the sidebar scroll position. Temporarily narrowing the window clamps
 the sidebar without losing its preferred width. The project disclosure button
 resets generic icon padding so its SVG retains its full width.
+The resized-width preference uses the alignment release's versioned key, so a
+width saved against the old narrower gutter cannot override Codex's 320px
+default.
 
 The navigation and project tree share one sidebar. New Chat, Plugins and More
 have labeled icon rows, matching Codex Desktop; the local project directory and
@@ -171,12 +174,12 @@ chevron. Running rows and the running status use the DSH shimmer treatment; the
 status disappears when the turn finishes. The 34px back-to-bottom control floats
 at the transcript's right edge and returns only the transcript to following mode.
 
-The composer follows DSH's source-editor contract: Markdown stays literal while
-it is typed, newlines are ordinary text, and indentation/list/heading shortcuts
-do not transform the draft. `@path` mentions render as atomic blue inline chips
-with the DSH hover pill, while the rest of the draft remains plain 14/24 text
-inside the 28px-radius input card. Sending and recalling still carry the exact
-Markdown source.
+The composer keeps Codex Desktop's single rendered Markdown surface inside the
+28px-radius input card. Headings, lists, emphasis, links, code and tables paint
+as they are typed, `@path` mentions remain atomic, and list indentation,
+checkboxes and delimiter-aware movement operate on that same surface. It opens
+at one 14/24 line, grows to a 200px cap and then scrolls. Sending and recalling
+still carry the exact Markdown source.
 
 Tool calls use one expandable process row per call rather than collapsing
 adjacent calls into a count. Each row shows its business icon, title, summary

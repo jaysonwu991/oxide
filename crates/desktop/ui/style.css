@@ -5312,13 +5312,9 @@ body.pulls-open > .main { display: none; }
 .jump-latest:hover { background: var(--dsh-floating-hover); }
 .jump-latest svg { width: 16px; height: 16px; }
 
-/* DeepSeek Harness's composer shows the Markdown source itself: plain text
-   paragraphs, no live headings/emphasis/code/table formatting, and only
-   references projected as atomic inline chips. */
+/* Codex Desktop's composer keeps one rendered Markdown surface inside the
+   larger, quieter input card. */
 .composer {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   padding: 8px 0 0;
   border-color: transparent;
   border-radius: 28px;
@@ -5350,30 +5346,3 @@ body.running .composer { border-radius: 28px; }
   color: inherit;
 }
 .composer-bar { padding: 4px 8px 8px; }
-.markdown-input .file-reference {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  max-width: 240px;
-  margin: 0;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--dsh-business);
-  font-weight: inherit;
-  line-height: inherit;
-  vertical-align: baseline;
-  white-space: nowrap;
-  user-select: none;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
-.markdown-input .file-reference:hover { background: #34415b; }
-.markdown-input .file-reference-mark { flex: none; font-weight: 500; }
-.markdown-input .file-reference-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}

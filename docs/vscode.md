@@ -677,11 +677,11 @@ keeps the room the corner action and the phase need.
     is the row's flexible cell, so a long one is cut with an ellipsis rather than
   wrapped.
 - **Composer** — the message box: the attachment strip, the box itself and the
-  toolbar inside one 28px-radius block. The box is one `contenteditable`
-  surface (`#input`) showing DeepSeek Harness's plain Markdown source:
-  delimiters and newlines stay literal and `@path` references are atomic inline
-  chips, with no live heading, list, emphasis, code or table transformation.
-  It opens at one 36px line and caps at 200px, past which it scrolls. Native
+  toolbar inside one 28px-radius block. The box is one rendered
+  `contenteditable` surface (`#input`) rather than a textarea beside a preview:
+  Markdown is painted in it as it is typed by `installMarkdownInput`, the same
+  editor the desktop composer uses, and `@path` references are atomic inline
+  chips. It opens at one 36px line and caps at 200px, past which it scrolls. Native
   copy and cut write the exact Markdown source under the selection, and native
   undo and redo advance the same per-thread history as the editor's keyboard
   path.

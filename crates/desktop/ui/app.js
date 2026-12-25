@@ -4208,23 +4208,6 @@ function referenceRanges(text) {
   return ranges;
 }
 
-/// DeepSeek Harness keeps composer Markdown as source instead of formatting it
-/// live. Newlines remain ordinary text and references are atomic inline chips;
-/// the renderer therefore escapes everything else verbatim.
-function renderComposerSource(text) {
-  const source = String(text ?? "");
-  const ranges = referenceRanges(source);
-  let html = "";
-  let cursor = 0;
-  for (const [start, end] of ranges) {
-    html += escapeHtml(source.slice(cursor, start));
-    const reference = source.slice(start, end);
-    html += `<span class="file-reference" contenteditable="false" title="${escapeHtml(reference)}"><span class="file-reference-mark" aria-hidden="true">@</span><span class="file-reference-label">${escapeHtml(reference.slice(1))}</span></span>`;
-    cursor = end;
-  }
-  return html + escapeHtml(source.slice(cursor));
-}
-
 // The caret a read of the rendered composer marks its position with, and the
 // placeholder a typed newline in the editable tail is held behind so that
 // trimming the wrappers a block adds cannot eat one the reader typed.
@@ -4374,15 +4357,9 @@ function readMarkdown(surface, point = null) {
   return written.replaceAll(TAIL_NEWLINE, "\n");
 }
 
-function readPlainInput(surface, point = null) {
-  const marked = markdownToText(surface, point).replace(/\u00a0/g, " ");
-  const caret = marked.indexOf(CARET);
-  return caret < 0 ? marked : marked.slice(0, caret) + marked.slice(caret + CARET.length);
-}
-
-// One editable source surface. The value/selection facade keeps completion,
-// recall and sending on the exact Markdown text while references stay atomic.
-function installMarkdownInput(editor, render) {
+// One rendered, editable surface. The value/selection facade keeps completion,
+// recall and sending on Markdown while the browser edits the rendered nodes.
+function installMarkdownInput(editor, render, handlesTab = () => true) {
   let source = "";
   let painted = "";
   let composing = false;
@@ -4393,7 +4370,7 @@ function installMarkdownInput(editor, render) {
   const marker = CARET;
 
   function read(point = null) {
-    return readPlainInput(editor, point);
+    return readMarkdown(editor, point);
   }
 
   function selectionOffset(end) {
@@ -4473,7 +4450,46 @@ function installMarkdownInput(editor, render) {
 
   function paint(caret = null) {
     editor.style.height = "auto";
-    editor.innerHTML = source ? render(source) : "";
+    // Markdown ignores trailing blank lines. Keep the editable suffix outside
+    // its renderer, with a final caret stop outside any link or code span.
+    const trailingWhitespace = source.match(/\s*$/)[0];
+    const beforeTrailing = source.length - trailingWhitespace.length;
+    const trailingLineStart = source.lastIndexOf("\n", beforeTrailing - 1) + 1;
+    const trailingLine = source.slice(trailingLineStart, beforeTrailing);
+    const trailing = trailingWhitespace.includes("\n")
+      || (source && source.trim() === "")
+      || /^[ \t]*>$/.test(trailingLine)
+      ? trailingWhitespace
+      : "";
+    let split = source.length - trailing.length;
+    const lineStart = source.lastIndexOf("\n", split - 1) + 1;
+    const line = source.slice(lineStart, split);
+    // A list or heading marker is a block only after its separator is typed.
+    // That separator is whitespace, so it belongs to the rendered block rather
+    // than the editable tail; otherwise "- " briefly paints as plain text.
+    const markerOnly =
+      /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+(?:\[[ xX]\])?[ \t]*)?$/.test(line) ||
+      /^[ \t]*#{1,6}[ \t]*$/.test(line);
+    if (markerOnly) split += /^[ \t]+/.exec(trailing)?.[0].length || 0;
+    const body = source.slice(0, split);
+    const whitespace = source.slice(split);
+    editor.innerHTML = body ? render(body) : "";
+    const afterList = ["UL", "OL"].includes(editor.lastChild?.tagName);
+    const emptyList = afterList && !editor.lastChild.textContent;
+    if ((whitespace || (source && !editor.textContent)) && !emptyList && document.createTextNode) {
+      const tail = document.createElement("span");
+      tail.setAttribute("data-editor-tail", "");
+      tail.appendChild(document.createTextNode(afterList ? whitespace.slice(1) : whitespace));
+      if (afterList) tail.setAttribute("data-editor-list-tail", "");
+      const last = editor.lastChild;
+      const container = last?.tagName === "P" ? last : editor;
+      container.appendChild(tail);
+      if (whitespace.includes("\n")) {
+        const padding = document.createElement("br");
+        padding.setAttribute("data-editor-padding", "");
+        container.appendChild(padding);
+      }
+    }
     painted = editor.innerHTML;
     savedStart = savedEnd = caret ?? source.length;
     if (caret !== null) select(caret);
@@ -4527,13 +4543,127 @@ function installMarkdownInput(editor, render) {
     history.splice(0, history.length, ...(saved?.entries || [source]));
     historyIndex = saved?.index ?? 0;
   };
+  function leaveInlineCode(direction) {
+    const selection = window.getSelection?.();
+    if (!selection?.rangeCount || !selection.isCollapsed || !editor.contains(selection.focusNode)) return false;
+    const node = selection.focusNode;
+    const code = (node.nodeType === 3 ? node.parentElement : node)?.closest?.("code");
+    if (!code || code.parentElement?.tagName === "PRE") return false;
+    const edge = document.createRange();
+    edge.selectNodeContents(code);
+    if (direction > 0) edge.setStart(node, selection.focusOffset);
+    else edge.setEnd(node, selection.focusOffset);
+    if (edge.toString() !== "") return false;
+    // Place the caret outside the element, past the hidden Markdown delimiter.
+    // A text offset at the same visible position still belongs to the code.
+    if (direction > 0) edge.setStartAfter(code);
+    else edge.setStartBefore(code);
+    edge.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(edge);
+    savedStart = savedEnd = selectionOffset(false);
+    return true;
+  }
+  function lineBreakEdit(start, end) {
+    if (start !== end) return { start, end, text: "\n" };
+    const lineStart = source.lastIndexOf("\n", start - 1) + 1;
+    const lineEnd = source.indexOf("\n", start);
+    const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
+    // A quote is a block in Markdown too. A soft break in one stays in the
+    // quote, so the next line carries the same prefix into the renderer.
+    const quote = /^([ \t]*>[ \t]?)/.exec(line);
+    if (quote) return { start, end, text: `\n${quote[1]}` };
+    if (source.slice(start).trim() !== "") return { start, end, text: "\n" };
+    // A list item carries on into the next one, the way the native composer
+    // does; an item with nothing in it is the way out. Leaving removes that
+    // item's marker rather than leaving an orphan bullet behind the caret.
+    const item = /^([ \t]*(?:[-*+]|(\d+)[.)])[ \t]+)(\[[ xX]\][ \t]+)?(.*)$/.exec(line);
+    if (!item) return { start, end, text: "\n" };
+    if (!item[4].trim()) return { start: lineStart, end, text: "" };
+    const prefix = item[2] == null ? item[1] : item[1].replace(/\d+/, String(Number(item[2]) + 1));
+    return { start, end, text: `\n${prefix}${item[3] ? "[ ] " : ""}` };
+  }
   function insertLineBreak() {
     const start = selectionOffset(false);
     const end = selectionOffset(true);
-    source = source.slice(0, start) + "\n" + source.slice(end);
+    const edit = lineBreakEdit(start, end);
+    source = source.slice(0, edit.start) + edit.text + source.slice(edit.end);
     remember();
-    paint(start + 1);
+    paint(edit.start + edit.text.length);
     editor.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function indentList(direction) {
+    const start = selectionOffset(false);
+    const end = selectionOffset(true);
+    if (start !== end) return false;
+    const lineStart = source.lastIndexOf("\n", start - 1) + 1;
+    const lineEnd = source.indexOf("\n", start);
+    const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
+    const item = listItem(line);
+    if (!item) return false;
+    if (direction > 0) {
+      const previousEnd = lineStart - 1;
+      const previousStart = source.lastIndexOf("\n", previousEnd - 1) + 1;
+      const previous = previousEnd >= 0 ? listItem(source.slice(previousStart, previousEnd)) : null;
+      if (!previous || previous.indent > item.indent) return true;
+      source = source.slice(0, lineStart) + "  " + source.slice(lineStart);
+      remember();
+      paint(start + 2);
+    } else {
+      const indent = /^[ \t]*/.exec(line)[0];
+      const remove = Math.min(2, indent.length);
+      if (!remove) return true;
+      source = source.slice(0, lineStart) + source.slice(lineStart + remove);
+      remember();
+      paint(Math.max(lineStart, start - remove));
+    }
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  }
+  function adjustHeading(direction) {
+    const start = selectionOffset(false);
+    const end = selectionOffset(true);
+    if (start !== end) return false;
+    const lineStart = source.lastIndexOf("\n", start - 1) + 1;
+    const lineEnd = source.indexOf("\n", start);
+    const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
+    const heading = /^([ \t]*)(#{1,6})[ \t]+/.exec(line);
+    if (!heading) return false;
+    const level = heading[2].length;
+    const next = direction > 0 ? Math.min(6, level + 1) : level - 1;
+    const prefix = heading[1] + "#".repeat(Math.max(0, next)) + (next > 0 ? " " : "");
+    source = source.slice(0, lineStart) + prefix + source.slice(lineStart + heading[0].length);
+    const delta = prefix.length - heading[0].length;
+    remember();
+    paint(Math.max(lineStart, start + delta));
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  }
+  function taskPrefix(start) {
+    const lineStart = source.lastIndexOf("\n", start - 1) + 1;
+    const lineEnd = source.indexOf("\n", start);
+    const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
+    const match = /^([ \t]*)\[([ xX]?)\]$/.exec(line);
+    if (!match || (lineEnd >= 0 && start !== lineEnd)) return null;
+    return { lineStart, indent: match[1], checked: match[2].toLowerCase() === "x" };
+  }
+  function emptyBlockAt(start) {
+    const lineStart = source.lastIndexOf("\n", start - 1) + 1;
+    const lineEnd = source.indexOf("\n", start);
+    const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
+    const atLineEnd = start === (lineEnd < 0 ? source.length : lineEnd);
+    if (atLineEnd && /^[ \t]*(?:>[ \t]*|#{1,6}[ \t]*)$/.test(line)) {
+      return { start: lineStart, end: lineEnd < 0 ? source.length : lineEnd + 1 };
+    }
+    const before = source.slice(0, start);
+    const openEnd = before.endsWith("\n") ? before.length - 1 : before.length;
+    const openStart = source.lastIndexOf("\n", openEnd - 1) + 1;
+    const fence = /^\s*(`{3,}|~{3,})[ \t]*[\w+.#-]*\s*$/.exec(source.slice(openStart, openEnd));
+    if (!fence || (start !== lineStart && start !== openEnd)) return null;
+    const closeEnd = source.indexOf("\n", start);
+    const next = source.slice(start, closeEnd < 0 ? source.length : closeEnd);
+    const close = isFenceEnd(next, fence[1]) ? (closeEnd < 0 ? source.length : closeEnd + 1) : start;
+    return { start: openStart, end: close };
   }
   editor.addEventListener("beforeinput", (event) => {
     if (composing || event.isComposing) return;
@@ -4553,6 +4683,29 @@ function installMarkdownInput(editor, render) {
         const last = read({ node: target.endContainer, offset: target.endOffset }).indexOf(marker);
         if (first >= 0 && last >= first) { start = first; end = last; }
       }
+      if (event.inputType === "deleteContentBackward" && start === end) {
+        const empty = emptyBlockAt(start);
+        if (empty) {
+          event.preventDefault();
+          source = source.slice(0, empty.start) + source.slice(empty.end);
+          remember();
+          paint(empty.start);
+          editor.dispatchEvent(new Event("input", { bubbles: true }));
+          return;
+        }
+        const lineStart = source.lastIndexOf("\n", start - 1) + 1;
+        const lineEnd = source.indexOf("\n", start);
+        const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
+        const item = LIST_ITEM.exec(line);
+        if (item && start === lineStart + item[1].length) {
+          event.preventDefault();
+          source = source.slice(0, lineStart) + source.slice(start);
+          remember();
+          paint(lineStart);
+          editor.dispatchEvent(new Event("input", { bubbles: true }));
+          return;
+        }
+      }
       if (start === end) {
         if (event.inputType.endsWith("Backward")) {
           const count = event.inputType === "deleteWordBackward"
@@ -4565,7 +4718,7 @@ function installMarkdownInput(editor, render) {
         }
       }
       let referenceDeleted = false;
-      // References behave as atomic chips, as they do in DeepSeek Harness.
+      // Read rendered references so code spans and ordinary @ text stay editable.
       for (const reference of editor.querySelectorAll(".file-reference")) {
         const first = read({ node: reference, offset: 0 }).indexOf(marker);
         const last = read({ node: reference, offset: reference.childNodes.length }).indexOf(marker);
@@ -4584,8 +4737,23 @@ function installMarkdownInput(editor, render) {
       return;
     }
     if (!["insertText", "insertLineBreak", "insertParagraph"].includes(event.inputType)) return;
-    // The source projection is edited directly, so delimiters never inherit a
-    // rendered code or emphasis style.
+    if (event.inputType === "insertText" && event.data === " ") leaveInlineCode(1);
+    if (event.inputType === "insertText" && event.data === " ") {
+      const start = selectionOffset(false);
+      const task = taskPrefix(start);
+      if (task && start === selectionOffset(true)) {
+        event.preventDefault();
+        const prefix = `${task.indent}- [${task.checked ? "x" : " "}] `;
+        const caret = task.lineStart + prefix.length;
+        source = source.slice(0, task.lineStart) + prefix + source.slice(start);
+        remember();
+        paint(caret);
+        editor.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
+    }
+    // Applying text to the Markdown model avoids inheriting a code/bold span
+    // when the caret is immediately after its closing delimiter.
     event.preventDefault();
     if (event.inputType === "insertLineBreak" || event.inputType === "insertParagraph") {
       insertLineBreak();
@@ -4609,13 +4777,43 @@ function installMarkdownInput(editor, render) {
       insertLineBreak();
       return;
     }
-    // A Tab with no completion is left to native focus traversal, and arrows
-    // move across the source and its atomic references without a Markdown mode.
+    if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey && handlesTab()) {
+      const direction = event.shiftKey ? -1 : 1;
+      if (indentList(direction) || adjustHeading(direction)) {
+        event.preventDefault();
+        return;
+      }
+    }
+    if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
+        ["ArrowLeft", "ArrowRight"].includes(event.key) && leaveInlineCode(event.key === "ArrowRight" ? 1 : -1)) {
+      event.preventDefault();
+      return;
+    }
     if (!(event.metaKey || event.ctrlKey) || !["z", "y"].includes(event.key.toLowerCase())) return;
     event.preventDefault();
     travelHistory(event.key.toLowerCase() === "y" || event.shiftKey);
   });
-  // Native Edit-menu clipboard events operate on the source projection.
+  editor.addEventListener("click", (event) => {
+    const box = event.target?.closest?.("input[data-editor-task]");
+    if (!box || !editor.contains(box)) return;
+    const marked = read({ node: box, offset: 0 }).indexOf(CARET);
+    let at = -1;
+    for (let distance = 0; marked >= 0 && distance <= 4 && at < 0; distance += 1) {
+      at = [marked - distance, marked + distance].find(
+        (index) => index >= 0 && /^\[[ xX]\]/.test(source.slice(index)),
+      ) ?? -1;
+    }
+    if (at < 0 || source[at] !== "[") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const checked = source[at + 1].toLowerCase() !== "x";
+    source = source.slice(0, at + 1) + (checked ? "x" : " ") + source.slice(at + 2);
+    remember();
+    paint();
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  // Native Edit-menu clipboard events operate on the rendered DOM. Keep their
+  // selection and deletion anchored to the Markdown model instead.
   editor.addEventListener("copy", (event) => {
     if (composing) return;
     const selected = selectedMarkdown();
@@ -14450,7 +14648,9 @@ function initSidebarResize() {
   if (!chatSidebar || !customizeSidebar || !handle) return;
   const MIN = 160;
   const STEP = 16;
-  const STORAGE_KEY = "oxide.sidebarWidth";
+  // The alignment release changed the default gutter to Codex's 320px. A
+  // versioned key keeps a width saved against the old layout from shrinking it.
+  const STORAGE_KEY = "oxide.sidebarWidth.v2";
   const activeSidebar = () => chatSidebar;
   // Keep a comfortable reading column for the transcript.
   const maxWidth = () => Math.max(MIN, window.innerWidth - 475);
@@ -14525,7 +14725,7 @@ function initSidebarResize() {
 }
 
 function dockHasRoom() {
-  const sidebar = document.querySelector(".sidebar")?.getBoundingClientRect().width || 268;
+  const sidebar = document.querySelector(".sidebar")?.getBoundingClientRect().width || 320;
   return window.innerWidth - (state.prefs.sidebar_visible ? sidebar + 7 : 0) - 48 >= 1100;
 }
 
@@ -14943,7 +15143,8 @@ function init() {
   };
   installMarkdownInput(
     el("prompt"),
-    renderComposerSource,
+    (text) => renderMarkdown(text, true),
+    () => !atOpen() && !state.paletteOpen && !state.prediction,
   );
   initSidebarResize();
   initPanelResize();
