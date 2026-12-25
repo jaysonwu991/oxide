@@ -841,15 +841,13 @@ describe("webview footer", () => {
     assert.match(style, /\.fact-button\.active \{ color: var\(--vscode-textLink-foreground\); \}/);
     assert.match(style, /#worktree-name \{[^}]*text-overflow: ellipsis;/s);
     assert.match(style, /#worktree\[hidden\],/);
-    // The bar is narrower than the box and centered on it, so its edges stand where
-    // the box's own text column does (the box's 780px less the 12px it pads each
-    // side, or the same 24px off a narrow side bar's own width) and the box reads as
-    // the wider of the two.
-    assert.match(style, /\.composer-strip \{[^}]*width: calc\(100% - 24px\);/s);
-    assert.match(style, /\.composer-strip \{[^}]*max-width: 756px;/s);
+    // The bar and the box share one outer width and rounded outline: the bar owns
+    // the top corners, while the box squares its own top edge and rounds the bottom.
+    assert.match(style, /\.composer-strip \{[^}]*width: 100%;/s);
+    assert.match(style, /\.composer-strip \{[^}]*max-width: 780px;/s);
     assert.match(style, /#composer \{[^}]*max-width: 780px;/s);
-    assert.match(style, /\.composer-strip \{[^}]*border-radius: 10px 10px 0 0;/s);
-    assert.match(style, /#composer \{[^}]*border-radius: 28px;/s);
+    assert.match(style, /\.composer-strip \{[^}]*border-radius: 28px 28px 0 0;/s);
+    assert.match(style, /#composer \{[^}]*border-radius: 0 0 28px 28px;/s);
     // The readout takes the row's own auto margin, so the gauge rides at the end
     // after it and the branch takes whatever room is left.
     assert.match(style, /\.composer-strip \.usage \{ margin-left: auto; \}/);
@@ -1555,12 +1553,16 @@ describe("webview composer", () => {
     assert.equal(assistant.querySelector(".assistant-name"), null);
     const copy = assistant.querySelector(".message-copy")!;
     assert.equal(copy.getAttribute("aria-label"), "Copy");
+    assert.match(
+      style,
+      /\.message-action svg \{[^}]*fill: none;[^}]*stroke: currentColor;[^}]*stroke-width: 1.7;/s,
+    );
     copy.fire("click", { stopPropagation() {} });
     assert.deepEqual(last(posted), { k: "copyText", text: "The **plain** reply." });
     assert.match(style, /#transcript \{ padding: 16px 32px 24px; \}/);
     assert.match(style, /\.msg\.user \.bubble \{[^}]*border-radius: 20px;/s);
     assert.match(style, /\.msg\.assistant \.body \{[^}]*gap: 16px;[^}]*font-size: 14px;[^}]*line-height: 24px;/s);
-    assert.match(style, /\.jump-latest \{\s*right: max\(16px, calc\(\(100% - 880px\) \/ 2\)\);\s*left: auto;/s);
+    assert.match(style, /\.jump-latest \{\s*right: auto;\s*left: 50%;[\s\S]*?transform: translateX\(-50%\);/);
   });
 
   it("recalls the raw last user message from a resumed chat and isolates chats", () => {

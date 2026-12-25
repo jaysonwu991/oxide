@@ -2574,19 +2574,16 @@ check(
     /\.fact \{[^}]*color: var\(--faint\);[^}]*font-size: 11.5px;/.test(sheet),
   sheet.slice(sheet.indexOf(".composer-strip {"), sheet.indexOf(".composer-strip {") + 200),
 );
-// The row is a surface of its own rather than the box's first line: a bar on the
-// box's own top edge, narrower than the box and centered on it, so its edges stand
-// where the box's own text column does and the box reads as the wider of the two
-// at any window width — rounded at the top and open at the bottom, with the box
-// rounded at every corner, so the two read as one shape with the
-// box's own top border as the line between them. The bar's surface is a step off
-// the box's, which is what makes it read as a bar.
+// The row and the input share the card's full width and outer radius: the row
+// rounds the top, the input squares its own top while the row is present, and
+// the shared edge between them is the only seam. Its separate surface still
+// makes it read as a bar rather than a line of the message.
 check(
-  "sat the row on the box's own top edge as a bar of its own",
-  /\.composer-strip \{[^}]*width: calc\(100% - 24px\);[^}]*max-width: 756px;[^}]*margin: 0 auto;[^}]*background: var\(--panel-2\);[^}]*border: 1px solid var\(--border\);[^}]*border-bottom: none;[^}]*border-radius: 10px 10px 0 0;/.test(
+  "joined the top row and input into one continuous rounded outline",
+  /\.composer-strip \{[^}]*width: 100%;[^}]*max-width: 780px;[^}]*margin: 0 auto;[^}]*background: var\(--panel-2\);[^}]*border: 1px solid var\(--border\);[^}]*border-bottom: none;[^}]*border-radius: 20px 20px 0 0;/.test(
     sheet,
   ) &&
-    /\.composer \{[^}]*max-width: 780px;[^}]*margin: 0 auto;[^}]*border-radius: 20px;/.test(sheet),
+    /\.composer \{[^}]*max-width: 780px;[^}]*margin: 0 auto;[^}]*border-radius: 0 0 20px 20px;/.test(sheet),
   sheet.slice(sheet.indexOf(".composer-strip {"), sheet.indexOf(".composer-strip {") + 260),
 );
 // The bar carries no control of its own: the window's settings live in the
@@ -2679,9 +2676,10 @@ check(
   idsIn(railNavigation),
 );
 check(
-  "matched Codex's sidebar width, selected-project row and footer label",
+  "matched Codex's sidebar width, row gutter, selected project and footer label",
   /\.topbar-leading \{ flex-basis: calc\(var\(--sidebar-width, 320px\)/.test(sheet) &&
     /\.sidebar \{\s*width: 320px;/.test(sheet) &&
+    /\.projects-tree \{ padding: 0 8px 12px 8px; \}/.test(sheet) &&
     /\.project-item\.active \{ background: var\(--panel-3\); \}/.test(sheet) &&
     /\.project-item\.active \.name \{ font-weight: 500; \}/.test(sheet) &&
     railUtilities.includes('data-i18n="settings.title">Settings</span>') &&
@@ -2954,7 +2952,7 @@ check(
   /\.welcome \{[^}]*max-width: 750px;/.test(sheet) &&
     /\.welcome-project \{ max-width: 750px; \}/.test(sheet) &&
     /\.composer \{[^}]*max-width: 750px;/.test(sheet) &&
-    /\.composer-strip \{[^}]*max-width: 724px;/.test(sheet) &&
+    /\.composer-strip \{[^}]*max-width: 750px;/.test(sheet) &&
     /\.details-pane \{ position: relative; flex: 0 0 310px;/.test(sheet),
   sheet.slice(sheet.lastIndexOf(".welcome {"), sheet.lastIndexOf(".welcome {") + 160),
 );
@@ -3411,9 +3409,14 @@ const scrolledRows = [
   ".review-files",
   ".queued-messages",
 ];
-const laneWidth = Number(
+const globalLaneWidth = Number(
   (sheet.match(/::-webkit-scrollbar\s*\{\s*width:\s*([\d.]+)px/) || [])[1],
 );
+const laneWidthOf = (selector) => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const own = sheet.match(new RegExp(`${escaped}::-webkit-scrollbar\\s*\\{\\s*width:\\s*([\\d.]+)px`));
+  return Number(own?.[1] ?? globalLaneWidth);
+};
 const rightPaddingOf = (selector) => {
   let value = null;
   for (const [, selectors, body] of sheet.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
@@ -3433,6 +3436,7 @@ const rightPaddingOf = (selector) => {
 };
 for (const selector of scrolledRows) {
   const padding = rightPaddingOf(selector);
+  const laneWidth = laneWidthOf(selector);
   check(
     `kept ${selector}'s rows clear of the scrollbar's lane`,
     Number.isFinite(padding) && Number.isFinite(laneWidth) &&
@@ -3488,7 +3492,8 @@ check(
     /\.conversation \{ gap: 4px; padding: 16px 32px 24px; \}/.test(sheet) &&
     /\.composer-wrap \{ position: relative; padding: 16px 16px 14px; \}/.test(sheet) &&
     /\.composer \{ max-width: calc\(var\(--dsh-chat-width\) \+ 32px\); \}/.test(sheet) &&
-    /\.composer-strip \{ width: calc\(100% - 32px\); max-width: calc\(var\(--dsh-chat-width\) \+ 16px\); \}/.test(sheet),
+    /\.composer-strip \{[^}]*width: 100%;[^}]*max-width: calc\(var\(--dsh-chat-width\) \+ 32px\);[^}]*border-radius: 28px 28px 0 0;/.test(sheet) &&
+    /\.composer \{[^}]*border-radius: 0 0 28px 28px;/.test(sheet),
 );
 check(
   "matched DeepSeek Harness's user bubble and assistant prose",
@@ -3499,7 +3504,7 @@ check(
 );
 check(
   "matched Codex Desktop's rendered composer styling",
-  /\.composer \{\s*padding: 8px 0 0;\s*border-color: transparent;\s*border-radius: 28px;\s*background: var\(--dsh-bubble\)/.test(sheet) &&
+  /\.composer \{\s*padding: 8px 0 0;\s*border-color: transparent;\s*border-radius: 0 0 28px 28px;\s*background: var\(--dsh-bubble\)/.test(sheet) &&
     /\.composer \.markdown-input \{[^}]*min-height: 36px;[^}]*padding: 4px 8px 0 14px;[^}]*font-size: 14px;[^}]*line-height: 24px;[^}]*white-space: pre-wrap;[^}]*caret-color: var\(--dsh-business\)/.test(sheet) &&
     /\.markdown-input \.file-reference \{[^}]*border-radius: 4px;[^}]*padding: 1px 3px;[^}]*font-weight: 600;/.test(sheet),
 );
@@ -3513,8 +3518,8 @@ check(
     /\.run-time\.active \.run-clock-text \{[\s\S]*?animation: dsh-text-shimmer/.test(sheet),
 );
 check(
-  "anchored DeepSeek Harness's back-to-bottom control to the transcript's right edge",
-  /\.jump-latest \{\s*right: max\(16px, calc\(\(100% - var\(--dsh-chat-width\)\) \/ 2\)\);[^}]*left: auto;[^}]*width: 34px;[^}]*height: 34px;/.test(sheet),
+  "centered the back-to-bottom control above the composer",
+  /\.jump-latest \{\s*right: auto;\s*left: 50%;[^}]*width: 34px;[^}]*height: 34px;[^}]*transform: translateX\(-50%\);/.test(sheet),
 );
 check(
   "broke a long token inside a tool's output rather than widening the card",
