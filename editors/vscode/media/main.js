@@ -2933,14 +2933,20 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
 
   function paintToolActivity(activity) {
     const count = activity.tools.length;
-    const entry = activity.tools[0];
-    const item = entry?.item || {};
-    const running = Boolean(item.running);
-    const stopped = !running && item.isError && /^(?:error:\s*)?cancelled by the user\b/i.test(item.output || "");
-    const failed = !running && item.isError && !stopped;
+    const first = activity.tools[0];
+    const active = activity.tools.findLast((entry) => entry.item?.running) || activity.tools.at(-1);
+    const item = active?.item || {};
+    const grouped = count > 1;
+    const running = active?.item?.running === true;
+    const cancelled = (entry) => !entry.item?.running && entry.item?.isError &&
+      /^(?:error:\s*)?cancelled by the user\b/i.test(entry.item?.output || "");
+    const stopped = activity.tools.filter(cancelled).length;
+    const failed = activity.tools.filter((entry) => !entry.item?.running && entry.item?.isError && !cancelled(entry)).length;
+    const failures = failed ? t("ui.failedToolCalls", "{count} failed", { count: failed }) : "";
     activity.wrap.classList.toggle("single", count === 1);
-    activity.wrap.classList.toggle("failed", failed);
-    activity.wrap.classList.toggle("stopped", stopped);
+    activity.wrap.classList.toggle("multi", grouped);
+    activity.wrap.classList.toggle("failed", failed > 0);
+    activity.wrap.classList.toggle("stopped", stopped > 0);
     activity.wrap.classList.toggle("running", running);
     activity.head.hidden = false;
     activity.body.hidden = !activity.expanded;
@@ -2948,22 +2954,24 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     activity.head.setAttribute("role", "button");
     activity.head.setAttribute("aria-expanded", String(activity.expanded));
     activity.head.classList.toggle("running", running);
-    activity.head.classList.toggle("error", failed);
-    activity.head.classList.toggle("stopped", stopped);
+    activity.head.classList.toggle("error", failed > 0);
+    activity.head.classList.toggle("stopped", stopped > 0);
     activity.label.hidden = false;
-    activity.label.textContent = toolActivityTitle(item.name, item.args);
+    const counts = toolActivitySummary(activity.tools.map((entry) => entry.item?.name || ""));
+    activity.label.textContent = grouped ? counts : toolActivityTitle(item.name, item.args);
     activity.mark.setAttribute("aria-hidden", "true");
-    activity.mark.innerHTML = item.name ? toolIcon(item.name) : TOOL_ICONS.tool;
+    const markName = (grouped ? first?.item?.name : item.name) || "";
+    activity.mark.innerHTML = markName ? toolIcon(markName) : TOOL_ICONS.tool;
     activity.mark.hidden = false;
     activity.kinds.hidden = true;
     activity.kinds.textContent = "";
-    activity.detail.textContent = item.name ? toolSummary(item.name, item.args).text : "";
+    activity.detail.textContent = !grouped && item.name ? toolSummary(item.name, item.args).text : "";
     activity.detail.hidden = !activity.detail.textContent;
     const quiet = isQuietSearchResult(item);
     const settlement = stopped
       ? t("ui.stopped", "Stopped")
       : failed
-        ? t("ui.failed", "Failed")
+        ? count === 1 ? t("ui.failed", "Failed") : failures
         : !running && item.diff
           ? diffCounts(item.diff)
           : !running && quiet
@@ -2971,9 +2979,10 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
             : "";
     activity.state.textContent = settlement;
     activity.state.hidden = !settlement;
+    const summary = t("ui.toolCalls", "{count} tool calls", { count }) + (failures ? ` \u00b7 ${failures}` : "");
     activity.head.setAttribute(
       "aria-label",
-      [activity.label.textContent, activity.detail.textContent, running && t("ui.running", "Running"), settlement,
+      [summary, activity.label.textContent, activity.detail.textContent, running && t("ui.running", "Running"), settlement,
         activity.expanded ? t("ui.hideToolActivity", "Hide tool activity") : t("ui.showToolActivity", "Show tool activity")]
         .filter(Boolean).join(" \u00b7 "),
     );
@@ -2992,8 +3001,9 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   }
 
   function placeTool(entry) {
-    const activity = createToolActivity();
-    currentToolActivity = activity;
+    // Consecutive calls share one Codex-style summary until narration starts a new step.
+    if (!currentToolActivity) currentToolActivity = createToolActivity();
+    const activity = currentToolActivity;
     entry.activity = activity;
     activity.tools.push(entry);
     activity.body.append(entry.el);
@@ -3172,7 +3182,10 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
           if (entry.activity) {
             entry.activity.tools = entry.activity.tools.filter((tool) => tool !== entry);
             if (entry.activity.tools.length) paintToolActivity(entry.activity);
-            else entry.activity.wrap.remove();
+            else {
+              entry.activity.wrap.remove();
+              if (currentToolActivity === entry.activity) currentToolActivity = null;
+            }
           }
           entries.delete(message.id);
         }

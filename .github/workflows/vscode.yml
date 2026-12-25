@@ -3,9 +3,8 @@ name: VS Code
 # Builds and publishes the VS Code extension. It releases independently of the
 # CLI and the desktop app: only an `extension-v*` tag builds the VSIX and
 # attaches it to the matching release, so neither a `v*` nor a `desktop-v*` tag
-# rebuilds it. The extension is a standalone pnpm/TypeScript package, so the job
-# mirrors the `vscode` job in `ci.yml` (type check, unit tests, `vsce package`)
-# and then uploads the artifact the release-drafter notes advertise.
+# rebuilds it. The extension is a standalone pnpm/TypeScript package, so one
+# Linux runner checks, tests, packages and publishes it.
 
 on:
   push:
@@ -18,6 +17,8 @@ jobs:
   build:
     name: build vsix
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -44,24 +45,6 @@ jobs:
       - name: Package
         working-directory: editors/vscode
         run: pnpm run package
-      - uses: actions/upload-artifact@v4
-        with:
-          name: vsix
-          path: editors/vscode/*.vsix
-          if-no-files-found: error
-
-  release:
-    name: publish release
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: vsix
-          path: vsix
       # Keep the notes release-drafter already drafted for this tag; only create
       # a release when none exists yet (for example a tag pushed by hand).
       - name: Create release (idempotent)
@@ -75,7 +58,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          find vsix -type f -name '*.vsix' -exec gh release upload "${GITHUB_REF_NAME}" --repo "${{ github.repository }}" --clobber {} \;
+          find editors/vscode -maxdepth 1 -type f -name '*.vsix' -exec gh release upload "${GITHUB_REF_NAME}" --repo "${{ github.repository }}" --clobber {} \;
       # `/releases/latest` is the newest release of the repository, and three
       # components publish into it, so a permanent download link cannot be built
       # on `latest`. This alias release holds the VSIX under a tag that never
@@ -92,4 +75,4 @@ jobs:
             || gh release create "$alias_tag" --repo "${{ github.repository }}" --prerelease \
                  --title "Oxide for VS Code extension" \
                  --notes "The newest VSIX, at an address that does not change. Every publish replaces this file; the versioned \`extension-v*\` release is the one that names a version."
-          find vsix -type f -name '*.vsix' -exec gh release upload "$alias_tag" --repo "${{ github.repository }}" --clobber {} \;
+          find editors/vscode -maxdepth 1 -type f -name '*.vsix' -exec gh release upload "$alias_tag" --repo "${{ github.repository }}" --clobber {} \;

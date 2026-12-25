@@ -31,6 +31,7 @@ pub mod mcp_config;
 pub mod mcp_oauth;
 pub mod media;
 pub mod memory;
+pub mod network;
 pub mod notice;
 pub mod notify;
 pub mod permission;

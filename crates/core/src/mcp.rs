@@ -1110,7 +1110,7 @@ pub async fn drawio_viewer() -> Result<String> {
     let mut connection = McpConnection {
         name: "drawio-viewer".into(),
         transport: Transport::Remote {
-            client: reqwest::Client::builder()
+            client: crate::network::client_builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(Duration::from_secs(20))
                 .build()?,
@@ -1214,7 +1214,7 @@ impl McpConnection {
                     Some(state)
                 };
                 Transport::Remote {
-                    client: reqwest::Client::new(),
+                    client: crate::network::client(),
                     url: url.clone(),
                     headers: map,
                     oauth,

@@ -402,7 +402,7 @@ pub fn repo() -> String {
 }
 
 pub fn client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
+    crate::network::client_builder()
         .user_agent(format!("oxide/{}", env!("CARGO_PKG_VERSION")))
         .timeout(REQUEST_TIMEOUT)
         .build()

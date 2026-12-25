@@ -5447,10 +5447,10 @@ fn start_device_login(provider: String, attempt: u64, tx: &UnboundedSender<Login
             });
             return;
         };
-        let http = reqwest::Client::builder()
+        let http = oxide_core::network::client_builder()
             .timeout(std::time::Duration::from_secs(30))
             .build()
-            .unwrap_or_default();
+            .unwrap_or_else(|_| oxide_core::network::client());
         let codes = tx.clone();
         let result = crate::llm::copilot::login(&http, client_id, |login| {
             let _ = codes.send(LoginEvent {

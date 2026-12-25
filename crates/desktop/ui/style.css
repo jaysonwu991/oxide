@@ -5193,6 +5193,13 @@ body.pulls-open > .main { display: none; }
 }
 .tool-activity .ta-icon svg { width: 14px; height: 14px; }
 .tool-activity .ta-label { flex: 0 1 auto; color: inherit; }
+.tool-activity.multi .ta-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .tool-activity .ta-summary {
   flex: 1 1 auto;
   min-width: 0;

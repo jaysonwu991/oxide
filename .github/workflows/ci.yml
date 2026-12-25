@@ -1,10 +1,8 @@
 name: CI
 
-# Pull-request and `main` checks for the whole repository: the Rust workspace
-# (formatting, clippy, tests), the desktop app with its
-# front-end checks, and the VS Code extension. This
-# workflow only verifies; the tag-triggered release workflows (`cli.yml`,
-# `desktop.yml`, and `vscode.yml`) build the shippable artifacts.
+# Pull-request checks keep the platform coverage in parallel Cargo jobs so a
+# slow desktop build never sits behind the core workspace. Release artifacts
+# stay in the tag-triggered workflows (`cli.yml`, `desktop.yml`, `vscode.yml`).
 
 on:
   push:
@@ -14,53 +12,108 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
 
 jobs:
-  lint:
-    name: fmt + clippy
-    runs-on: ubuntu-latest
+  linux:
+    name: check (linux)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@v4
+
+      # PR labeling rides on this existing runner instead of starting a second
+      # workflow for every synchronize/edit event.
+      - name: Apply type labels
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: release-drafter/release-drafter/autolabeler@v7
+        with:
+          config-name: release-drafter.cli.yml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # release-drafter's autolabeler matches one file at a time, so it cannot
+      # express "only this component". Label the component when every changed
+      # file lives under it, or when a mixed change names one component in its
+      # conventional-commit scope.
+      - name: Label the changed component
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          files="$(gh api "repos/${REPO}/pulls/${PR}/files" --paginate \
+            --jq '.[] | (.filename, .previous_filename) | select(. != null)')"
+          only_cli=1
+          only_desktop=1
+          only_vscode=1
+          counted=0
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            counted=1
+            case "$file" in crates/cli/*) ;; *) only_cli=0 ;; esac
+            case "$file" in crates/desktop/*) ;; *) only_desktop=0 ;; esac
+            case "$file" in editors/vscode/*) ;; *) only_vscode=0 ;; esac
+          done <<< "$files"
+
+          label=""
+          if [ "$counted" = 1 ]; then
+            if [ "$only_cli" = 1 ]; then label="cli"; fi
+            if [ "$only_desktop" = 1 ]; then label="desktop"; fi
+            if [ "$only_vscode" = 1 ]; then label="vscode"; fi
+          fi
+
+          if [ -z "$label" ]; then
+            title="$(gh pr view "$PR" --repo "$REPO" --json title --jq '.title' | tr '[:upper:]' '[:lower:]')"
+            scope="$(printf '%s\n' "$title" \
+              | sed -n 's/^[a-z][a-z0-9-]*!*(\([^)]*\)).*/\1/p' \
+              | tr -d ' ')"
+            case ",${scope}," in
+              *',desktop,'*) label="desktop" ;;
+              *',vscode,'* | *',extension,'*) label="vscode" ;;
+              *',cli,'*) label="cli" ;;
+            esac
+          fi
+
+          current="$(gh pr view "$PR" --repo "$REPO" --json labels --jq '.labels[].name')"
+          has() { printf '%s\n' "$current" | grep -qx "$1"; }
+          add() { if ! has "$1"; then gh pr edit "$PR" --repo "$REPO" --add-label "$1"; fi; }
+          remove() { if has "$1"; then gh pr edit "$PR" --repo "$REPO" --remove-label "$1"; fi; }
+
+          case "$label" in
+            cli) remove desktop; remove vscode; add cli ;;
+            desktop) remove cli; remove vscode; add desktop ;;
+            vscode) remove cli; remove desktop; add vscode ;;
+            *) remove cli; remove desktop; remove vscode ;;
+          esac
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-
-  test:
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked
-      - run: cargo build --release --locked
-
-  # Formatting and linting are platform-independent, so run them once instead
-  # of paying for Clippy's separate check graph on all three hosted runners.
-  desktop-lint:
-    name: desktop lint
-    runs-on: ubuntu-24.04
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: desktop-lint
-          workspaces: crates/desktop
+          key: ci-linux
+          workspaces: .
           cache-on-failure: true
       - uses: pnpm/action-setup@v4
         with:
@@ -70,7 +123,10 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: crates/desktop/pnpm-lock.yaml
+          cache-dependency-path: |
+            crates/desktop/pnpm-lock.yaml
+            editors/vscode/pnpm-lock.yaml
+
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
@@ -85,33 +141,60 @@ jobs:
             libdbus-1-dev \
             libssl-dev \
             patchelf
-      - name: Install the page's diagram and editor packages
+
+      - name: Install the desktop page dependencies
         working-directory: crates/desktop
         run: pnpm install --frozen-lockfile
-      - name: Check formatting
+      - name: Install the VS Code extension dependencies
+        working-directory: editors/vscode
+        run: pnpm install --frozen-lockfile
+
+      - name: Check workspace formatting
+        run: cargo fmt --all -- --check
+      - name: Lint the core workspace
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Test the core workspace
+        run: cargo test --locked
+      - name: Build the CLI used by front-end checks
+        run: cargo build -p oxide --locked
+
+      - name: Check desktop formatting
         working-directory: crates/desktop
         run: cargo fmt -- --check
       - name: Lint Oxide Desktop
         working-directory: crates/desktop
         run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Build the CLI the front-end checks read
-        run: cargo build -p oxide --locked
-      - name: Check the front-end
+      - name: Test Oxide Desktop
+        working-directory: crates/desktop
+        run: cargo test --locked
+      - name: Build the debug desktop app
+        working-directory: crates/desktop
+        run: cargo build --locked
+      - name: Check the engine contract
+        working-directory: crates/desktop
+        run: ../../target/debug/oxide-desktop --check
+      - name: Check the desktop host contract
+        run: node crates/desktop/check-shell.mjs
+      - name: Check the desktop front-end
         run: node crates/desktop/check-app.mjs
       - name: Check the draw.io viewer sandbox
         run: node crates/desktop/check-drawio.mjs
       - name: Check shared diagram rendering
         run: node --test shared/diagrams.test.mjs
 
-  # Build and test the debug profile on each platform Oxide Desktop ships to.
-  # The optimized LTO build and platform packages stay tag-time work in `desktop.yml`.
-  desktop:
-    name: desktop (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest]
+      - name: Type check the VS Code extension
+        working-directory: editors/vscode
+        run: pnpm run check
+      - name: Test the VS Code extension
+        working-directory: editors/vscode
+        run: pnpm test
+      - name: Package the VS Code extension
+        working-directory: editors/vscode
+        run: pnpm run package
+
+  core-windows:
+    name: core (windows)
+    runs-on: windows-latest
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -120,7 +203,44 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: desktop
+          key: core-windows
+          workspaces: .
+          cache-on-failure: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: editors/vscode/pnpm-lock.yaml
+
+      - name: Test the core workspace
+        run: cargo test --locked
+
+      - name: Install the VS Code extension dependencies
+        working-directory: editors/vscode
+        run: pnpm install --frozen-lockfile
+      - name: Type check the VS Code extension
+        working-directory: editors/vscode
+        run: pnpm run check
+      - name: Test the VS Code extension
+        working-directory: editors/vscode
+        run: pnpm test
+
+  desktop-windows:
+    name: desktop (windows)
+    runs-on: windows-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-windows
           workspaces: crates/desktop
           cache-on-failure: true
       - uses: pnpm/action-setup@v4
@@ -132,28 +252,15 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: crates/desktop/pnpm-lock.yaml
-      - name: Install Linux dependencies
-        if: matrix.os == 'ubuntu-24.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libxkbcommon0 \
-            libxkbcommon-x11-0 \
-            libwayland-client0 \
-            mesa-vulkan-drivers \
-            libwebkit2gtk-4.1-dev \
-            libgtk-3-dev \
-            librsvg2-dev \
-            libdbus-1-dev \
-            libssl-dev \
-            patchelf
-      - name: Install the page's diagram and editor packages
+
+      - name: Install the desktop page dependencies
         working-directory: crates/desktop
         run: pnpm install --frozen-lockfile
+
       - name: Test Oxide Desktop
         working-directory: crates/desktop
         run: cargo test --locked
-      - name: Build the debug app
+      - name: Build the debug desktop app
         working-directory: crates/desktop
         run: cargo build --locked
       - name: Check the engine contract
@@ -165,14 +272,11 @@ jobs:
             binary="$binary.exe"
           fi
           "$binary" --check
-      - name: Check the host contract
+      - name: Check the desktop host contract
         run: node crates/desktop/check-shell.mjs
 
-  # GitHub runs one macOS job at a time for this workflow. Keep all macOS
-  # checks in one job so the remaining jobs cannot sit queued behind the
-  # workflow itself until the runner-acquisition timeout.
   macos:
-    name: macOS checks
+    name: check (macos)
     runs-on: macos-15-intel
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -195,65 +299,35 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: editors/vscode/pnpm-lock.yaml
-      - name: Test and build the core workspace
-        run: |
-          cargo test --locked
-          cargo build --release --locked
-      - name: Test and build Oxide Desktop
+          cache-dependency-path: |
+            crates/desktop/pnpm-lock.yaml
+            editors/vscode/pnpm-lock.yaml
+
+      - name: Install the desktop page dependencies
         working-directory: crates/desktop
-        run: |
-          cargo test --locked
-          cargo build --locked
+        run: pnpm install --frozen-lockfile
+      - name: Install the VS Code extension dependencies
+        working-directory: editors/vscode
+        run: pnpm install --frozen-lockfile
+
+      - name: Test the core workspace
+        run: cargo test --locked
+
+      - name: Test Oxide Desktop
+        working-directory: crates/desktop
+        run: cargo test --locked
+      - name: Build the debug desktop app
+        working-directory: crates/desktop
+        run: cargo build --locked
       - name: Check the engine contract
         working-directory: crates/desktop
         run: ./target/debug/oxide-desktop --check
-      - name: Check the host contract
+      - name: Check the desktop host contract
         run: node crates/desktop/check-shell.mjs
-      - name: Install VS Code extension dependencies
-        working-directory: editors/vscode
-        run: pnpm install --frozen-lockfile
-      - name: Check and test the VS Code extension
-        working-directory: editors/vscode
-        run: |
-          pnpm run check
-          pnpm test
 
-  # The extension is a standalone pnpm/TypeScript package, so it is not covered
-  # by the Cargo jobs. Run its type check and unit tests on each platform the
-  # extension is installed on — the resume path, the CLI's path lookup, the
-  # listing readers and the wrapping of a Windows batch shim all have a
-  # per-platform branch, and a suite that only runs on Linux cannot see one —
-  # and a real `vsce package` so a broken manifest or bundling change fails
-  # here.
-  vscode:
-    name: vscode (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.23.0
-          run_install: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: editors/vscode/pnpm-lock.yaml
-      - name: Install dependencies
-        working-directory: editors/vscode
-        run: pnpm install --frozen-lockfile
-      - name: Type check
+      - name: Type check the VS Code extension
         working-directory: editors/vscode
         run: pnpm run check
-      - name: Test
+      - name: Test the VS Code extension
         working-directory: editors/vscode
         run: pnpm test
-      - name: Package
-        if: matrix.os == 'ubuntu-latest'
-        working-directory: editors/vscode
-        run: pnpm run package

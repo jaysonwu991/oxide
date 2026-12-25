@@ -4259,7 +4259,7 @@ describe("webview tool card", () => {
     },
   });
 
-  it("keeps each tool call as its own expandable DSH process row", () => {
+  it("groups adjacent tool calls into one expandable Codex-style activity row", () => {
     const { byId, send } = loadRenderer();
     send(stateMessage());
     const transcript = byId.get("transcript")!;
@@ -4270,21 +4270,29 @@ describe("webview tool card", () => {
     const activities = transcript.querySelectorAll(".tool-activity");
     const activity = activities[0];
     const head = activity.querySelector(".tahead")!;
-    assert.equal(activities.length, 3);
+    assert.equal(activities.length, 1);
+    assert.equal(activity.classList.contains("multi"), true);
+    assert.equal(activity.classList.contains("failed"), true);
     assert.equal(head.hidden, false);
     assert.equal(activity.querySelector(".tabody")!.hidden, true);
-    assert.equal(activity.querySelector(".ta-label")!.textContent, "Reading one.rs");
-    assert.equal(activity.querySelector(".ta-detail")!.textContent, "src/one.rs");
-    assert.equal(activities[1].querySelector(".ta-label")!.textContent, "Searching the project");
-    assert.match(activities[1].querySelector(".ta-detail")!.textContent!, /needle/);
-    assert.equal(activities[2].querySelector(".ta-state")!.textContent, "Failed");
+    assert.equal(
+      activity.querySelector(".ta-label")!.textContent,
+      "Read 1 · Searched 1 · Edited 1",
+    );
+    assert.equal(activity.querySelector(".ta-detail")!.hidden, true);
+    assert.equal(activity.querySelector(".ta-state")!.textContent, "1 failed");
     assert.equal(head.getAttribute("role"), "button");
     assert.equal(head.getAttribute("aria-expanded"), "false");
-    assert.equal(activities[2].classList.contains("failed"), true);
+    assert.match(head.getAttribute("aria-label")!, /3 tool calls/);
+    assert.doesNotMatch(head.getAttribute("aria-label")!, /oldText matched twice/);
 
     send({ k: "push", item: { id: 5, kind: "tool", name: "read", args: '{"path":"src/two.rs"}', output: "corrected", running: false } });
-    assert.equal(transcript.querySelectorAll(".tool-activity").length, 4);
-    assert.equal(activities[2].classList.contains("failed"), true);
+    assert.equal(transcript.querySelectorAll(".tool-activity").length, 1);
+    assert.equal(
+      activity.querySelector(".ta-label")!.textContent,
+      "Read 2 · Searched 1 · Edited 1",
+    );
+    assert.equal(activity.classList.contains("failed"), true);
 
     head.fire("click");
     assert.equal(activity.querySelector(".tabody")!.hidden, false);
@@ -4295,15 +4303,18 @@ describe("webview tool card", () => {
     send({ k: "push", item: { id: 6, kind: "assistant", text: "The search found the next file." } });
     send({ k: "push", item: { id: 7, kind: "tool", name: "read", args: '{"path":"src/three.rs"}', output: "three", running: false } });
     const after = transcript.querySelectorAll(".tool-activity");
-    assert.equal(after.length, 5);
-    assert.equal(after[4].classList.contains("single"), true);
-    assert.equal(after[4].querySelector(".tahead")!.hidden, false);
-    assert.equal(after[4].querySelector(".tabody")!.hidden, true);
+    assert.equal(after.length, 2);
+    assert.equal(after[1].classList.contains("single"), true);
+    assert.equal(after[1].querySelector(".tahead")!.hidden, false);
+    assert.equal(after[1].querySelector(".ta-label")!.textContent, "Reading three.rs");
+    assert.equal(after[1].querySelector(".ta-detail")!.textContent, "src/three.rs");
+    assert.equal(after[1].querySelector(".tabody")!.hidden, true);
     assert.match(style, /\.tool-activity\.failed \.ta-label,/);
     assert.match(style, /\.tool-activity \.tahead\.running \.ta-label,/);
+    assert.match(style, /\.tool-activity\.multi \.ta-label/);
   });
 
-  it("replays every stored tool call as its own process row", () => {
+  it("replays adjacent stored calls as one group and keeps later steps apart", () => {
     const { byId, send } = loadRenderer();
     send(stateMessage({
       items: [
@@ -4314,11 +4325,13 @@ describe("webview tool card", () => {
       ],
     }));
     const activities = byId.get("transcript")!.querySelectorAll(".tool-activity");
-    assert.equal(activities.length, 3);
-    assert.equal(activities[0].querySelector(".ta-label")!.textContent, "Reading one.rs");
-    assert.equal(activities[0].querySelector(".ta-detail")!.textContent, "src/one.rs");
-    assert.equal(activities[1].querySelector(".ta-label")!.textContent, "Reading two.rs");
-    assert.equal(activities[2].classList.contains("single"), true);
+    assert.equal(activities.length, 2);
+    assert.equal(activities[0].classList.contains("multi"), true);
+    assert.equal(activities[0].querySelector(".ta-label")!.textContent, "Read 2");
+    assert.equal(activities[0].querySelector(".ta-detail")!.hidden, true);
+    assert.equal(activities[0].querySelector(".tabody")!.hidden, true);
+    assert.equal(activities[1].classList.contains("single"), true);
+    assert.equal(activities[1].querySelector(".ta-label")!.textContent, "Reading three.rs");
   });
 
   it("summarizes the active turn's file changes above the compact composer", () => {

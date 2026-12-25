@@ -52,7 +52,7 @@ pub async fn action(name: &str, input: Value) -> Result<Value> {
     }
     body["action"] = json!(name);
     body["token"] = json!(sidecar.token);
-    let response = reqwest::Client::new()
+    let response = crate::network::local_client()
         .post(format!("{}/action", sidecar.url.trim_end_matches('/')))
         .json(&body)
         .timeout(std::time::Duration::from_secs(45))

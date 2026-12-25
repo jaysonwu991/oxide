@@ -153,11 +153,11 @@ pub struct Retry {
 
 impl LlmClient {
     pub fn new(config: Config) -> Self {
-        let http = reqwest::Client::builder()
+        let http = crate::network::client_builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .read_timeout(READ_TIMEOUT)
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
+            .unwrap_or_else(|_| crate::network::client());
         Self {
             http,
             config,

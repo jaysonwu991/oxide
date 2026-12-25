@@ -3520,6 +3520,7 @@ check(
   /\.tool-activity \.tahead \{[^}]*height: 24px;[^}]*min-height: 24px;[^}]*gap: 6px;[^}]*color: var\(--dsh-label-tertiary\);[^}]*font-size: 13px;/.test(sheet) &&
     /\.tool-activity \.tahead:is\(:hover, :focus-visible, \[aria-expanded="true"\]\) \.ta-icon \{ opacity: 0; \}/.test(sheet) &&
     /\.tool-activity \.ta-caret \{[^}]*left: 0;[^}]*opacity: 0;/.test(sheet) &&
+    /\.tool-activity\.multi \.ta-label \{[^}]*text-overflow: ellipsis;/.test(sheet) &&
     /\.tool-activity \.ta-summary \{[^}]*flex: 1 1 auto;[^}]*text-overflow: ellipsis;/.test(sheet) &&
     /\.tool-activity \.tahead\.running \.ta-label,\s*\.tool-activity \.tahead\.running \.ta-summary \{[\s\S]*?animation: dsh-text-shimmer/.test(sheet) &&
     /\.run-time\.active \.run-clock-text \{[\s\S]*?animation: dsh-text-shimmer/.test(sheet),
@@ -5403,14 +5404,15 @@ app.renderStoredTranscript(replayActivity, [
 ]);
 const replayActivities = replayActivity.querySelectorAll(".tool-activity");
 check(
-  "replayed every tool call as its own compact DSH row",
-  replayActivities.length === 3 &&
-    replayActivities[0].querySelector(".tahead").hidden === false &&
+  "grouped adjacent stored calls and kept commentary-separated steps apart",
+  replayActivities.length === 2 &&
+    String(replayActivities[0].className).includes("multi") &&
+    replayActivities[0].querySelector(".ta-label").textContent === "Read 2" &&
+    replayActivities[0].querySelector(".ta-summary").hidden === true &&
     replayActivities[0].querySelector(".tabody").hidden === true &&
-    replayActivities[0].querySelector(".ta-label").textContent === "Reading one.rs" &&
-    replayActivities[0].querySelector(".ta-summary").textContent === "src/one.rs" &&
-    replayActivities[1].querySelector(".ta-label").textContent === "Reading two.rs" &&
-    String(replayActivities[2].className).includes("single"),
+    String(replayActivities[1].className).includes("single") &&
+    replayActivities[1].querySelector(".ta-label").textContent === "Reading three.rs" &&
+    replayActivities[1].querySelector(".ta-summary").textContent === "src/three.rs",
   String(replayActivities.length),
 );
 const replayProgress = document.createElement("div");
@@ -5436,17 +5438,20 @@ check("refused remote tool images in previews", !unsafeCard.block.querySelector(
 
 // ---------- a run of tool calls ----------
 
-// Keep each progress update beside one expandable activity row.
+// Group consecutive calls beside one expandable activity row.
 console.log("a run of tool calls");
 app.state.currentActivity = null;
 elementFor("transcript").replaceChildren();
 const discovery = app.startTool("tool_search", '{"query":"docs"}');
 const remote = app.startTool("gateway__docs-v2_getContentFormatGuide", "{}");
 app.startTool("metrics__execute_nrql_query", "{}");
-check("summarized tool searches and MCP calls without wire identifiers",
-  discovery.activity.head.title.includes("Finding available tools") &&
-    discovery.activity.head.title.includes("docs") &&
+check("summarized grouped searches and MCP calls without wire identifiers",
+  discovery.activity === remote.activity &&
+    discovery.activity.tools.length === 3 &&
+    discovery.activity.label.textContent === "Searched tools 1 · MCP calls 2" &&
+    discovery.activity.summary.hidden === true &&
     !discovery.activity.head.title.includes("gateway__") &&
+    !discovery.activity.head.title.includes("metrics__") &&
     remote.block.querySelector(".tname").children[1].textContent === "Docs v2 get Content Format Guide" &&
     remote.block.querySelector(".tname").children[1].title === "gateway__docs-v2_getContentFormatGuide");
 app.state.currentActivity = null;
@@ -5455,22 +5460,20 @@ const activityRead = app.startTool("read", JSON.stringify({ path: "src/one.rs" }
 const activitySearch = app.startTool("grep", JSON.stringify({ pattern: "needle", path: "src" }));
 const activity = activityRead.activity;
 check(
-  "kept two adjacent calls as independent rows",
-  activity !== activitySearch.activity &&
-    activity.tools.length === 1 &&
-    activitySearch.activity.tools.length === 1 &&
+  "grouped two adjacent calls into one activity row",
+  activity === activitySearch.activity &&
+    activity.tools.length === 2 &&
     activityRead.block.parentNode === activity.body &&
-    activitySearch.block.parentNode === activitySearch.activity.body,
+    activitySearch.block.parentNode === activity.body,
 );
 check(
-  "showed each running call with its DSH title and summary",
+  "showed the group as ordered action counts without leaking a command or query",
   activity.head.hidden === false &&
     activity.body.hidden === true &&
-    activity.label.textContent === "Reading one.rs" &&
-    activity.summary.textContent === "src/one.rs" &&
-    activitySearch.activity.label.textContent === "Searching the project" &&
-    activitySearch.activity.summary.textContent.includes("needle") &&
+    activity.label.textContent === "Read 1 · Searched 1" &&
+    activity.summary.hidden === true &&
     activity.head.getAttribute("aria-label").includes("Running") &&
+    activity.head.getAttribute("aria-label").includes("2 tool calls") &&
     activity.head.getAttribute("role") === "button" &&
     activity.head.getAttribute("aria-expanded") === "false",
   `${activity.label.textContent} / ${activity.status.textContent}`,
@@ -5482,12 +5485,13 @@ check(
 app.finishTool(activityRead, "one", { elapsed: 4 });
 app.finishTool(activitySearch, "two", { elapsed: 7 });
 check(
-  "settled each call row without duplicating its summary",
+  "settled the group without changing its action counts",
   activity.head.hidden === false &&
     activity.body.hidden === true &&
     activity.head.classList.contains("running") === false &&
-    activitySearch.activity.head.classList.contains("running") === false,
+    activity.label.textContent === "Read 1 · Searched 1",
 );
+app.state.currentActivity = null;
 const activityFailure = app.startTool("edit", JSON.stringify({ path: "src/two.rs" }));
 app.finishTool(activityFailure, "oldText matched twice", { isError: true });
 check(
@@ -5497,6 +5501,7 @@ check(
     activityFailure.activity.head.classList.contains("error"),
   activityFailure.activity.head.getAttribute("aria-label"),
 );
+app.state.currentActivity = null;
 const stoppedCall = app.startTool("bash", JSON.stringify({ command: "sleep 30" }));
 app.finishTool(stoppedCall, "cancelled by the user", { isError: true });
 check(
@@ -5508,6 +5513,7 @@ check(
     !stoppedCall.activity.head.classList.contains("error"),
   stoppedCall.activity.head.getAttribute("aria-label"),
 );
+app.state.currentActivity = null;
 const activityRecovery = app.startTool("read", JSON.stringify({ path: "src/two.rs" }));
 app.finishTool(activityRecovery, "corrected", { elapsed: 3 });
 check(
@@ -5520,16 +5526,18 @@ check(
 );
 activity.head.onclick();
 check(
-  "opened the call's result in place",
+  "opened the grouped calls in place",
   activity.expanded === true &&
     activity.body.hidden === false &&
     activity.head.getAttribute("aria-expanded") === "true" &&
-    activityRead.expanded === true,
+    activity.body.contains(activityRead.block) &&
+    activity.body.contains(activitySearch.block) &&
+    activitySearch.pre.hidden === false,
 );
 activity.head.onkeydown?.({ key: " ", preventDefault() {} });
 check(
-  "closed the call row from the keyboard",
-  activity.expanded === false && activity.body.hidden === true && activityRead.expanded === false,
+  "closed the grouped calls from the keyboard",
+  activity.expanded === false && activity.body.hidden === true,
 );
 app.handleEvent({
   type: "message_update",

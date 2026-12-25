@@ -69,10 +69,10 @@ pub struct OAuthState {
 
 impl OAuthState {
     pub fn new(name: &str, config: &McpOAuth, resource_url: &str) -> Self {
-        let client = reqwest::Client::builder()
+        let client = crate::network::client_builder()
             .timeout(Duration::from_secs(30))
             .build()
-            .unwrap_or_default();
+            .unwrap_or_else(|_| crate::network::client());
         let token_file = token_path(name, resource_url);
         Self {
             name: name.to_string(),
