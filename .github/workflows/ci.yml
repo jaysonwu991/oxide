@@ -115,17 +115,9 @@ jobs:
         working-directory: editors/vscode
         run: pnpm run package
 
-  core:
-    name: core (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: windows
-            os: windows-latest
-          - name: macos
-            os: macos-15-intel
+  core-windows:
+    name: core (windows)
+    runs-on: windows-latest
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -134,7 +126,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: core-${{ matrix.name }}
+          key: core-windows
           workspaces: .
           cache-on-failure: true
       - uses: pnpm/action-setup@v4
@@ -160,17 +152,9 @@ jobs:
         working-directory: editors/vscode
         run: pnpm test
 
-  desktop:
-    name: desktop (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: windows
-            os: windows-latest
-          - name: macos
-            os: macos-15-intel
+  desktop-windows:
+    name: desktop (windows)
+    runs-on: windows-latest
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -179,7 +163,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: desktop-${{ matrix.name }}
+          key: desktop-windows
           workspaces: crates/desktop
           cache-on-failure: true
       - uses: pnpm/action-setup@v4
@@ -213,3 +197,59 @@ jobs:
           "$binary" --check
       - name: Check the desktop host contract
         run: node crates/desktop/check-shell.mjs
+
+  macos:
+    name: check (macos)
+    runs-on: macos-15-intel
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-verification
+          workspaces: .
+          cache-on-failure: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            crates/desktop/pnpm-lock.yaml
+            editors/vscode/pnpm-lock.yaml
+
+      - name: Install the desktop page dependencies
+        working-directory: crates/desktop
+        run: pnpm install --frozen-lockfile
+      - name: Install the VS Code extension dependencies
+        working-directory: editors/vscode
+        run: pnpm install --frozen-lockfile
+
+      - name: Test the core workspace
+        run: cargo test --locked
+
+      - name: Test Oxide Desktop
+        working-directory: crates/desktop
+        run: cargo test --locked
+      - name: Build the debug desktop app
+        working-directory: crates/desktop
+        run: cargo build --locked
+      - name: Check the engine contract
+        working-directory: crates/desktop
+        run: ../../target/debug/oxide-desktop --check
+      - name: Check the desktop host contract
+        run: node crates/desktop/check-shell.mjs
+
+      - name: Type check the VS Code extension
+        working-directory: editors/vscode
+        run: pnpm run check
+      - name: Test the VS Code extension
+        working-directory: editors/vscode
+        run: pnpm test
