@@ -99,8 +99,11 @@ The page's behavior is covered by `node crates/desktop/check-app.mjs`.
 
 Sidebar project names switch the composer to that project; the separate arrow
 folds its chats without switching. Right-click a project or saved chat to open
-its actions, including pin and archive. Pin/Unpin and Archive appear directly on hovered or keyboard-focused chat rows
-in both project groups and Recents. Right-click also offers these actions. The details preview is separate,
+its actions, including pin and archive. Idle Pin/Unpin and Archive controls
+appear directly on hovered or keyboard-focused chat rows in both project groups
+and Recents, with circular hover targets. A running row gives that trailing slot
+to its spinner instead, even when the row is selected or pointed at. Right-click
+also offers these actions. The details preview is separate,
 appears after a short hover delay, and never opens when an action button receives
 focus. Using these controls does not select the chat. Pinning keeps a chat ahead of
 unpinned chats in date order (manual ordering remains explicit); archiving removes
@@ -113,16 +116,22 @@ action and the sidebar scroll position. Temporarily narrowing the window clamps
 the sidebar without losing its preferred width. The project disclosure button
 resets generic icon padding so its SVG retains its full width.
 
-The navigation and project tree share one sidebar. New Chat, Projects (the local
-project directory), Code Review, Plugins and More have labeled icon rows. The
-Oxide heading returns Home to the project-independent welcome, preserving the
-conversation and composer draft being left. Settings and update access sit at
-the foot. Settings has its own navigation and a **Back to app** action. Projects
-and Plugins retain the chat sidebar; Plugins, Skills and MCP servers use
+The navigation and project tree share one sidebar. New Chat, Plugins and More
+have labeled icon rows, matching Codex Desktop; the local project directory and
+Code Review inbox remain available from More's command menu. The Oxide heading
+returns Home to the project-independent welcome, preserving the conversation
+and composer draft being left. Settings is a labeled row at the foot, with
+update access above it. Settings has its own navigation and a **Back to app**
+action. Projects and Plugins retain the chat sidebar; Plugins, Skills and MCP servers use
 horizontal navigation and fill the available content width, with installed
 plugins and marketplace controls under **Manage**. The All plugin view lists an
 installed plugin once. More opens beside its row without leaving the current
 destination; Escape dismisses it and returns keyboard focus to More.
+
+The transcript follows DeepSeek Harness's chat layout: its reading column adapts
+from 680px to 880px at 64% of the conversation pane, the composer is 32px wider,
+and the right-hand project summary is 310px wide. The conversation column stays
+centered between the sidebar and the summary without an extra rail-width gutter.
 
 Navigation selection follows the visible page. Reading a chat does not select
 New Chat; closing a destination clears its selection. Back returns from Projects
@@ -144,12 +153,37 @@ are discarded. Back and Escape return to the mounted conversation and its draft.
 
 Streaming events do not rebuild unchanged chat tabs or scroll their strip.
 Actual title/status changes retain the focused control and horizontal position.
-The sidebar uses sentence-case section labels, a borderless New Chat action,
-and neutral filled selection. Project folders reveal their disclosure arrow on
-hover or keyboard focus inside the same button, keeping the hit target stable.
+The sidebar uses sentence-case section labels without a visible Projects
+disclosure glyph, a borderless New Chat action, and neutral filled selection.
+The selected project keeps its filled row even when the pointer is elsewhere.
+Project folders reveal their disclosure arrow on hover or keyboard focus inside
+the same button, keeping the hit target stable.
 Scheduled threads show a static waiting clock in both project groups and Recents;
 admission replaces it with the running spinner. Sidebar refreshes index live run
 states once and reuse the same session listing for both views.
+
+Transcript messages use DeepSeek Harness's interaction grammar. User messages
+are right-aligned 20px-radius bubbles capped at 70.2% of the reading column with
+Copy revealed under the latest message or on hover; assistant prose is unsigned
+14/24 text with 16px block gaps. Consecutive process rows sit 4px apart and keep
+their 24px disclosure line quiet until hover, when the tool glyph becomes a
+chevron. Running rows and the running status use the DSH shimmer treatment; the
+status disappears when the turn finishes. The 34px back-to-bottom control floats
+at the transcript's right edge and returns only the transcript to following mode.
+
+The composer follows DSH's source-editor contract: Markdown stays literal while
+it is typed, newlines are ordinary text, and indentation/list/heading shortcuts
+do not transform the draft. `@path` mentions render as atomic blue inline chips
+with the DSH hover pill, while the rest of the draft remains plain 14/24 text
+inside the 28px-radius input card. Sending and recalling still carry the exact
+Markdown source.
+
+Tool calls use one expandable process row per call rather than collapsing
+adjacent calls into a count. Each row shows its business icon, title, summary
+and settled state; its icon becomes a disclosure chevron on hover and opening
+the row expands the result in place. Running rows shimmer across title and
+summary, failed rows keep the failure line and error tone, and cancelled calls
+show Stopped instead of being reported as execution failures.
 
 Unchanged sidebar refreshes retain their nodes and open menus. Overlapping
 session listings accept only the latest response, preventing an older result

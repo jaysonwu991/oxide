@@ -1038,14 +1038,23 @@ function runDuration(ms) {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-/// Each turn's own elapsed line, in its own conversation: two threads can be
-/// running at once, and the one the reader is not reading keeps its clock with
-/// the reply it is writing.
+/// Each running turn's own status line, in its own conversation: two threads
+/// can run at once, and the one the reader is not reading keeps its clock with
+/// the reply it is writing. A completed turn drops the tail status, as DeepSeek
+/// Harness does.
 function runClock(record) {
   if (!record.clock) {
     const node = document.createElement("div");
     node.className = "run-time";
     node.setAttribute("role", "timer");
+    const icon = document.createElement("span");
+    icon.className = "run-clock-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8.844 13.742C8.967 12.328 8.45 10.4 8.45 9.65C8.45 8.94 8.88 8.43 9.6 8.43C11.285 8.43 12.106 8.281 12.685 8.104C13.71 7.791 14.585 6.768 15.055 5.945C15.137 5.803 14.99 5.641 14.829 5.671C13.829 5.86 12.828 5.376 11.827 4.978C10.659 4.514 9.491 4.707 8.935 4.876C8.805 4.915 8.658 4.819 8.636 4.686C8.468 3.643 7.405 2.615 5.498 2.238C4.54 2.048 3.748 1.574 3.347 1.202C3.252 1.113 3.088 1.125 3.03 1.242C2.628 2.059 2.168 3.82 5.248 6.115C5.82 6.494 6.31 6.785 6.574 7.637C6.72 8.104 6.157 9.168 6.061 9.368C5.157 11.27 5.089 12.19 4.926 13.742" stroke="currentColor" stroke-width="1"/></svg>';
+    const text = document.createElement("span");
+    text.className = "run-clock-text";
+    node.append(icon, text);
+    record.clockText = text;
     record.clock = node;
   }
   return record.clock;
@@ -1054,9 +1063,10 @@ function runClock(record) {
 function paintRunClock() {
   for (const record of threads.values()) {
     if (!record.runStartedAt) continue;
-    // A finished turn's line is the one it already painted: a transcript rebuilt
-    // from the store does not grow a clock for a turn nobody is running.
-    if (!record.busy && !record.clock) continue;
+    if (!record.busy) {
+      if (record.clock) record.clock.hidden = true;
+      continue;
+    }
     const active = record.busy;
     const clock = runClock(record);
     const transcript = transcriptFor(record);
@@ -1066,12 +1076,11 @@ function paintRunClock() {
       transcript.appendChild(clock);
     }
     clock.hidden = false;
+    clock.classList.toggle("active", active);
     const elapsed = active ? Date.now() - record.runStartedAt : record.runElapsed;
-    clock.textContent = t(
-      active ? "run.workingFor" : "run.workedFor",
-      active ? "Working for {duration}" : "Worked for {duration}",
-      { duration: runDuration(elapsed) },
-    );
+    const label = t("run.workingFor", "Working for {duration}", { duration: runDuration(elapsed) });
+    if (record.clockText) record.clockText.textContent = label;
+    else clock.textContent = label;
     if (record === visibleThread()) scrollDown(transcript);
   }
 }
@@ -1087,6 +1096,7 @@ function startRunClock(record = paintingThread()) {
 
 function finishRunClock(record = paintingThread()) {
   if (record.runStartedAt) record.runElapsed = Math.max(0, Date.now() - record.runStartedAt);
+  if (record.clock) record.clock.hidden = true;
   const running = [...threads.values()].some((entry) => entry.runStartedAt && entry.busy);
   if (!running && runClockTimer) {
     clearInterval(runClockTimer);
@@ -4029,6 +4039,8 @@ function bubble(kind, text, attachments = [], phase = "final_answer") {
   const wrap = document.createElement("div");
   wrap.className = `msg ${kind}${kind === "assistant" ? ` ${phase}` : ""}`;
   wrap.chatAttachments = attachments;
+  const surface = document.createElement("div");
+  surface.className = "bubble";
   const body = document.createElement("div");
   body.className = "body";
   paintMarkdown(body, text);
@@ -4043,28 +4055,43 @@ function bubble(kind, text, attachments = [], phase = "final_answer") {
     }
     body.appendChild(strip);
   }
-  wrap.append(speakerLabel(kind), body);
+  surface.appendChild(body);
+  wrap.appendChild(surface);
+  if (kind === "user" || phase === "final_answer") {
+    wrap.appendChild(messageActions(kind, () => text));
+  }
   return wrap;
 }
 
-/// The speaker line a message carries. The assistant's is the app's own mark
-/// beside its name, drawn rather than typed — and a `user` label is left to the
-/// sheet, which hides it.
-function speakerLabel(kind) {
-  const label = document.createElement("div");
-  label.className = "label";
-  if (kind !== "assistant") {
-    label.textContent = t("ui.you", "you");
-    return label;
-  }
-  const mark = document.createElement("span");
-  mark.className = "label-mark";
-  mark.setAttribute("aria-hidden", "true");
-  mark.innerHTML = ICONS.mark;
-  const name = document.createElement("span");
-  name.textContent = "Oxide";
-  label.append(mark, name);
-  return label;
+function messageActions(kind, textFor) {
+  const row = document.createElement("div");
+  row.className = "message-actions";
+  row.dataset.clock = kind === "user" ? "start" : "end";
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "message-action message-copy";
+  copy.title = t("ui.copy", "Copy");
+  copy.setAttribute("aria-label", copy.title);
+  copy.innerHTML = ICONS.copy;
+  let reset = null;
+  copy.onclick = async (event) => {
+    event?.stopPropagation?.();
+    const text = typeof textFor === "function" ? textFor() : textFor;
+    if (!String(text || "").trim() || !(await copyText(String(text)))) return;
+    clearTimeout(reset);
+    copy.innerHTML = ICONS.check;
+    copy.title = t("ui.copied", "Copied");
+    copy.setAttribute("aria-label", copy.title);
+    copy.classList.add("copied");
+    reset = setTimeout(() => {
+      copy.innerHTML = ICONS.copy;
+      copy.title = t("ui.copy", "Copy");
+      copy.setAttribute("aria-label", copy.title);
+      copy.classList.remove("copied");
+    }, 1600);
+  };
+  row.appendChild(copy);
+  return row;
 }
 
 /// Scrolls a transcript to its newest line. The one on screen unless a caller
@@ -4179,6 +4206,23 @@ function referenceRanges(text) {
     }
   }
   return ranges;
+}
+
+/// DeepSeek Harness keeps composer Markdown as source instead of formatting it
+/// live. Newlines remain ordinary text and references are atomic inline chips;
+/// the renderer therefore escapes everything else verbatim.
+function renderComposerSource(text) {
+  const source = String(text ?? "");
+  const ranges = referenceRanges(source);
+  let html = "";
+  let cursor = 0;
+  for (const [start, end] of ranges) {
+    html += escapeHtml(source.slice(cursor, start));
+    const reference = source.slice(start, end);
+    html += `<span class="file-reference" contenteditable="false" title="${escapeHtml(reference)}"><span class="file-reference-mark" aria-hidden="true">@</span><span class="file-reference-label">${escapeHtml(reference.slice(1))}</span></span>`;
+    cursor = end;
+  }
+  return html + escapeHtml(source.slice(cursor));
 }
 
 // The caret a read of the rendered composer marks its position with, and the
@@ -4330,9 +4374,15 @@ function readMarkdown(surface, point = null) {
   return written.replaceAll(TAIL_NEWLINE, "\n");
 }
 
-// One rendered, editable surface. The value/selection facade keeps completion,
-// recall and sending on Markdown while the browser edits the rendered nodes.
-function installMarkdownInput(editor, render, handlesTab = () => true) {
+function readPlainInput(surface, point = null) {
+  const marked = markdownToText(surface, point).replace(/\u00a0/g, " ");
+  const caret = marked.indexOf(CARET);
+  return caret < 0 ? marked : marked.slice(0, caret) + marked.slice(caret + CARET.length);
+}
+
+// One editable source surface. The value/selection facade keeps completion,
+// recall and sending on the exact Markdown text while references stay atomic.
+function installMarkdownInput(editor, render) {
   let source = "";
   let painted = "";
   let composing = false;
@@ -4343,7 +4393,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   const marker = CARET;
 
   function read(point = null) {
-    return readMarkdown(editor, point);
+    return readPlainInput(editor, point);
   }
 
   function selectionOffset(end) {
@@ -4423,45 +4473,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
 
   function paint(caret = null) {
     editor.style.height = "auto";
-    // Markdown ignores trailing blank lines. Keep the editable suffix outside
-    // its renderer, with a final caret stop outside any link or code span.
-    const trailingWhitespace = source.match(/\s*$/)[0];
-    const beforeTrailing = source.length - trailingWhitespace.length;
-    const trailingLineStart = source.lastIndexOf("\n", beforeTrailing - 1) + 1;
-    const trailingLine = source.slice(trailingLineStart, beforeTrailing);
-    const trailing = trailingWhitespace.includes("\n")
-      || (source && source.trim() === "")
-      || /^[ \t]*>$/.test(trailingLine)
-      ? trailingWhitespace
-      : "";
-    let split = source.length - trailing.length;
-    const lineStart = source.lastIndexOf("\n", split - 1) + 1;
-    const line = source.slice(lineStart, split);
-    // A list or heading marker is a block only after its separator is typed.
-    // That separator is whitespace, so it belongs to the rendered block rather
-    // than the editable tail; otherwise "- " briefly paints as plain text.
-    const markerOnly =
-      /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+(?:\[[ xX]\])?[ \t]*)?$/.test(line) ||
-      /^[ \t]*#{1,6}[ \t]*$/.test(line);
-    if (markerOnly) split += /^[ \t]+/.exec(trailing)?.[0].length || 0;
-    const body = source.slice(0, split);
-    const whitespace = source.slice(split);
-    editor.innerHTML = body ? render(body) : "";
-    if ((whitespace || (source && !editor.textContent)) && document.createTextNode) {
-      const tail = document.createElement("span");
-      tail.setAttribute("data-editor-tail", "");
-      const afterList = ["UL", "OL"].includes(editor.lastChild?.tagName);
-      tail.appendChild(document.createTextNode(afterList ? whitespace.slice(1) : whitespace));
-      if (afterList) tail.setAttribute("data-editor-list-tail", "");
-      const last = editor.lastChild;
-      const container = last?.tagName === "P" ? last : editor;
-      container.appendChild(tail);
-      if (whitespace.includes("\n")) {
-        const padding = document.createElement("br");
-        padding.setAttribute("data-editor-padding", "");
-        container.appendChild(padding);
-      }
-    }
+    editor.innerHTML = source ? render(source) : "";
     painted = editor.innerHTML;
     savedStart = savedEnd = caret ?? source.length;
     if (caret !== null) select(caret);
@@ -4515,127 +4527,13 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     history.splice(0, history.length, ...(saved?.entries || [source]));
     historyIndex = saved?.index ?? 0;
   };
-  function leaveInlineCode(direction) {
-    const selection = window.getSelection?.();
-    if (!selection?.rangeCount || !selection.isCollapsed || !editor.contains(selection.focusNode)) return false;
-    const node = selection.focusNode;
-    const code = (node.nodeType === 3 ? node.parentElement : node)?.closest?.("code");
-    if (!code || code.parentElement?.tagName === "PRE") return false;
-    const edge = document.createRange();
-    edge.selectNodeContents(code);
-    if (direction > 0) edge.setStart(node, selection.focusOffset);
-    else edge.setEnd(node, selection.focusOffset);
-    if (edge.toString() !== "") return false;
-    // Place the caret outside the element, past the hidden Markdown delimiter.
-    // A text offset at the same visible position still belongs to the code.
-    if (direction > 0) edge.setStartAfter(code);
-    else edge.setStartBefore(code);
-    edge.collapse(true);
-    selection.removeAllRanges();
-    selection.addRange(edge);
-    savedStart = savedEnd = selectionOffset(false);
-    return true;
-  }
-  function lineBreakEdit(start, end) {
-    if (start !== end) return { start, end, text: "\n" };
-    const lineStart = source.lastIndexOf("\n", start - 1) + 1;
-    const lineEnd = source.indexOf("\n", start);
-    const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
-    // A quote is a block in Markdown too. A soft break in one stays in the
-    // quote, so the next line carries the same prefix into the renderer.
-    const quote = /^([ \t]*>[ \t]?)/.exec(line);
-    if (quote) return { start, end, text: `\n${quote[1]}` };
-    if (source.slice(start).trim() !== "") return { start, end, text: "\n" };
-    // A list item carries on into the next one, the way the native composer
-    // does; an item with nothing in it is the way out. Leaving removes that
-    // item's marker rather than leaving an orphan bullet behind the caret.
-    const item = /^([ \t]*(?:[-*+]|(\d+)[.)])[ \t]+)(\[[ xX]\][ \t]+)?(.*)$/.exec(line);
-    if (!item) return { start, end, text: "\n" };
-    if (!item[4].trim()) return { start: lineStart, end, text: "" };
-    const prefix = item[2] == null ? item[1] : item[1].replace(/\d+/, String(Number(item[2]) + 1));
-    return { start, end, text: `\n${prefix}${item[3] ? "[ ] " : ""}` };
-  }
   function insertLineBreak() {
     const start = selectionOffset(false);
     const end = selectionOffset(true);
-    const edit = lineBreakEdit(start, end);
-    source = source.slice(0, edit.start) + edit.text + source.slice(edit.end);
+    source = source.slice(0, start) + "\n" + source.slice(end);
     remember();
-    paint(edit.start + edit.text.length);
+    paint(start + 1);
     editor.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-  function indentList(direction) {
-    const start = selectionOffset(false);
-    const end = selectionOffset(true);
-    if (start !== end) return false;
-    const lineStart = source.lastIndexOf("\n", start - 1) + 1;
-    const lineEnd = source.indexOf("\n", start);
-    const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
-    const item = listItem(line);
-    if (!item) return false;
-    if (direction > 0) {
-      const previousEnd = lineStart - 1;
-      const previousStart = source.lastIndexOf("\n", previousEnd - 1) + 1;
-      const previous = previousEnd >= 0 ? listItem(source.slice(previousStart, previousEnd)) : null;
-      if (!previous || previous.indent > item.indent) return true;
-      source = source.slice(0, lineStart) + "  " + source.slice(lineStart);
-      remember();
-      paint(start + 2);
-    } else {
-      const indent = /^[ \t]*/.exec(line)[0];
-      const remove = Math.min(2, indent.length);
-      if (!remove) return true;
-      source = source.slice(0, lineStart) + source.slice(lineStart + remove);
-      remember();
-      paint(Math.max(lineStart, start - remove));
-    }
-    editor.dispatchEvent(new Event("input", { bubbles: true }));
-    return true;
-  }
-  function adjustHeading(direction) {
-    const start = selectionOffset(false);
-    const end = selectionOffset(true);
-    if (start !== end) return false;
-    const lineStart = source.lastIndexOf("\n", start - 1) + 1;
-    const lineEnd = source.indexOf("\n", start);
-    const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
-    const heading = /^([ \t]*)(#{1,6})[ \t]+/.exec(line);
-    if (!heading) return false;
-    const level = heading[2].length;
-    const next = direction > 0 ? Math.min(6, level + 1) : level - 1;
-    const prefix = heading[1] + "#".repeat(Math.max(0, next)) + (next > 0 ? " " : "");
-    source = source.slice(0, lineStart) + prefix + source.slice(lineStart + heading[0].length);
-    const delta = prefix.length - heading[0].length;
-    remember();
-    paint(Math.max(lineStart, start + delta));
-    editor.dispatchEvent(new Event("input", { bubbles: true }));
-    return true;
-  }
-  function taskPrefix(start) {
-    const lineStart = source.lastIndexOf("\n", start - 1) + 1;
-    const lineEnd = source.indexOf("\n", start);
-    const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
-    const match = /^([ \t]*)\[([ xX]?)\]$/.exec(line);
-    if (!match || (lineEnd >= 0 && start !== lineEnd)) return null;
-    return { lineStart, indent: match[1], checked: match[2].toLowerCase() === "x" };
-  }
-  function emptyBlockAt(start) {
-    const lineStart = source.lastIndexOf("\n", start - 1) + 1;
-    const lineEnd = source.indexOf("\n", start);
-    const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
-    const atLineEnd = start === (lineEnd < 0 ? source.length : lineEnd);
-    if (atLineEnd && /^[ \t]*(?:>[ \t]*|#{1,6}[ \t]*)$/.test(line)) {
-      return { start: lineStart, end: lineEnd < 0 ? source.length : lineEnd + 1 };
-    }
-    const before = source.slice(0, start);
-    const openEnd = before.endsWith("\n") ? before.length - 1 : before.length;
-    const openStart = source.lastIndexOf("\n", openEnd - 1) + 1;
-    const fence = /^\s*(`{3,}|~{3,})[ \t]*[\w+.#-]*\s*$/.exec(source.slice(openStart, openEnd));
-    if (!fence || (start !== lineStart && start !== openEnd)) return null;
-    const closeEnd = source.indexOf("\n", start);
-    const next = source.slice(start, closeEnd < 0 ? source.length : closeEnd);
-    const close = isFenceEnd(next, fence[1]) ? (closeEnd < 0 ? source.length : closeEnd + 1) : start;
-    return { start: openStart, end: close };
   }
   editor.addEventListener("beforeinput", (event) => {
     if (composing || event.isComposing) return;
@@ -4655,29 +4553,6 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         const last = read({ node: target.endContainer, offset: target.endOffset }).indexOf(marker);
         if (first >= 0 && last >= first) { start = first; end = last; }
       }
-      if (event.inputType === "deleteContentBackward" && start === end) {
-        const empty = emptyBlockAt(start);
-        if (empty) {
-          event.preventDefault();
-          source = source.slice(0, empty.start) + source.slice(empty.end);
-          remember();
-          paint(empty.start);
-          editor.dispatchEvent(new Event("input", { bubbles: true }));
-          return;
-        }
-        const lineStart = source.lastIndexOf("\n", start - 1) + 1;
-        const lineEnd = source.indexOf("\n", start);
-        const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
-        const item = LIST_ITEM.exec(line);
-        if (item && start === lineStart + item[1].length) {
-          event.preventDefault();
-          source = source.slice(0, lineStart) + source.slice(start);
-          remember();
-          paint(lineStart);
-          editor.dispatchEvent(new Event("input", { bubbles: true }));
-          return;
-        }
-      }
       if (start === end) {
         if (event.inputType.endsWith("Backward")) {
           const count = event.inputType === "deleteWordBackward"
@@ -4690,7 +4565,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         }
       }
       let referenceDeleted = false;
-      // Read rendered references so code spans and ordinary @ text stay editable.
+      // References behave as atomic chips, as they do in DeepSeek Harness.
       for (const reference of editor.querySelectorAll(".file-reference")) {
         const first = read({ node: reference, offset: 0 }).indexOf(marker);
         const last = read({ node: reference, offset: reference.childNodes.length }).indexOf(marker);
@@ -4709,23 +4584,8 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
       return;
     }
     if (!["insertText", "insertLineBreak", "insertParagraph"].includes(event.inputType)) return;
-    if (event.inputType === "insertText" && event.data === " ") leaveInlineCode(1);
-    if (event.inputType === "insertText" && event.data === " ") {
-      const start = selectionOffset(false);
-      const task = taskPrefix(start);
-      if (task && start === selectionOffset(true)) {
-        event.preventDefault();
-        const prefix = `${task.indent}- [${task.checked ? "x" : " "}] `;
-        const caret = task.lineStart + prefix.length;
-        source = source.slice(0, task.lineStart) + prefix + source.slice(start);
-        remember();
-        paint(caret);
-        editor.dispatchEvent(new Event("input", { bubbles: true }));
-        return;
-      }
-    }
-    // Applying text to the Markdown model avoids inheriting a code/bold span
-    // when the caret is immediately after its closing delimiter.
+    // The source projection is edited directly, so delimiters never inherit a
+    // rendered code or emphasis style.
     event.preventDefault();
     if (event.inputType === "insertLineBreak" || event.inputType === "insertParagraph") {
       insertLineBreak();
@@ -4749,43 +4609,13 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
       insertLineBreak();
       return;
     }
-    if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey && handlesTab()) {
-      const direction = event.shiftKey ? -1 : 1;
-      if (indentList(direction) || adjustHeading(direction)) {
-        event.preventDefault();
-        return;
-      }
-    }
-    if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
-        ["ArrowLeft", "ArrowRight"].includes(event.key) && leaveInlineCode(event.key === "ArrowRight" ? 1 : -1)) {
-      event.preventDefault();
-      return;
-    }
+    // A Tab with no completion is left to native focus traversal, and arrows
+    // move across the source and its atomic references without a Markdown mode.
     if (!(event.metaKey || event.ctrlKey) || !["z", "y"].includes(event.key.toLowerCase())) return;
     event.preventDefault();
     travelHistory(event.key.toLowerCase() === "y" || event.shiftKey);
   });
-  editor.addEventListener("click", (event) => {
-    const box = event.target?.closest?.("input[data-editor-task]");
-    if (!box || !editor.contains(box)) return;
-    const marked = read({ node: box, offset: 0 }).indexOf(CARET);
-    let at = -1;
-    for (let distance = 0; marked >= 0 && distance <= 4 && at < 0; distance += 1) {
-      at = [marked - distance, marked + distance].find(
-        (index) => index >= 0 && /^\[[ xX]\]/.test(source.slice(index)),
-      ) ?? -1;
-    }
-    if (at < 0 || source[at] !== "[") return;
-    event.preventDefault();
-    event.stopPropagation();
-    const checked = source[at + 1].toLowerCase() !== "x";
-    source = source.slice(0, at + 1) + (checked ? "x" : " ") + source.slice(at + 2);
-    remember();
-    paint();
-    editor.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  // Native Edit-menu clipboard events operate on the rendered DOM. Keep their
-  // selection and deletion anchored to the Markdown model instead.
+  // Native Edit-menu clipboard events operate on the source projection.
   editor.addEventListener("copy", (event) => {
     if (composing) return;
     const selected = selectedMarkdown();
@@ -5704,13 +5534,18 @@ function ensureAssistant() {
   if (state.currentAssistant) return state.currentAssistant;
   const wrap = document.createElement("div");
   wrap.className = `msg assistant ${state.assistantPhase}`;
-  const label = speakerLabel("assistant");
+  const surface = document.createElement("div");
+  surface.className = "bubble";
   const body = document.createElement("div");
   body.className = "body";
-  wrap.append(label, body);
+  surface.appendChild(body);
+  wrap.appendChild(surface);
   runTranscript().appendChild(wrap);
-  state.currentAssistant = { wrap, body, text: "", phase: state.assistantPhase };
-  return state.currentAssistant;
+  const assistant = { wrap, body, text: "", phase: state.assistantPhase };
+  assistant.actions = messageActions("assistant", () => assistant.text || "");
+  if (assistant.phase === "final_answer") wrap.appendChild(assistant.actions);
+  state.currentAssistant = assistant;
+  return assistant;
 }
 
 function setAssistantPhase(phase) {
@@ -5720,6 +5555,9 @@ function setAssistantPhase(phase) {
   assistant.phase = phase === "final_answer" ? "final_answer" : "commentary";
   assistant.wrap.classList.toggle("commentary", assistant.phase === "commentary");
   assistant.wrap.classList.toggle("final_answer", assistant.phase === "final_answer");
+  if (assistant.phase === "final_answer" && assistant.actions && !assistant.actions.parentNode) {
+    assistant.wrap.appendChild(assistant.actions);
+  }
 }
 
 function appendText(delta) {
@@ -6008,9 +5846,11 @@ function createToolActivity(transcript) {
   mark.setAttribute("aria-hidden", "true");
   const label = document.createElement("span");
   label.className = "ta-label";
+  const summary = document.createElement("span");
+  summary.className = "ta-summary";
   const status = document.createElement("span");
   status.className = "ta-state";
-  head.append(mark, label, status, caret);
+  head.append(mark, label, summary, status, caret);
   head.setAttribute("role", "button");
   head.tabIndex = 0;
   const body = document.createElement("div");
@@ -6023,6 +5863,7 @@ function createToolActivity(transcript) {
     body,
     mark,
     label,
+    summary,
     status,
     tools: [],
     expanded: false,
@@ -6039,7 +5880,8 @@ function createToolActivity(transcript) {
 
 function paintToolActivity(activity) {
   const count = activity.tools.length;
-  const failed = activity.tools.filter((tool) => tool.isError).length;
+  const failed = activity.tools.filter((tool) => tool.isError && !tool.stopped).length;
+  const stopped = activity.tools.filter((tool) => tool.stopped).length;
   const running = activity.tools.findLast((tool) => !tool.done);
   const current = running || activity.tools.at(-1);
   const counts = toolActivitySummary(activity.tools.map((tool) => tool.name));
@@ -6055,28 +5897,46 @@ function paintToolActivity(activity) {
   activity.block.classList.toggle("single", count === 1);
   activity.block.classList.toggle("multi", count > 1);
   activity.block.classList.toggle("failed", failed > 0);
+  activity.block.classList.toggle("stopped", stopped > 0);
+  activity.head.classList.toggle("running", Boolean(running));
+  activity.head.classList.toggle("error", failed > 0);
+  activity.head.classList.toggle("stopped", stopped > 0);
   activity.head.hidden = false;
   activity.body.hidden = !activity.expanded;
   activity.head.setAttribute("aria-expanded", String(activity.expanded));
   activity.label.textContent = activity.expanded ? counts : action;
+  const summaryText = count === 1 && current ? toolSummary(current.name, current.args).text : counts;
+  activity.summary.textContent = summaryText;
+  activity.summary.hidden = !summaryText;
   activity.mark.innerHTML = toolDisplayIcon(current.name);
-  activity.status.textContent = failures;
-  activity.status.hidden = !failures;
-  activity.head.setAttribute("aria-label", [summary, action, running && t("ui.running", "Running"), toggle].filter(Boolean).join(" · "));
-  activity.head.title = [counts, failures, toggle].filter(Boolean).join(" · ");
+  const settlement = stopped
+    ? t("ui.stopped", "Stopped")
+    : failures
+      ? count === 1 ? t("ui.failed", "Failed") : failures
+      : count === 1 && current?.done && current.tstate?.textContent
+        ? current.tstate.textContent
+        : "";
+  activity.status.textContent = settlement;
+  activity.status.hidden = !settlement;
+  activity.head.setAttribute("aria-label", [summary, action, summaryText, running && t("ui.running", "Running"), settlement, toggle].filter(Boolean).join(" · "));
+  activity.head.title = [action, summaryText, settlement, toggle].filter(Boolean).join(" · ");
 }
 
 function toggleToolActivity(activity) {
   activity.expanded = !activity.expanded;
+  if (activity.tools.length === 1) {
+    const tool = activity.tools[0];
+    if (tool.done) {
+      tool.expanded = activity.expanded;
+      paintTool(tool);
+    }
+  }
   paintToolActivity(activity);
 }
 
 function placeTool(tool, transcript = runTranscript()) {
-  let activity = state.currentActivity;
-  if (!activity) {
-    activity = createToolActivity(transcript);
-    state.currentActivity = activity;
-  }
+  const activity = createToolActivity(transcript);
+  state.currentActivity = activity;
   tool.activity = activity;
   activity.tools.push(tool);
   activity.body.appendChild(tool.block);
@@ -6294,14 +6154,18 @@ function finishTool(tool, output, { isError = false, diff = null, elapsed = 0, a
     tool.pull.hidden = false;
   }
   tool.block.classList.remove("running");
-  if (isError) tool.block.classList.add("error");
+  tool.stopped = isError && /^(?:error:\s*)?cancelled by the user\b/i.test(output || "");
+  if (isError && !tool.stopped) tool.block.classList.add("error");
+  if (tool.stopped) tool.block.classList.add("stopped");
   tool.quiet =
     !isError &&
     (tool.name === "grep" || tool.name === "find") &&
     /^(?:No matches found|No files found matching pattern)\s*$/.test(tool.full);
   if (tool.quiet) tool.block.classList.add("quiet");
   const counts = diff ? diffCounts(diff.text) : "";
-  tool.tstate.textContent = tool.quiet
+  tool.tstate.textContent = tool.stopped
+    ? t("ui.stopped", "Stopped")
+    : tool.quiet
     ? t("ui.0Matches", "0 matches{value0}", { value0: elapsed ? ` · ${formatDuration(elapsed)}` : "" })
     : isError
       ? "Failed"
@@ -11122,11 +10986,11 @@ function paintNavigation() {
   const settings = !el("settings-modal").hidden;
   const customizing = !el("customize-page").hidden;
   const reviewing = !el("pulls-page").hidden;
-  const page = reviewing ? "rail-review" : customizing ? "rail-plugins" : settings ? "settings" : projects ? "rail-projects"
+  const page = reviewing || projects ? null : customizing ? "rail-plugins" : settings ? "settings"
     : view.project && (view.session || visibleThread().busy) ? null : "rail-home";
-  for (const id of ["rail-home", "rail-projects", "rail-review", "rail-plugins", "settings"]) {
-    if (id === page) el(id).setAttribute("aria-current", "page");
-    else el(id).removeAttribute("aria-current");
+  for (const id of ["rail-home", "rail-plugins", "settings"]) {
+    if (id === page) el(id)?.setAttribute("aria-current", "page");
+    else el(id)?.removeAttribute("aria-current");
   }
   el("nav-back").disabled = !reviewing && !projects && !settings && !customizing && state.navIndex <= 0;
   el("nav-forward").disabled = state.navIndex >= state.navStack.length - 1;
@@ -11523,6 +11387,7 @@ function commandActions() {
     { id: "split-terminal-right", label: t("settings.actionSplitTerminalRight", "Split terminal right"), hint: "mod+d", run: () => void splitTerminal("row") },
     { id: "split-terminal-down", label: t("settings.actionSplitTerminalDown", "Split terminal down"), hint: "mod+shift+d", run: () => void splitTerminal("column") },
     { id: "review", label: t("menu.review", "Review the changes"), hint: null, run: () => openRepositoryChanges() },
+    { id: "code-review", label: t("sidebar.codeReview", "Code Review"), hint: null, run: () => openPulls() },
     { id: "find", label: t("menu.findInChat", "Find in this chat"), hint: "mod+f", run: () => openFind() },
     { id: "activity", label: t("menu.activity", "Activity…"), hint: null, run: () => openActivity() },
     { id: "archived", label: t("menu.archivedChats", "Archived chats…"), hint: null, run: () => openArchived() },
@@ -15039,7 +14904,6 @@ function init() {
     control.innerHTML = ICONS[icon];
     if (id !== "plugins-refresh") control.appendChild(label);
   }
-  el("rail-review").onclick = openPulls;
   el("pulls-refresh").onclick = openPulls;
   el("pulls-search").oninput = renderPulls;
   el("pulls-search").addEventListener("keydown", (event) => {
@@ -15052,10 +14916,6 @@ function init() {
   });
   el("settings-back").onclick = closeSettings;
   el("rail-plugins").onclick = () => openCustomize("plugins");
-  el("rail-projects").onclick = () => {
-    if (el("projects-page").hidden) openProjectDirectory();
-    else { closeProjectDirectory(); el("rail-projects").focus(); }
-  };
   el("projects-filter").oninput = renderProjectDirectory;
   el("projects-sort").onclick = () => { projectsOldestFirst = !projectsOldestFirst; renderProjectDirectory(); };
   el("projects-page-create").onclick = openCreateProject;
@@ -15083,8 +14943,7 @@ function init() {
   };
   installMarkdownInput(
     el("prompt"),
-    (text) => renderMarkdown(text, true),
-    () => !atOpen() && !state.paletteOpen && !state.prediction,
+    renderComposerSource,
   );
   initSidebarResize();
   initPanelResize();
@@ -15117,7 +14976,6 @@ function init() {
   // The language is the core's to resolve, so the page asks before it paints
   // anything of its own; the markup it was authored in stands until then.
   void loadLanguage();
-  el("projects-collapse-icon").innerHTML = ICONS.caret;
   setProjectsCollapsed(state.projectsCollapsed);
   el("projects-collapse").onclick = () => setProjectsCollapsed(!state.projectsCollapsed);
   el("projects-options").onclick = () => openOrganizeMenu(el("projects-options"));
@@ -15884,8 +15742,8 @@ function init() {
         return;
       }
       if (!modalOpen) {
-        if (!el("pulls-page").hidden) { closePulls(); return; }
-        if (!el("projects-page").hidden) { closeProjectDirectory(); el("rail-projects").focus(); }
+        if (!el("pulls-page").hidden) { closePulls(); el("rail-more")?.focus(); return; }
+        if (!el("projects-page").hidden) { closeProjectDirectory(); el("rail-more")?.focus(); }
         closeReview();
       }
       return;
@@ -16366,7 +16224,10 @@ function startTitleMarquee(row, name) {
   if (!visible || full <= visible) return;
   let reserve = 0;
   const nameRight = name.getBoundingClientRect?.().right;
-  for (const action of row.querySelectorAll(".row-thread-action, .session-run, .session-pull")) {
+  const trailing = row.classList.contains("running")
+    ? ".session-run, .session-pull"
+    : ".row-thread-action, .session-pull";
+  for (const action of row.querySelectorAll(trailing)) {
     const bounds = action.getBoundingClientRect?.();
     if (bounds?.width > 0 && Number.isFinite(nameRight) && bounds.left < nameRight) {
       reserve = Math.max(reserve, nameRight - bounds.left + 4);
@@ -17326,7 +17187,7 @@ async function renderProjectsTree() {
     appendSidebarPin(row, session);
     row.appendChild(name);
     const pull = pullOf(session);
-    if (pull) {
+    if (pull && !runStates.has(session.id)) {
       const mark = document.createElement("span");
       mark.className = `recent-pull state-${pull.state || "unknown"}`;
       mark.title = pullTitle(pull);
