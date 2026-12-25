@@ -133,8 +133,10 @@ destination; Escape dismisses it and returns keyboard focus to More.
 
 The transcript follows DeepSeek Harness's chat layout: its reading column adapts
 from 680px to 880px at 64% of the conversation pane, the composer is 32px wider,
-and the right-hand project summary is 310px wide. The conversation column stays
-centered between the sidebar and the summary without an extra rail-width gutter.
+and the right-hand project summary is 310px wide. Its top facts row shares the
+composer's width and outline, so the two surfaces meet as one continuous rounded
+card. The conversation column stays centered between the sidebar and the summary
+without an extra rail-width gutter.
 
 Navigation selection follows the visible page. Reading a chat does not select
 New Chat; closing a destination clears its selection. Back returns from Projects
@@ -167,19 +169,24 @@ states once and reuse the same session listing for both views.
 
 Transcript messages use DeepSeek Harness's interaction grammar. User messages
 are right-aligned 20px-radius bubbles capped at 70.2% of the reading column with
-Copy revealed under the latest message or on hover; assistant prose is unsigned
-14/24 text with 16px block gaps. Consecutive process rows sit 4px apart and keep
-their 24px disclosure line quiet until hover, when the tool glyph becomes a
-chevron. Running rows and the running status use the DSH shimmer treatment; the
-status disappears when the turn finishes. The 34px back-to-bottom control floats
-at the transcript's right edge and returns only the transcript to following mode.
+Copy in a compact row under the latest message or revealed on hover; assistant
+prose is unsigned 14/24 text with 16px block gaps. Consecutive process rows sit
+4px apart and keep their 24px disclosure line quiet until hover, when the tool
+glyph becomes a chevron. Running rows and the running status use the DSH shimmer
+treatment; the status disappears when the turn finishes. The 34px
+back-to-bottom control floats centered above the composer and returns only the
+transcript to following mode. The gutter message navigator follows the latest
+prompt while the thread is at the bottom and switches to the viewport midpoint
+while reading history.
 
 The composer keeps Codex Desktop's single rendered Markdown surface inside the
 28px-radius input card. Headings, lists, emphasis, links, code and tables paint
 as they are typed, `@path` mentions remain atomic, and list indentation,
 checkboxes and delimiter-aware movement operate on that same surface. It opens
 at one 14/24 line, grows to a 200px cap and then scrolls. Sending and recalling
-still carry the exact Markdown source.
+still carry the exact Markdown source. While the top facts row is visible it
+rounds the card's top corners and the input supplies the bottom corners; while a
+turn is running the row hides and the input takes all four corners back.
 
 Tool calls use one expandable process row per call rather than collapsing
 adjacent calls into a count. Each row shows its business icon, title, summary

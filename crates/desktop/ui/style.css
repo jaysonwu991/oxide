@@ -1034,7 +1034,7 @@ button.details-row:disabled:hover { color: var(--text); }
   margin: 0 auto;
   background: var(--panel-2);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 0 0 20px 20px;
   padding: 10px 12px;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
@@ -1055,19 +1055,12 @@ button.details-row:disabled:hover { color: var(--text); }
   background: var(--panel-2);
   color: var(--text);
 }
-/* The composer's own top row is a bar of its own sitting on the box's top edge,
-   the way Codex's composer carries its own: a surface of its own, rounded at the
-   top, with the box's own top border as the line between them. It is narrower than
-   the box and centered on it — 24px narrower, the 12px the box pads each side —
-   so its edges stand where the box's own text column does and the box reads as the
-   wider of the two, in a narrow window as much as a wide one. It carries the
-   folder's own facts and nothing that belongs to the message — the queue lives
-   inside the box above the text, and the window's own status is the row inside
-   the box, beside the controls — so what is read there is about where the turn
-   runs, before anything is typed below it. */
+/* The composer's own top row and input form one continuous rounded card. The
+   row takes the card's outer width and top corners; the input squares its top
+   corners while the row is present and takes the full radius back while hidden. */
 .composer-strip {
-  width: calc(100% - 24px);
-  max-width: 756px;
+  width: 100%;
+  max-width: 780px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -1078,7 +1071,7 @@ button.details-row:disabled:hover { color: var(--text); }
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-bottom: none;
-  border-radius: 10px 10px 0 0;
+  border-radius: 20px 20px 0 0;
   color: var(--faint);
   font-size: 11.5px;
 }
@@ -1948,13 +1941,17 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
    lane. A scrollbar is painted over the last `width` pixels of the box it
    scrolls — the row of a list, the card of a dialog, the box of the palette — so
    whatever it scrolls keeps that lane clear instead of ending under it: a
-   list that scrolls sets its own right padding wider than this width, and a
+   list that scrolls sets its own right padding wider than its lane, and a
    floating (overlay) scrollbar, which takes no lane of its own, then lands in
-   that padding rather than on the row. The lane is kept while the bar is away —
+   that padding rather than on the row. A list may narrow its lane and padding
+   together; the project tree does so to keep its rows close to the sidebar edge.
+   The lane is kept while the bar is away —
    the thumb unpainted rather than the scrollbar absent — because a bar that
    took its room when it appeared would move the list out from under the pointer
    that was scrolling it. */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
+.projects-tree::-webkit-scrollbar { width: 6px; }
+.projects-tree::-webkit-scrollbar-thumb { border-width: 1px; }
 /* The bar is drawn while its box is scrolled and taken away again once it stops,
    the way the system's own overlay bar behaves: `app.js` marks the element that
    scrolled for as long as it keeps scrolling, and the thumb is painted only
@@ -4123,12 +4120,12 @@ select:focus-visible {
   max-width: 750px;
   padding: 11px 13px;
   border-color: var(--border);
-  border-radius: 22px;
+  border-radius: 0 0 22px 22px;
   background: var(--panel-2);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .16);
 }
 .composer.filled { border-color: color-mix(in srgb, var(--dim) 45%, transparent); }
-.composer-strip { width: calc(100% - 26px); max-width: 724px; border-radius: 12px 12px 0 0; }
+.composer-strip { width: 100%; max-width: 750px; border-radius: 22px 22px 0 0; }
 .composer .markdown-input { min-height: calc(2lh + 14px); padding: 6px 3px 10px; }
 .composer-bar { min-height: 34px; }
 .send.enabled { border-radius: 50%; }
@@ -4933,7 +4930,7 @@ body.pointer-input :focus-visible { outline: none; box-shadow: none; }
 .brand-caret { color: var(--dim); font-size: 14px; font-weight: 400; }
 .projects-section { padding-top: 0; }
 .projects-header { padding: 0 16px 12px; font-size: 13px; }
-.projects-tree { padding: 0 12px 12px 8px; }
+.projects-tree { padding: 0 8px 12px 8px; }
 .project-group { margin-bottom: 8px; }
 .project-item .project-collapse svg { width: 16px; height: 16px; }
 .project-item .name { font-size: 14px; font-weight: 400; }
@@ -5055,7 +5052,11 @@ body.pulls-open > .main { display: none; }
   pointer-events: none;
 }
 .composer { max-width: calc(var(--dsh-chat-width) + 32px); }
-.composer-strip { width: calc(100% - 32px); max-width: calc(var(--dsh-chat-width) + 16px); }
+.composer-strip {
+  width: 100%;
+  max-width: calc(var(--dsh-chat-width) + 32px);
+  border-radius: 28px 28px 0 0;
+}
 
 .msg {
   width: 100%;
@@ -5070,6 +5071,7 @@ body.pulls-open > .main { display: none; }
   flex-direction: column;
   align-items: flex-end;
   align-self: stretch;
+  width: 100%;
   max-width: var(--dsh-chat-width);
   margin: 0 auto;
   padding: 0;
@@ -5077,7 +5079,8 @@ body.pulls-open > .main { display: none; }
   background: transparent;
 }
 .msg.user .bubble {
-  max-width: min(calc(var(--dsh-chat-width) * .702), 82%);
+  width: max-content;
+  max-width: 70.2%;
   padding: 10px 16px;
   border-radius: 20px;
   background: var(--dsh-bubble);
@@ -5128,30 +5131,30 @@ body.pulls-open > .main { display: none; }
 .message-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 28px;
-  margin-top: 6px;
+  gap: 4px;
+  height: 22px;
+  margin-top: 2px;
   color: var(--dsh-label-caption);
   pointer-events: auto;
   transition: opacity 80ms ease;
 }
 .msg.user .message-actions { justify-content: flex-end; }
-.msg.assistant .message-actions { margin-top: 16px; margin-left: -6px; }
+.msg.assistant .message-actions { margin-left: -4px; }
 .msg.assistant.commentary .message-actions { display: none; }
 .message-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 6px;
+  width: 22px;
+  height: 22px;
+  padding: 4px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dsh-label-caption);
   cursor: pointer;
 }
-.message-action svg { display: block; width: 15px; height: 15px; }
+.message-action svg { display: block; width: 14px; height: 14px; }
 .message-action:hover,
 .message-action:focus-visible { background: rgba(255, 255, 255, .08); color: var(--dsh-label-secondary); }
 .message-action.copied { color: var(--dsh-business); }
@@ -5299,15 +5302,15 @@ body.pulls-open > .main { display: none; }
 }
 
 .jump-latest {
-  right: max(16px, calc((100% - var(--dsh-chat-width)) / 2));
-  left: auto;
+  right: auto;
+  left: 50%;
   width: 34px;
   height: 34px;
   padding: 8px;
   border: 1px solid var(--dsh-border-l2);
   background: var(--dsh-floating);
   box-shadow: 0 6px 18px rgba(0, 0, 0, .36);
-  transform: none;
+  transform: translateX(-50%);
 }
 .jump-latest:hover { background: var(--dsh-floating-hover); }
 .jump-latest svg { width: 16px; height: 16px; }
@@ -5317,7 +5320,7 @@ body.pulls-open > .main { display: none; }
 .composer {
   padding: 8px 0 0;
   border-color: transparent;
-  border-radius: 28px;
+  border-radius: 0 0 28px 28px;
   background: var(--dsh-bubble);
   box-shadow: 0 0 0 1px var(--dsh-border-l2), 0 8px 24px rgba(0, 0, 0, .18);
 }

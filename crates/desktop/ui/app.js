@@ -1545,15 +1545,25 @@ function renderMessageNavigator() {
 }
 
 function paintMessagePosition() {
-  const top = el("transcript").getBoundingClientRect().top + 80;
+  const transcript = el("transcript");
+  if (!navigatorMessages.length) {
+    setMessagePosition(-1);
+    return;
+  }
+  if (transcript.followLatest === true) {
+    setMessagePosition(navigatorMessages.length - 1);
+    return;
+  }
+  const bounds = transcript.getBoundingClientRect();
+  const readingLine = bounds.top + bounds.height / 2;
   let low = 0;
   let high = navigatorMessages.length;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if (navigatorMessages[middle].getBoundingClientRect().top <= top) low = middle + 1;
+    if (navigatorMessages[middle].getBoundingClientRect().top <= readingLine) low = middle + 1;
     else high = middle;
   }
-  setMessagePosition(navigatorMessages.length ? Math.max(0, low - 1) : -1);
+  setMessagePosition(Math.max(0, low - 1));
 }
 
 function setMessagePosition(active) {

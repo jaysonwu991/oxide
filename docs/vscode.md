@@ -123,11 +123,12 @@ closes it, and Escape returns focus to its toggle without stopping a turn.
 The approvals label becomes an icon in narrow sidebars, and model/reasoning move
 to their own row below 340px so their values remain usable.
 
-The project name, branch and worktree appear on the inset strip above the rounded
-composer. The project name is a readout of the chat's folder; VS Code remains
-responsible for choosing workspace folders. Model and reasoning use the same
-quiet dropdown treatment as Desktop. The phase line appears only while there
-is something to read that the corner cannot say — queued
+The project name, branch and worktree appear on a full-width strip across the
+top of the composer; the strip and input share one continuous rounded outline.
+The project name is a readout of the chat's folder; VS Code remains responsible
+for choosing workspace folders. Model and reasoning use the same quiet dropdown
+treatment as Desktop. The phase line appears only while there is something to
+read that the corner cannot say — queued
 messages, an idle note — since a running turn's phase moves into the Stop
 button's tooltip and `Working for 12s` is a line at the end of the transcript
 rather than a dot in the toolbar. A turn that finishes while the panel
@@ -668,14 +669,12 @@ keeps the room the corner action and the phase need.
   an existing thread in its recorded folder even if the checkout is missing.
 - **Bar** — a bar of its own sitting on the composer's top edge, carrying the
   branch the folder is on, with the checkout the chat runs in at the row's other
-  end, the way the desktop app carries its own top row. It is a surface of the
-  theme's widget
-  colour with the box's top border as the line between them, and it is narrower
-  than the box and centered on it — 20px narrower, the 10px the box pads each
-  side, so its edges stand where the box's own text column does and the box reads
-  as the wider of the two in a narrow side bar as much as a wide one. The branch
-    is the row's flexible cell, so a long one is cut with an ellipsis rather than
-  wrapped.
+  end, the way the desktop app carries its own top row. It takes the composer's
+  full width and top corners, with a separate surface of the theme's widget
+  colour and the box's top border as the line between them. The input squares
+  its top corners while the bar is present and rounds them again when the bar
+  hides for a running turn. The branch is the row's flexible cell, so a long one
+  is cut with an ellipsis rather than wrapped.
 - **Composer** — the message box: the attachment strip, the box itself and the
   toolbar inside one 28px-radius block. The box is one rendered
   `contenteditable` surface (`#input`) rather than a textarea beside a preview:
