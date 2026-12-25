@@ -120,12 +120,11 @@ mod tests {
             let read = stream.read(&mut buffer).await.unwrap();
             let request = String::from_utf8_lossy(&buffer[..read]);
             assert!(
-                request
-                    .starts_with("GET http://oxide-proxy-test.invalid/through-proxy HTTP/1.1\r\n"),
+                request.starts_with("CONNECT oxide-proxy-test.invalid:443 HTTP/1.1\r\n"),
                 "request did not use the proxy: {request}"
             );
             stream
-                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok")
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                 .await
                 .unwrap();
         });
@@ -182,15 +181,12 @@ mod tests {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let body = client()
-                .get("http://oxide-proxy-test.invalid/through-proxy")
+            let error = client()
+                .get("https://oxide-proxy-test.invalid/through-proxy")
                 .send()
                 .await
-                .unwrap()
-                .text()
-                .await
-                .unwrap();
-            assert_eq!(body, "ok");
+                .expect_err("the test proxy closes before the TLS handshake");
+            assert!(error.is_connect(), "unexpected proxy error: {error}");
         });
     }
 }

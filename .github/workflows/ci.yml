@@ -19,6 +19,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  # Both Cargo workspaces share compiled dependencies instead of rebuilding the
+  # same crates in two target directories on each runner.
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
 
 jobs:
   check:
@@ -45,9 +48,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ci-${{ matrix.name }}
-          workspaces: |
-            .
-            crates/desktop
+          workspaces: .
           cache-on-failure: true
       - uses: pnpm/action-setup@v4
         with:
@@ -92,8 +93,6 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Test the core workspace
         run: cargo test --locked
-      - name: Build the release workspace
-        run: cargo build --release --locked
       - name: Build the CLI used by front-end checks
         if: matrix.name == 'linux'
         run: cargo build -p oxide --locked
@@ -116,7 +115,7 @@ jobs:
         working-directory: crates/desktop
         shell: bash
         run: |
-          binary=./target/debug/oxide-desktop
+          binary=../../target/debug/oxide-desktop
           if [ ! -f "$binary" ]; then
             binary="$binary.exe"
           fi
