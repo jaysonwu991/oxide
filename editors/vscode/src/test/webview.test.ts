@@ -1557,9 +1557,12 @@ describe("webview composer", () => {
       style,
       /\.message-action svg \{[^}]*fill: none;[^}]*stroke: currentColor;[^}]*stroke-width: 1.7;/s,
     );
+    assert.match(style, /\.message-actions \{[^}]*height: 22px;[^}]*margin-top: 2px;/s);
+    assert.match(style, /\.message-action \{[^}]*width: 22px;[^}]*height: 22px;[^}]*padding: 4px;/s);
     copy.fire("click", { stopPropagation() {} });
     assert.deepEqual(last(posted), { k: "copyText", text: "The **plain** reply." });
     assert.match(style, /#transcript \{ padding: 16px 32px 24px; \}/);
+    assert.match(style, /\.msg\.user \.bubble \{[^}]*width: max-content;[^}]*max-width: 70\.2%;/s);
     assert.match(style, /\.msg\.user \.bubble \{[^}]*border-radius: 20px;/s);
     assert.match(style, /\.msg\.assistant \.body \{[^}]*gap: 16px;[^}]*font-size: 14px;[^}]*line-height: 24px;/s);
     assert.match(style, /\.jump-latest \{\s*right: auto;\s*left: 50%;[\s\S]*?transform: translateX\(-50%\);/);

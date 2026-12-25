@@ -3497,10 +3497,17 @@ check(
 );
 check(
   "matched DeepSeek Harness's user bubble and assistant prose",
-  /\.msg\.user \.bubble \{[^}]*max-width: min\(calc\(var\(--dsh-chat-width\) \* \.702\), 82%\);[^}]*padding: 10px 16px;[^}]*border-radius: 20px;[^}]*background: var\(--dsh-bubble\)/.test(sheet) &&
+  /\.msg\.user \{[^}]*width: 100%;[^}]*max-width: var\(--dsh-chat-width\);/.test(sheet) &&
+    /\.msg\.user \.bubble \{[^}]*width: max-content;[^}]*max-width: 70\.2%;[^}]*padding: 10px 16px;[^}]*border-radius: 20px;[^}]*background: var\(--dsh-bubble\)/.test(sheet) &&
     /\.msg\.assistant \.body \{[^}]*display: flex;[^}]*flex-direction: column;[^}]*gap: 16px;[^}]*font-size: 14px;[^}]*line-height: 24px;/.test(sheet) &&
     /\.msg\.assistant \.label,[\s\S]*?display: none;/.test(sheet) &&
     app.bubble("user", "copy me").querySelector(".message-copy")?.getAttribute("aria-label") === "Copy",
+);
+check(
+  "kept transcript copy controls compact beneath their message",
+  /\.message-actions \{[^}]*gap: 4px;[^}]*height: 22px;[^}]*margin-top: 2px;/.test(sheet) &&
+    /\.message-action \{[^}]*width: 22px;[^}]*height: 22px;[^}]*padding: 4px;[^}]*border-radius: 6px;/.test(sheet) &&
+    /\.message-action svg \{[^}]*width: 14px;[^}]*height: 14px;/.test(sheet),
 );
 check(
   "matched Codex Desktop's rendered composer styling",
@@ -11190,14 +11197,20 @@ const manyMessages = Array.from({ length: 128 }, (_, index) => {
   return message;
 });
 elementFor("transcript").replaceChildren(...manyMessages);
+elementFor("transcript").followLatest = false;
 app.renderMessageNavigator();
 positionReads = 0;
 elementFor("transcript").fire("scroll", {});
 elementFor("transcript").fire("scroll", {});
 await nextTick();
 check("found the active message with a bounded number of measurements per frame",
-  positionReads <= 8 && elementFor("message-nav").children[40].getAttribute("aria-current") === "true",
+  positionReads <= 8 && elementFor("message-nav").children[10].getAttribute("aria-current") === "true",
   `${positionReads} measurements`);
+elementFor("transcript").followLatest = true;
+elementFor("transcript").fire("scroll", {});
+await nextTick();
+check("kept the latest jump marker active while following the newest reply",
+  elementFor("message-nav").children[127].getAttribute("aria-current") === "true");
 elementFor("transcript").replaceChildren(firstMessage, reply, secondMessage);
 app.renderMessageNavigator();
 await app.activateChatTab(secondTab);
