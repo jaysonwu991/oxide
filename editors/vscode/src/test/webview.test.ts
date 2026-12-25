@@ -1490,15 +1490,15 @@ describe("webview composer", () => {
     const prompt = 'Use @Packages to Country - Things to do component - Reviewed.xlsx and @"src/my_file.ts"#2-5 please';
     input.value = prompt;
     input.fire("input");
-    assert.match(input.innerHTML, /class="file-reference" contenteditable="false"[^>]*><span class="file-reference-mark"[^>]*>@<\/span><span class="file-reference-label">Packages to Country - Things to do component - Reviewed\.xlsx<\/span><\/span>/);
-    assert.match(input.innerHTML, /class="file-reference" contenteditable="false"[^>]*><span class="file-reference-mark"[^>]*>@<\/span><span class="file-reference-label">&quot;src\/my_file\.ts&quot;#2-5<\/span><\/span>/);
+    assert.match(input.innerHTML, /class="file-reference">@Packages to Country - Things to do component - Reviewed\.xlsx<\/span>/);
+    assert.match(input.innerHTML, /class="file-reference">@&quot;src\/my_file\.ts&quot;#2-5<\/span>/);
     assert.equal(input.value, prompt);
     input.fire("keydown", { key: "Enter", shiftKey: false, preventDefault() {} });
     const sent = posted.filter((message) => message.k === "send").at(-1);
     assert.equal(sent?.text, prompt);
   });
 
-  it("keeps Markdown delimiters literal beside composer references", () => {
+  it("preserves inline code mixed with references and a later filename", () => {
     const { byId } = loadRenderer();
     const input = byId.get("input")!;
     for (const prompt of [
@@ -1507,15 +1507,14 @@ describe("webview composer", () => {
       "Update @README using `cargo fmt` then `cargo test` and Cargo.toml",
     ]) {
       input.value = prompt;
-      assert.ok(input.innerHTML.includes("`cargo fmt`"));
-      if (prompt.includes("cargo test")) assert.ok(input.innerHTML.includes("`cargo test`"));
-      assert.doesNotMatch(input.innerHTML, /<code>/);
+      assert.match(input.innerHTML, /<code>cargo fmt<\/code>/);
+      if (prompt.includes("cargo test")) assert.match(input.innerHTML, /<code>cargo test<\/code>/);
       assert.doesNotMatch(input.innerHTML, /\u0000/);
       assert.equal(input.value, prompt);
     }
   });
 
-  it("edits plain Markdown source in one input, sends it, and recalls it with Up", () => {
+  it("edits rendered Markdown in one input, sends its source, and recalls it with Up", () => {
     const { byId, posted, send } = loadRenderer();
     send(stateMessage());
     const input = byId.get("input")!;
@@ -1525,11 +1524,9 @@ describe("webview composer", () => {
     assert.ok(/id="input"[^>]*contenteditable="true"/.test(shell));
     assert.ok(!shell.includes('id="markdown-preview"'));
     const html = input.innerHTML;
-    assert.ok(html.includes("# Plan"));
-    assert.ok(html.includes("**bold**"));
-    assert.ok(html.includes("`code`"));
-    assert.ok(!html.includes("<h1>"));
-    assert.ok(!html.includes("<strong>"));
+    assert.ok(html.includes("<h1>Plan</h1>"));
+    assert.ok(html.includes("<strong>bold</strong>"));
+    assert.ok(html.includes("<code>code</code>"));
     assert.ok(!html.includes("<script>"));
     byId.get("send")!.fire("click");
     assert.deepEqual(last(posted), { k: "send", text: source });
@@ -1537,8 +1534,7 @@ describe("webview composer", () => {
     input.fire("keydown", { key: "ArrowUp", preventDefault() {} });
     assert.equal(input.value, source);
     assert.equal(input.selectionStart, source.length);
-    assert.ok(input.innerHTML.includes("# Plan"));
-    assert.ok(!input.innerHTML.includes("<h1>"));
+    assert.ok(input.innerHTML.includes("<h1>Plan</h1>"));
     input.value = "my draft";
     input.fire("keydown", { key: "ArrowUp", preventDefault() {} });
     assert.equal(input.value, "my draft");
@@ -5088,9 +5084,10 @@ describe("webview conversations", () => {
 });
 
 describe("webview composer keys", () => {
-  /// DeepSeek Harness leaves an unclaimed Tab to native focus traversal and
-  /// edits Markdown as source instead of transforming list markers.
-  it("keeps Markdown list source literal and leaves Tab to native focus traversal", () => {
+  /// The editor that indents a list item with Tab is installed outside the
+  /// renderer's closure, and the list helpers once lived inside it: every plain
+  /// Tab in the composer threw instead of indenting.
+  it("indents a list item with Tab, and leaves plain text to the next handler", () => {
     const { byId, send } = loadRenderer();
     send(stateMessage());
     const input = byId.get("input")!;
@@ -5098,8 +5095,8 @@ describe("webview composer keys", () => {
     input.setSelectionRange(input.value.length, input.value.length);
     let prevented = false;
     input.fire("keydown", { key: "Tab", shiftKey: false, preventDefault() { prevented = true; } });
-    assert.equal(input.value, "- one\n- two");
-    assert.equal(prevented, false);
+    assert.equal(input.value, "- one\n  - two");
+    assert.equal(prevented, true);
 
     input.value = "plain words";
     input.setSelectionRange(input.value.length, input.value.length);
