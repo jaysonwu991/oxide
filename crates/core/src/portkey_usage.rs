@@ -293,10 +293,10 @@ pub fn status_text(settings: &UsageSettings, config: &Config) -> String {
 fn usage_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
+        crate::network::client_builder()
             .timeout(REQUEST_TIMEOUT)
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+            .unwrap_or_else(|_| crate::network::client())
     })
 }
 

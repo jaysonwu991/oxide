@@ -23,19 +23,8 @@ env:
 
 jobs:
   warm:
-    name: warm ${{ matrix.name }}
+    name: warm release caches
     runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Desktop x64
-            workspace: crates/desktop
-            cache-key: desktop-release-x64
-
-          - name: CLI x64
-            workspace: .
-            cache-key: cli-release-x86_64-apple-darwin
     steps:
       - uses: actions/checkout@v4
 
@@ -43,13 +32,25 @@ jobs:
         with:
           targets: x86_64-apple-darwin
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache desktop dependencies
+        uses: Swatinem/rust-cache@v2
         with:
-          workspaces: ${{ matrix.workspace }}
-          shared-key: ${{ matrix.cache-key }}
+          workspaces: crates/desktop
+          shared-key: desktop-release-x64
           add-job-id-key: false
           cache-workspace-crates: true
 
-      - name: Build the x64 dependencies
-        working-directory: ${{ matrix.workspace }}
+      - name: Build the desktop x64 dependencies
+        working-directory: crates/desktop
+        run: cargo build --release --locked --target x86_64-apple-darwin
+
+      - name: Cache CLI dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+          shared-key: cli-release-x86_64-apple-darwin
+          add-job-id-key: false
+          cache-workspace-crates: true
+
+      - name: Build the CLI x64 dependencies
         run: cargo build --release --locked --target x86_64-apple-darwin

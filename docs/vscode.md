@@ -355,11 +355,13 @@ instead of entering the transcript. Ordinary commentary from that step remains
 visible before its tool cards and answer. Assistant prose is rendered without a
 speaker label. The result the CLI
 stores as a message of its own is folded into the card it answers rather than
-shown beside it. Every tool call uses the same independent DSH process row as
-the desktop transcript: a business icon that becomes a disclosure chevron on
-hover, a title plus summary, explicit running/failed/stopped state, and an
-in-place result expansion. A running turn's row shimmers and a cancelled call
-reads Stopped rather than Failed. A shell call exposes `Copy
+shown beside it. Consecutive tool calls use the same grouped Codex-style process
+row as the desktop transcript: the first call's business icon becomes a
+disclosure chevron on hover, action counts name the work (`Read 2 · Searched
+1`), explicit running/failed/stopped state stays visible, and opening the row
+reveals each call in place. A single call keeps its title and subject. A
+running turn's row shimmers and a cancelled call reads Stopped rather than
+Failed. A shell call exposes `Copy
 command`, and a finished call with non-empty output exposes `Copy output` for
 the complete textual result. The tail is counted in those stored messages, so
 reopening a long thread shows several of its turns rather than its last reply
@@ -1037,14 +1039,13 @@ block is created only by a `thinking_delta`, so a turn that merely starts one
 never leaves an empty block in the transcript. When a stream drops and the CLI
 retries, `auto_retry_start` drops the item the failed attempt was streaming
 into, so the retry's fresh output does not extend the partial reply.
-Adjacent tool items share one expandable `Tool activity` row with action chips
-and the latest call's subject. Its accessible name and tooltip carry the call
-count and recovered or unresolved failures, while `Running` or `Failed` stays
-visible in the row. A final failure stays red; an earlier failure followed by a
-successful call is named `recovered` and does not color the whole activity. A
-single tool keeps its normal card; ordinary assistant commentary ends the
-activity so later tools cannot absorb it. The same grouping is rebuilt when a
-stored thread is replayed.
+Adjacent tool items share one expandable `Tool activity` row. It shows the first
+call's business icon and action counts in first-use order; a single call keeps
+its title and subject. Its accessible name and tooltip carry the call count and
+unresolved failures, while `Running` or `Failed` stays visible in the row. A
+group with a failure stays red; ordinary assistant commentary ends the activity
+so later tools cannot absorb it. The same grouping is rebuilt when a stored
+thread is replayed.
 
 `context` carries the composer's pending context *and* attachments — the tracked
 file's chip travels in the same list, marked `auto`, so the view can paint it as

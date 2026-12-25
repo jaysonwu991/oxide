@@ -6082,6 +6082,8 @@ function paintToolActivity(activity) {
   const stopped = activity.tools.filter((tool) => tool.stopped).length;
   const running = activity.tools.findLast((tool) => !tool.done);
   const current = running || activity.tools.at(-1);
+  const first = activity.tools[0];
+  const grouped = count > 1;
   const counts = toolActivitySummary(activity.tools.map((tool) => tool.name));
   const failures = failed ? t("ui.failedToolCalls", "{count} failed", { count: failed }) : "";
   let summary = t("ui.toolCalls", "{count} tool calls", { count });
@@ -6102,11 +6104,11 @@ function paintToolActivity(activity) {
   activity.head.hidden = false;
   activity.body.hidden = !activity.expanded;
   activity.head.setAttribute("aria-expanded", String(activity.expanded));
-  activity.label.textContent = activity.expanded ? counts : action;
-  const summaryText = count === 1 && current ? toolSummary(current.name, current.args).text : counts;
+  activity.label.textContent = grouped ? counts : action;
+  const summaryText = !grouped && current ? toolSummary(current.name, current.args).text : "";
   activity.summary.textContent = summaryText;
   activity.summary.hidden = !summaryText;
-  activity.mark.innerHTML = toolDisplayIcon(current.name);
+  activity.mark.innerHTML = toolDisplayIcon((grouped ? first : current).name);
   const settlement = stopped
     ? t("ui.stopped", "Stopped")
     : failures
@@ -6116,8 +6118,11 @@ function paintToolActivity(activity) {
         : "";
   activity.status.textContent = settlement;
   activity.status.hidden = !settlement;
-  activity.head.setAttribute("aria-label", [summary, action, summaryText, running && t("ui.running", "Running"), settlement, toggle].filter(Boolean).join(" · "));
-  activity.head.title = [action, summaryText, settlement, toggle].filter(Boolean).join(" · ");
+  activity.head.setAttribute(
+    "aria-label",
+    [summary, grouped ? counts : action, summaryText, running && t("ui.running", "Running"), settlement, toggle].filter(Boolean).join(" · "),
+  );
+  activity.head.title = [grouped ? counts : action, summaryText, settlement, toggle].filter(Boolean).join(" · ");
 }
 
 function toggleToolActivity(activity) {
@@ -6133,8 +6138,12 @@ function toggleToolActivity(activity) {
 }
 
 function placeTool(tool, transcript = runTranscript()) {
-  const activity = createToolActivity(transcript);
-  state.currentActivity = activity;
+  // Consecutive calls share one Codex-style summary until narration starts a new step.
+  let activity = state.currentActivity;
+  if (!activity || activity.owner !== paintingThread() || activity.block.parentNode !== transcript) {
+    activity = createToolActivity(transcript);
+    state.currentActivity = activity;
+  }
   tool.activity = activity;
   activity.tools.push(tool);
   activity.body.appendChild(tool.block);

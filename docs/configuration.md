@@ -251,6 +251,8 @@ oxide clipboard --json
 | `OXIDE_USAGE_FILE` | Override the `portkey-usage.json` path for the Portkey spend bar. |
 | `PORTKEY_CONFIG` | Optional Portkey config ID sent as `x-portkey-config`. |
 | `PORTKEY_MODELS` | Optional comma-separated model catalog for keys that cannot call `/models`. |
+| `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` | Proxy for HTTP, HTTPS, or all outbound HTTP(S) requests. Lowercase spellings are also read. |
+| `NO_PROXY` | Comma-separated hosts that bypass the proxy. The lowercase `no_proxy` spelling is also read. |
 
 Every provider's own variables are listed with it in
 [Providers](#providers) below. A provider also reads `<NAME>_BASE_URL` when the
@@ -258,6 +260,20 @@ preset declares one, so `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`,
 `PORTKEY_BASE_URL`, `GEMINI_BASE_URL`, `GROQ_BASE_URL` and the rest point that
 provider at another host. `OXIDE_API_KEY` and `OXIDE_BASE_URL` beat them all for
 the provider in use.
+
+### Network proxies
+
+Model calls, model catalogs, update checks and downloads, MCP connections and
+`webfetch` honor the standard proxy variables automatically. For example:
+
+```sh
+export all_proxy=http://127.0.0.1:7890
+```
+
+`HTTPS_PROXY` and `HTTP_PROXY` are more specific than `ALL_PROXY`, and `NO_PROXY`
+lists hosts that connect directly. The same variables are inherited by shell
+commands and local MCP processes. Oxide's own loopback browser-sidecar
+connection always bypasses the proxy.
 
 ## Providers
 

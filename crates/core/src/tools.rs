@@ -3829,7 +3829,7 @@ async fn webfetch(args: &Value) -> Result<String> {
     // not repeat DNS, TCP, and TLS setup. `Client` is internally shared and is
     // intended to be reused across requests.
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    let client = CLIENT.get_or_init(reqwest::Client::new);
+    let client = CLIENT.get_or_init(crate::network::client);
     let response = client
         .get(url)
         .header("User-Agent", "oxide")

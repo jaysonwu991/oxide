@@ -694,7 +694,7 @@ fn base_url() -> String {
 /// The client the catalogs are fetched with: the same user agent as the release
 /// check, with a timeout short enough that a launch's background task gives up.
 fn client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
+    crate::network::client_builder()
         .user_agent(format!("oxide/{}", env!("CARGO_PKG_VERSION")))
         .timeout(REQUEST_TIMEOUT)
         .build()

@@ -181,12 +181,13 @@ checkboxes and delimiter-aware movement operate on that same surface. It opens
 at one 14/24 line, grows to a 200px cap and then scrolls. Sending and recalling
 still carry the exact Markdown source.
 
-Tool calls use one expandable process row per call rather than collapsing
-adjacent calls into a count. Each row shows its business icon, title, summary
-and settled state; its icon becomes a disclosure chevron on hover and opening
-the row expands the result in place. Running rows shimmer across title and
-summary, failed rows keep the failure line and error tone, and cancelled calls
-show Stopped instead of being reported as execution failures.
+Consecutive tool calls between assistant updates share one expandable process
+row. It shows the first call's business icon and compact action counts in
+first-use order (`Read 2 · Searched 1`); opening it reveals each call in place.
+A single call keeps its title and subject. The icon becomes a disclosure chevron
+on hover. Running rows shimmer across the summary, failed groups retain their
+failure count and error tone, and cancelled calls show Stopped instead of being
+reported as execution failures.
 
 Unchanged sidebar refreshes retain their nodes and open menus. Overlapping
 session listings accept only the latest response, preventing an older result
