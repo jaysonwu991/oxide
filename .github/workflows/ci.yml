@@ -24,12 +24,89 @@ jobs:
   linux:
     name: check (linux)
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@v4
+
+      # PR labeling rides on this existing runner instead of starting a second
+      # workflow for every synchronize/edit event.
+      - name: Apply type labels
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: release-drafter/release-drafter/autolabeler@v7
+        with:
+          config-name: release-drafter.cli.yml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # release-drafter's autolabeler matches one file at a time, so it cannot
+      # express "only this component". Label the component when every changed
+      # file lives under it, or when a mixed change names one component in its
+      # conventional-commit scope.
+      - name: Label the changed component
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          files="$(gh api "repos/${REPO}/pulls/${PR}/files" --paginate \
+            --jq '.[] | (.filename, .previous_filename) | select(. != null)')"
+          only_cli=1
+          only_desktop=1
+          only_vscode=1
+          counted=0
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            counted=1
+            case "$file" in crates/cli/*) ;; *) only_cli=0 ;; esac
+            case "$file" in crates/desktop/*) ;; *) only_desktop=0 ;; esac
+            case "$file" in editors/vscode/*) ;; *) only_vscode=0 ;; esac
+          done <<< "$files"
+
+          label=""
+          if [ "$counted" = 1 ]; then
+            if [ "$only_cli" = 1 ]; then label="cli"; fi
+            if [ "$only_desktop" = 1 ]; then label="desktop"; fi
+            if [ "$only_vscode" = 1 ]; then label="vscode"; fi
+          fi
+
+          if [ -z "$label" ]; then
+            title="$(gh pr view "$PR" --repo "$REPO" --json title --jq '.title' | tr '[:upper:]' '[:lower:]')"
+            scope="$(printf '%s\n' "$title" \
+              | sed -n 's/^[a-z][a-z0-9-]*!*(\([^)]*\)).*/\1/p' \
+              | tr -d ' ')"
+            case ",${scope}," in
+              *',desktop,'*) label="desktop" ;;
+              *',vscode,'* | *',extension,'*) label="vscode" ;;
+              *',cli,'*) label="cli" ;;
+            esac
+          fi
+
+          current="$(gh pr view "$PR" --repo "$REPO" --json labels --jq '.labels[].name')"
+          has() { printf '%s\n' "$current" | grep -qx "$1"; }
+          add() { if ! has "$1"; then gh pr edit "$PR" --repo "$REPO" --add-label "$1"; fi; }
+          remove() { if has "$1"; then gh pr edit "$PR" --repo "$REPO" --remove-label "$1"; fi; }
+
+          case "$label" in
+            cli) remove desktop; remove vscode; add cli ;;
+            desktop) remove cli; remove vscode; add desktop ;;
+            vscode) remove cli; remove desktop; add vscode ;;
+            *) remove cli; remove desktop; remove vscode ;;
+          esac
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
