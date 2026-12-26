@@ -349,48 +349,54 @@
         <!-- Project facts stay above the input. Usage and context stay beside
              the action that sends or stops a turn. -->
         <div class="composer-strip">
-          <!-- The folder's own facts, below it. -->
           <div class="strip-facts">
-            <button
-              id="work-item"
-              class="fact fact-button"
-              type="button"
-              title="Work item and delivery contract"
-              aria-label="Work item"
-              aria-haspopup="dialog"
-              aria-controls="work-item-modal"
-            ><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.4 2.4L16 9"/></svg><span id="work-item-label">Work item</span></button>
+            <span id="computer" class="fact computer-fact" title="This computer">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2.5 19h19"/></svg>
+              <span data-i18n="composer.thisComputer">This computer</span>
+            </span>
             <button
               id="project"
-              class="chip project-chip"
-              title="Choose a project&#10;Pick the folder this window runs in"
+              class="project-selector"
+              type="button"
+              title="Choose a project"
               aria-label="Choose a project"
               data-i18n-title="composer.chooseProject"
               data-i18n-aria="composer.chooseProject"
-            ><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span id="project-name" class="chip-name">Choose a project</span></button>
-            <!-- The branch is read out of the repository's own HEAD, so it
-                 names a worktree's branch or the commit a detached HEAD is on;
-                 a folder that is not a repository has none to name, and the
-                 fact goes away rather than saying nothing. The glyph is the one
-                 the panel's own footer draws for it. -->
-            <span id="git" class="fact" hidden
-              ><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span id="git-branch"></span></span>
-            <!-- The checkout the thread runs in — a worktree is a copy of the
-                 project on a branch of its own — read at the row's other end
-                 rather than as a control on the row inside the box: it says
-                 where the turn writes, which is the same question the branch
-                 beside it answers. It wears the accent while a thread writes
-                 to a copy, and names that copy beside its glyph. -->
-            <button
-              id="worktree"
-              class="fact fact-button"
-              title="Worktree" data-i18n-title="composer.worktree"
-              aria-label="Worktree" data-i18n-aria="composer.worktree"
-              aria-haspopup="dialog"
-              aria-expanded="false"
-              aria-controls="worktrees-modal"
-              hidden
-            ><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></svg><span id="worktree-label" hidden></span></button>
+            ><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span id="project-name">Choose a project</span></button>
+            <details id="composer-facts" class="composer-facts" hidden>
+              <summary
+                id="composer-facts-toggle"
+                class="composer-facts-toggle"
+                title="Project details"
+                aria-label="Project details"
+                data-i18n-title="composer.projectDetails"
+                data-i18n-aria="composer.projectDetails"
+              ><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none"/></svg></summary>
+              <div class="composer-facts-menu">
+                <button
+                  id="work-item"
+                  class="fact fact-button"
+                  type="button"
+                  title="Work item and delivery contract"
+                  aria-label="Work item"
+                  aria-haspopup="dialog"
+                  aria-controls="work-item-modal"
+                ><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.4 2.4L16 9"/></svg><span id="work-item-label">Work item</span></button>
+                <span id="git" class="fact" hidden
+                  ><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span id="git-branch"></span></span>
+                <button
+                  id="worktree"
+                  class="fact fact-button"
+                  type="button"
+                  title="Worktree" data-i18n-title="composer.worktree"
+                  aria-label="Worktree" data-i18n-aria="composer.worktree"
+                  aria-haspopup="dialog"
+                  aria-expanded="false"
+                  aria-controls="worktrees-modal"
+                  hidden
+                ><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></svg><span id="worktree-label">Worktree</span></button>
+              </div>
+            </details>
           </div>
         </div>
 

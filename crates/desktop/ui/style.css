@@ -5016,7 +5016,7 @@ body.pulls-open > .main { display: none; }
    axis, tightly spaced process rows, full-width assistant prose, right-aligned
    user bubbles, and floating transcript chrome outside the flow. */
 .conversation-pane {
-  --dsh-chat-width: clamp(680px, 64cqw, 880px);
+  --dsh-chat-width: 736px;
   --dsh-label-primary: #ebeef2;
   --dsh-label-secondary: #cfd3d6;
   --dsh-label-tertiary: #adb2b8;
@@ -5051,10 +5051,10 @@ body.pulls-open > .main { display: none; }
   background: linear-gradient(180deg, transparent, var(--bg));
   pointer-events: none;
 }
-.composer { max-width: calc(var(--dsh-chat-width) + 32px); }
+.composer { max-width: var(--dsh-chat-width); }
 .composer-strip {
-  width: 100%;
-  max-width: calc(var(--dsh-chat-width) + 32px);
+  width: calc(100% - 26px);
+  max-width: 710px;
   border-radius: 28px 28px 0 0;
 }
 
@@ -5325,9 +5325,10 @@ body.pulls-open > .main { display: none; }
 /* Codex Desktop's composer keeps one rendered Markdown surface inside the
    larger, quieter input card. */
 .composer {
+  z-index: 1;
   padding: 8px 0 0;
   border-color: transparent;
-  border-radius: 0 0 28px 28px;
+  border-radius: 28px;
   background: var(--dsh-bubble);
   box-shadow: 0 0 0 1px var(--dsh-border-l2), 0 8px 24px rgba(0, 0, 0, .18);
 }
@@ -5356,3 +5357,128 @@ body.running .composer { border-radius: 28px; }
   color: inherit;
 }
 .composer-bar { padding: 4px 8px 8px; }
+
+/* Codex's new-chat composer names the computer and project in a narrow row
+   seated on the input. The remaining project facts live behind its overflow
+   control, while an active conversation gives the entire card to the input. */
+.composer-strip {
+  position: relative;
+  z-index: 0;
+  width: calc(100% - 26px);
+  max-width: 710px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--dsh-border-l1);
+  border-bottom: 0;
+  border-radius: 28px 28px 0 0;
+  background: var(--dsh-bubble);
+  color: var(--dsh-label-tertiary);
+  font-family: inherit;
+  font-size: 14px;
+}
+.composer-strip::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 28px;
+  border-right: 1px solid var(--dsh-border-l1);
+  border-left: 1px solid var(--dsh-border-l1);
+  background: inherit;
+  pointer-events: none;
+}
+.strip-facts { gap: 18px; min-height: 24px; }
+.composer-strip .fact {
+  gap: 6px;
+  color: var(--dsh-label-tertiary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 24px;
+}
+.composer-strip .computer-fact { color: var(--dsh-label-secondary); }
+.project-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 240px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--dsh-label-primary);
+  font: inherit;
+  line-height: 24px;
+  cursor: pointer;
+}
+.project-selector:hover { color: #fff; }
+.project-selector.unset { color: var(--dsh-label-tertiary); }
+.project-selector svg { display: block; flex: none; }
+#project-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-facts { position: relative; display: inline-flex; }
+.composer-facts[hidden] { display: none; }
+.composer-facts-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--dsh-label-tertiary);
+  cursor: pointer;
+  list-style: none;
+}
+.composer-facts-toggle::-webkit-details-marker { display: none; }
+.composer-facts-toggle:hover,
+.composer-facts[open] .composer-facts-toggle {
+  background: rgba(255, 255, 255, .07);
+  color: var(--dsh-label-primary);
+}
+.composer-facts-menu {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: -8px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 230px;
+  padding: 6px;
+  border: 1px solid var(--dsh-border-l2);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .35);
+}
+.composer-facts-menu .fact,
+.composer-facts-menu .fact-button {
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--dsh-label-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+}
+.composer-facts-menu .fact-button:hover { background: rgba(255, 255, 255, .07); color: var(--dsh-label-primary); }
+.composer-facts-menu #git { color: var(--dsh-label-tertiary); }
+.composer-facts-menu #worktree-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.chat-open .composer,
+body.running .composer { border-radius: 28px; }

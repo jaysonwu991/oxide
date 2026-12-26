@@ -3139,6 +3139,8 @@ function updateProjectChip() {
   el("project").classList.toggle("unset", !open);
   el("project").title = open ? t("ui.project", "project: {value0}\n{value1}", { value0: name, value1: hint }) : `${placeholder}\n${hint}`;
   el("project").setAttribute("aria-label", open ? t("project.label", "project: {value0}", { value0: name }) : placeholder);
+  el("composer-facts").hidden = !open;
+  if (!open) el("composer-facts").open = false;
 }
 
 /// Keep each selector's full value and keyboard hint accessible.
@@ -3312,8 +3314,8 @@ function paintWorktreeChip() {
   chip.classList.toggle("active", Boolean(entry));
   const name = el("worktree-label");
   if (name) {
-    name.textContent = entry ? entry.name : "";
-    name.hidden = !entry;
+    name.textContent = entry ? entry.name : t("composer.worktree", "Worktree");
+    name.hidden = !state.project;
   }
   const label = entry ? t("ui.worktree", "worktree: {value0}", { value0: entry.name }) : t("composer.worktree", "Worktree");
   chip.title = entry
@@ -7802,6 +7804,7 @@ function closeOverlays(except) {
   if (except !== "confirm-modal" && confirmResolution) resolveConfirm(false);
   if (except !== "rename-modal" && renameResolution) resolveRename(null);
   el("composer-tools").open = false;
+  el("composer-facts").open = false;
   for (const id of OVERLAYS) {
     if (id !== except) el(id).hidden = true;
     else el(id).classList.remove("rail-panel");
@@ -15183,12 +15186,22 @@ function init() {
   document.addEventListener("click", (event) => {
     const tools = el("composer-tools");
     if (!event.target?.closest?.("#composer-tools summary")) tools.open = false;
+    const facts = el("composer-facts");
+    if (!event.target?.closest?.("#composer-facts")) facts.open = false;
   });
   document.addEventListener("keydown", (event) => {
     const tools = el("composer-tools");
     if (event.key === "Escape" && tools.open) {
       tools.open = false;
       tools.querySelector("summary")?.focus();
+      event.preventDefault();
+      event.stopImmediatePropagation?.();
+      return;
+    }
+    const facts = el("composer-facts");
+    if (event.key === "Escape" && facts.open) {
+      facts.open = false;
+      facts.querySelector("summary")?.focus();
       event.preventDefault();
       event.stopImmediatePropagation?.();
     }
