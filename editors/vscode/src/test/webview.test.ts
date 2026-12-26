@@ -848,6 +848,11 @@ describe("webview footer", () => {
     assert.match(style, /#composer \{[^}]*max-width: 780px;/s);
     assert.match(style, /\.composer-strip \{[^}]*border-radius: 28px 28px 0 0;/s);
     assert.match(style, /#composer \{[^}]*border-radius: 0 0 28px 28px;/s);
+    assert.match(style, /body\.chat-open \.composer-strip \{ display: none; \}/);
+    assert.match(style, /body\.chat-open #composer \{ border-radius: 28px; \}/);
+    assert.match(style, /#composer \{ z-index: 1; max-width: 736px; border-radius: 28px; \}/);
+    assert.match(style, /\.composer-strip \{[^}]*width: calc\(100% - 26px\);[^}]*max-width: 710px;/s);
+    assert.match(style, /\.composer-strip::after \{[^}]*top: 100%;[^}]*height: 28px;[^}]*background: inherit;/s);
     // The readout takes the row's own auto margin, so the gauge rides at the end
     // after it and the branch takes whatever room is left.
     assert.match(style, /\.composer-strip \.usage \{ margin-left: auto; \}/);
@@ -856,6 +861,16 @@ describe("webview footer", () => {
     const input = [...style.matchAll(/#input \{[^}]*\}/gs)].at(-1)?.[0] ?? "";
     assert.match(input, /min-height: 36px;/);
     assert.match(input, /padding: 4px 8px 0 14px;/);
+  });
+
+  it("keeps the context row for a new chat and removes it once a thread is open", () => {
+    const { body, send } = loadRenderer();
+    send(stateMessage());
+    assert.equal(body.classList.contains("chat-open"), false);
+    send(stateMessage({ sessionId: "thread-1" }));
+    assert.equal(body.classList.contains("chat-open"), true);
+    send(stateMessage({ items: [{ kind: "notice", id: "notice-1", text: "No folder" }] }));
+    assert.equal(body.classList.contains("chat-open"), false);
   });
 
   it("paints the branch, the usage line and the gauge the host hands it", () => {

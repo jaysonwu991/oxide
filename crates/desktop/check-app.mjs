@@ -2112,14 +2112,14 @@ check(
   `${JSON.stringify(app.state.worktrees.map((entry) => entry.name))} / ${app.state.worktree}`,
 );
 check(
-  "named the checkout on the row, in the tooltip rather than its face until it is one",
+  "named the checkout inside the project details, and its own name when it is one",
   elementFor("worktree").title ===
     "Worktree\nRun a thread in a copy of the project on its own branch" &&
     elementFor("worktree").getAttribute("aria-label") === "Worktree" &&
     elementFor("worktree").classList.contains("active") === false &&
     elementFor("worktree").hidden === false &&
-    elementFor("worktree-label").hidden === true &&
-    elementFor("worktree-label").textContent === "",
+    elementFor("worktree-label").hidden === false &&
+    elementFor("worktree-label").textContent === "Worktree",
   `${elementFor("worktree").title} / ${elementFor("worktree").getAttribute("aria-label")}`,
 );
 app.openWorktrees();
@@ -2407,15 +2407,16 @@ const strip = shell.slice(
   shell.indexOf('<div id="composer"'),
 );
 check(
-  "put the folder and the branch on the composer's own top row",
+  "put Codex's computer and project on the composer's own top row",
   !shell.includes('class="composer-head"') &&
-    !shell.includes('id="machine"') &&
-    !shell.includes("This computer") &&
+    strip.includes('id="computer"') &&
+    strip.includes("This computer") &&
     shell.indexOf('<button id="live-changes"') < shell.indexOf('<div class="composer-strip">') &&
     /<\/div>\s*<\/div>\s*$/.test(strip) &&
     strip.includes('id="project"') &&
     /<span id="project-name"[^>]*>[^<]+<\/span>/.test(strip) &&
     strip.includes('id="git-branch"') &&
+    strip.includes('id="composer-facts"') &&
     !strip.includes('id="context-ring"') &&
     !strip.includes('id="settings"') &&
     shell.indexOf('<div class="composer-strip">') < shell.indexOf('<div id="composer"') &&
@@ -2488,18 +2489,17 @@ check(
     (strip.match(/<button/g) || []).length === 3,
   facts.slice(0, 420),
 );
-// The checkout is drawn as a fact rather than as a chip: no box of its own on the
-// row, the row's own dim text until it is pointed at, the accent while a thread
-// writes to a copy, and held at the row's other end by an auto margin the way the
-// totals hold the context reading at the end of the row inside the box.
+// The work-item and checkout controls remain available without crowding
+// Codex's new-chat row: they sit inside the project details popup and keep
+// their existing semantics while the trigger stays in the strip.
 check(
-  "drew the checkout as a fact of the folder that opens its picker",
-  /\.fact-button \{[^}]*margin-left: auto;[^}]*border: 0;[^}]*background: none;/s.test(sheet) &&
-    /\.fact-button:hover \{ color: var\(--text\); \}/.test(sheet) &&
-    /\.fact-button\.active \{ color: var\(--accent\); \}/.test(sheet) &&
+  "kept the checkout and work item inside the project details menu",
+  /\.composer-facts \{[^}]*position: relative/s.test(sheet) &&
+    /\.composer-facts-menu \{[^}]*bottom: calc\(100% \+ 10px\);[^}]*width: 230px/s.test(sheet) &&
+    /\.composer-facts-menu \.fact-button \{[^}]*width: 100%;[^}]*margin: 0;/s.test(sheet) &&
     /#worktree-label \{[^}]*text-overflow: ellipsis;/s.test(sheet) &&
-    source.includes('name.textContent = entry ? entry.name : ""'),
-  sheet.slice(sheet.indexOf(".fact-button {"), sheet.indexOf(".fact-button {") + 260),
+    source.includes('name.textContent = entry ? entry.name : t("composer.worktree", "Worktree")'),
+  sheet.slice(sheet.indexOf(".composer-facts {"), sheet.indexOf(".composer-facts {") + 260),
 );
 // The context reading ends the row, held there by the totals that share it: what
 // the chat has spent takes the row's own auto margin and the reading rides after
@@ -2597,19 +2597,19 @@ const composerStrip = shell.slice(
 );
 const stripButtons = [...composerStrip.matchAll(/<button[^>]*\bid="([^"]+)"/g)].map((m) => m[1]);
 check(
-  "kept the bar down to the folder's chip and the folder's facts",
-  stripButtons.join(",") === "work-item,project,worktree" &&
+  "kept the new-chat row down to the project selector and its overflow",
+  stripButtons.join(",") === "project,work-item,worktree" &&
     !/settings-/.test(composerStrip) &&
     !/SETTINGS_ROWS|toggleSettings/.test(source),
   stripButtons.join(",") || composerStrip.slice(0, 120),
 );
 check(
-  "gave the folder chip a marker of its own rather than the app's empty state",
+  "gave the project selector a marker of its own rather than the app's empty state",
   source.includes('el("project").classList.toggle("unset", !open)') &&
     !/el\("project"\)\.classList\.toggle\("empty"/.test(source) &&
-    /\.project-chip\.unset \{/.test(sheet) &&
+    /\.project-selector\.unset \{/.test(sheet) &&
     /\.empty \{[^}]*margin: auto;/.test(sheet),
-  `${source.indexOf('classList.toggle("unset", !open)')} / ${sheet.indexOf(".project-chip.unset")}`,
+  `${source.indexOf('classList.toggle("unset", !open)')} / ${sheet.indexOf(".project-selector.unset")}`,
 );
 // A project is not selected for the reader on the way in, so the box a message
 // is typed into is not gated behind one in the markup either.
@@ -3121,7 +3121,7 @@ const decorativeProjectGlyph = (selectors) =>
   selectors.split(",").every((selector) =>
     /^\.project-(?:collapse > span|collapse \.project-caret|item:.* \.project-(?:folder|caret))$/.test(selector.trim()) ||
     /^\.tool-activity (?:\.ta-caret|\.tahead:.* \.ta-icon)$/.test(selector.trim()) ||
-    selector.trim() === ".composer-wrap::before");
+    /^\.(?:composer-wrap::before|composer-strip::after)$/.test(selector.trim()));
 const invisibleRules = [
   ...sheetRules
     .filter(([, body]) => /(^|[;\s])opacity:\s*0(?:[;\s]|$)/.test(body))
@@ -3488,12 +3488,12 @@ check(
 );
 check(
   "matched DeepSeek Harness's adaptive transcript axis and tight flow rhythm",
-  /\.conversation-pane \{[^}]*--dsh-chat-width: clamp\(680px, 64cqw, 880px\);[^}]*container-type: inline-size;/.test(sheet) &&
+  /\.conversation-pane \{[^}]*--dsh-chat-width: 736px;[^}]*container-type: inline-size;/.test(sheet) &&
     /\.conversation \{ gap: 4px; padding: 16px 32px 24px; \}/.test(sheet) &&
     /\.composer-wrap \{ position: relative; padding: 16px 16px 14px; \}/.test(sheet) &&
-    /\.composer \{ max-width: calc\(var\(--dsh-chat-width\) \+ 32px\); \}/.test(sheet) &&
-    /\.composer-strip \{[^}]*width: 100%;[^}]*max-width: calc\(var\(--dsh-chat-width\) \+ 32px\);[^}]*border-radius: 28px 28px 0 0;/.test(sheet) &&
-    /\.composer \{[^}]*border-radius: 0 0 28px 28px;/.test(sheet),
+    /\.composer \{ max-width: var\(--dsh-chat-width\); \}/.test(sheet) &&
+    /\.composer-strip \{[^}]*width: calc\(100% - 26px\);[^}]*max-width: 710px;[^}]*border-radius: 28px 28px 0 0;/.test(sheet) &&
+    /\.composer \{[^}]*border-radius: 28px;/.test(sheet),
 );
 check(
   "matched DeepSeek Harness's user bubble and assistant prose",
@@ -3511,9 +3511,20 @@ check(
 );
 check(
   "matched Codex Desktop's rendered composer styling",
-  /\.composer \{\s*padding: 8px 0 0;\s*border-color: transparent;\s*border-radius: 0 0 28px 28px;\s*background: var\(--dsh-bubble\)/.test(sheet) &&
+  /\.composer \{\s*z-index: 1;\s*padding: 8px 0 0;\s*border-color: transparent;\s*border-radius: 28px;\s*background: var\(--dsh-bubble\)/.test(sheet) &&
     /\.composer \.markdown-input \{[^}]*min-height: 36px;[^}]*padding: 4px 8px 0 14px;[^}]*font-size: 14px;[^}]*line-height: 24px;[^}]*white-space: pre-wrap;[^}]*caret-color: var\(--dsh-business\)/.test(sheet) &&
     /\.markdown-input \.file-reference \{[^}]*border-radius: 4px;[^}]*padding: 1px 3px;[^}]*font-weight: 600;/.test(sheet),
+);
+check(
+  "kept Codex's compact context row for new chats and a full composer for conversations",
+  /\.composer-strip \{[^}]*width: calc\(100% - 26px\);[^}]*max-width: 710px;[^}]*background: var\(--dsh-bubble\);/s.test(sheet) &&
+    /\.composer-strip::after \{[^}]*top: 100%;[^}]*height: 28px;[^}]*background: inherit;/s.test(sheet) &&
+    /\.project-selector \{[^}]*border: 0;[^}]*background: none;/s.test(sheet) &&
+    /\.project-selector\.unset \{ color: var\(--dsh-label-tertiary\); \}/.test(sheet) &&
+    /body\.chat-open \.composer-strip \{ display: none; \}/.test(sheet) &&
+    /\.composer \{\s*z-index: 1;\s*padding: 8px 0 0;\s*border-color: transparent;\s*border-radius: 28px;/.test(sheet) &&
+    /body\.chat-open \.composer,\s*body\.running \.composer \{ border-radius: 28px; \}/.test(sheet),
+  sheet.slice(sheet.lastIndexOf(".composer-strip {"), sheet.lastIndexOf(".composer-strip {") + 360),
 );
 check(
   "matched DeepSeek Harness's process-row disclosure and running shimmer",

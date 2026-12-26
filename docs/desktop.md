@@ -14,7 +14,8 @@ visible in sent messages; image thumbnails open a larger preview. Text paste
 keeps its normal editing behaviour. Switching drafts or sending while a file is
 being read cancels that pending read rather than attaching it to another draft.
 
-Use the composer's **Work item** chip to create the first item in a project.
+Use **Work item** in the new-chat composer's project details menu to create the
+first item in a project.
 The [worker tools](tools.md#work-items-workers-and-the-browser) require an
 active item in the shared store and a top-level session. An item
 records the brief, acceptance checks, dependencies, worker session, checkout,
@@ -131,11 +132,13 @@ plugins and marketplace controls under **Manage**. The All plugin view lists an
 installed plugin once. More opens beside its row without leaving the current
 destination; Escape dismisses it and returns keyboard focus to More.
 
-The transcript follows DeepSeek Harness's chat layout: its reading column adapts
-from 680px to 880px at 64% of the conversation pane, the composer is 32px wider,
-and the right-hand project summary is 310px wide. Its top facts row shares the
-composer's width and outline, so the two surfaces meet as one continuous rounded
-card. The conversation column stays centered between the sidebar and the summary
+The transcript follows Codex Desktop's 736px conversation column, with the
+right-hand project summary 310px wide. On a new chat, the narrower 710px context
+row is centered above it and sits on the composer's top edge. It names **This
+computer** and the project selector; once a project is chosen, an overflow
+control holds the work item, branch and worktree facts. Opening or resuming a
+conversation removes the row, and the composer takes all four rounded corners
+back. The conversation column stays centered between the sidebar and the summary
 without an extra rail-width gutter.
 
 Navigation selection follows the visible page. Reading a chat does not select
@@ -184,9 +187,9 @@ The composer keeps Codex Desktop's single rendered Markdown surface inside the
 as they are typed, `@path` mentions remain atomic, and list indentation,
 checkboxes and delimiter-aware movement operate on that same surface. It opens
 at one 14/24 line, grows to a 200px cap and then scrolls. Sending and recalling
-still carry the exact Markdown source. While the top facts row is visible it
-rounds the card's top corners and the input supplies the bottom corners; while a
-turn is running the row hides and the input takes all four corners back.
+still carry the exact Markdown source. The input card keeps all four rounded
+corners whether the new-chat context row is visible or an opened conversation
+has removed it.
 
 Consecutive tool calls between assistant updates share one expandable process
 row. It shows the first call's business icon and compact action counts in

@@ -617,16 +617,17 @@ and `core/footer.ts` turns it plus the transcript's usage into a `FooterState` �
 and the webview only paints it, so the footer reads the same in both panes and
 is unit tested without a webview.
 
-It is arranged the way the composer is used, from the top down: the bar on the
-composer's own top edge, and the composer itself, whose toolbar carries the chips
-that describe the next turn and the reading beside them. The bar carries the
-branch and the checkout the chat runs in — the one control on it — because both
-are facts about the folder rather than about the message; the settings this panel
-holds are the chips in the toolbar below, and nothing is left
+It is arranged the way the composer is used, from the top down: on a new chat,
+the context bar on the composer's narrowed top edge, and the composer itself,
+whose toolbar carries the chips that describe the next turn and the reading
+beside them. The new-chat bar carries the project, branch and the checkout the
+chat runs in because they are facts about where the first message will run; the
+settings this panel holds are the chips in the toolbar below, and nothing is left
 under the box: the usage line that used to sit there is the tooltip of the
-percentage and the gauge the toolbar now carries. While a turn is running the
-bar steps aside (`body.running` hides it, as the desktop app's does), so the box
-keeps the room the corner action and the phase need.
+percentage and the gauge the toolbar now carries. Once the chat has a session,
+the bar steps aside (`body.chat-open` hides it) and the composer keeps all four
+rounded corners, matching Codex's active conversation. A running turn also
+hides it, so the box keeps the room the corner action and the phase need.
 
 - **Controls** — four icon-only buttons for model, reasoning, agent and project
   access. Each keeps its complete current value and action in its tooltip and
@@ -670,13 +671,12 @@ keeps the room the corner action and the phase need.
   checkout in use starts a new local chat, while refreshing the listing keeps
   an existing thread in its recorded folder even if the checkout is missing.
 - **Bar** — a bar of its own sitting on the composer's top edge, carrying the
-  branch the folder is on, with the checkout the chat runs in at the row's other
-  end, the way the desktop app carries its own top row. It takes the composer's
-  full width and top corners, with a separate surface of the theme's widget
-  colour and the box's top border as the line between them. The input squares
-  its top corners while the bar is present and rounds them again when the bar
-  hides for a running turn. The branch is the row's flexible cell, so a long one
-  is cut with an ellipsis rather than wrapped.
+  project and branch the folder is on, with the checkout the chat runs in. It is
+  26px narrower than the composer, centered on it with rounded top corners, and
+  uses the theme's widget surface above the box's top border. The input keeps
+  all four rounded corners whether the bar is present or hides for an opened
+  conversation or a running turn. The branch is the row's flexible cell, so a
+  long one is cut with an ellipsis rather than wrapped.
 - **Composer** — the message box: the attachment strip, the box itself and the
   toolbar inside one 28px-radius block. The box is one rendered
   `contenteditable` surface (`#input`) rather than a textarea beside a preview:

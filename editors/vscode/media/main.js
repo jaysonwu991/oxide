@@ -3125,6 +3125,10 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         titleLabel.textContent = message.title || t("panel.newChat", "New chat");
         currentSession = message.sessionId ?? null;
         currentFolder = message.folder ?? null;
+        document.body.classList.toggle(
+          "chat-open",
+          Boolean(currentSession) || message.items.some(isConversation),
+        );
         if (message.busy && clockSession == null && clockFolder === currentFolder) {
           clockSession = currentSession;
         }
