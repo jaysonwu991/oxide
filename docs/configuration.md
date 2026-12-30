@@ -43,6 +43,13 @@ for one run, `/permissions [on|off]` toggles the stored value, `/permissions lis
 allows, and `/permissions clear` forgets them. The VS Code panel asks on its own
 setting (`oxide.askApprovals`) rather than this one. See [Permissions](cli.md#permissions).
 
+[Computer Use on macOS](desktop.md#computer-use-and-skydive-on-macos) has a
+separate per-message opt-in. `auto_approve` cannot enable it or skip its
+approval requests. The active agent’s `computer_use` permission defaults to
+`ask`. An `allow` rule skips the prompt and a `deny` rule blocks execution
+even if the project has a saved approval. For `ask`, **Always allow** covers
+all Computer Use actions in the project on future opted-in turns.
+
 ### reasoning
 
 `reasoning` controls how much reasoning effort Oxide requests. `auto` (the

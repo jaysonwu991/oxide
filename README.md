@@ -158,6 +158,11 @@ terminal and editor integration. It manages multiple projects and their threads
 from one window, with streamed turns, a right-hand Monaco code editor, reviews,
 worktrees, terminals, plugins, MCP servers and platform webview accessibility.
 
+On macOS, choose **More tools → Computer Use** to let the agent interact with
+running apps for one turn. Screenshots share the whole main display with your
+model. **Open Skydive** launches ChatGPT’s separate app. See
+[setup and permissions](docs/desktop.md#computer-use-and-skydive-on-macos).
+
 Oxide Desktop owns the `desktop-latest` download links and the `desktop-v*`
 release train.
 

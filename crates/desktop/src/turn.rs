@@ -44,6 +44,8 @@ pub struct Turn {
 /// `None` leaves the `ask` tool out of the run. `reasoning` overrides the stored
 /// value for this run. `agent` selects a discovered agent through the same
 /// configuration path as the CLI's `--agent`.
+/// Computer Use belongs to this turn's config so reusing an MCP environment
+/// across conversations cannot carry the opt-in forward.
 #[allow(clippy::too_many_arguments)]
 pub async fn start_turn(
     project: &Path,
@@ -55,6 +57,7 @@ pub async fn start_turn(
     inline: Vec<ContentPart>,
     environment: Option<TurnEnvironment>,
     controls: (Cancel, Steering, Steering),
+    computer_use: bool,
 ) -> Result<Turn> {
     let stored = session
         .as_ref()
@@ -62,8 +65,9 @@ pub async fn start_turn(
         .unwrap_or_default();
     let requested = profile.unwrap_or_default();
     let effective = merge_profiles(stored, requested);
-    let config = crate::manager::load_project_config_selected(project, &effective)
+    let mut config = crate::manager::load_project_config_selected(project, &effective)
         .with_context(|| format!("loading configuration for {}", project.display()))?;
+    config.computer_use = computer_use && cfg!(target_os = "macos");
     config.require_api_key()?;
 
     // A turn that opens with a word no command matches is answered here: the

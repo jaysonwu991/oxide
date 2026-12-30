@@ -396,11 +396,11 @@ fn image_extension(mime: &str) -> &str {
 /// drop, so a predictable-name symlink cannot redirect the bytes written or read
 /// during a conversion.
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-struct TempImageDir(PathBuf);
+pub(crate) struct TempImageDir(PathBuf);
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 impl TempImageDir {
-    fn new() -> Option<Self> {
+    pub(crate) fn new() -> Option<Self> {
         let mut random = [0u8; 16];
         getrandom::getrandom(&mut random).ok()?;
         let name: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -415,7 +415,7 @@ impl TempImageDir {
         Some(Self(dir))
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 

@@ -1004,6 +1004,7 @@ pub async fn dispatch_work_item(
         item.execution.clone(),
         Some(item.id.clone()),
         None,
+        false,
     )
     .await?;
     Ok(json!({
@@ -1144,6 +1145,7 @@ pub async fn logout(provider: String) -> CmdResult<bool> {
 
 /// Starts a turn in the background and returns its run id immediately, so the
 /// UI can cancel or steer it while it streams.
+#[allow(clippy::too_many_arguments)]
 pub async fn send_prompt(
     state: Arc<DesktopState>,
     project: String,
@@ -1152,6 +1154,7 @@ pub async fn send_prompt(
     profile: Option<ExecutionProfile>,
     work_item: Option<String>,
     attachments: Option<Vec<AttachmentInput>>,
+    computer_use: bool,
 ) -> CmdResult<u64> {
     let run_id = state.next_run.fetch_add(1, Ordering::Relaxed);
     let attachments = attachment_parts(attachments, &prompt, Path::new(&project))?;
@@ -1232,6 +1235,7 @@ pub async fn send_prompt(
             profile,
             work_item.clone(),
             attachments,
+            computer_use,
         )
         .await;
         drop(lease);
@@ -1267,6 +1271,7 @@ async fn drive_turn(
     profile: Option<ExecutionProfile>,
     work_item: Option<String>,
     attachments: Vec<ContentPart>,
+    computer_use: bool,
 ) -> anyhow::Result<()> {
     let cwd = PathBuf::from(project);
     let (cancel, steering, follow_ups) = {
@@ -1308,6 +1313,7 @@ async fn drive_turn(
                 attachments,
                 environment,
                 (cancel.clone(), steering, follow_ups),
+                computer_use && work_item.is_none(),
             )
             .await?;
             Ok::<_, anyhow::Error>((turn, baseline, environment_key))
@@ -2436,6 +2442,28 @@ pub async fn dispatch(
     args: Value,
 ) -> CmdResult<Value> {
     match command {
+        // This launcher accepts no path or conversation data from the page.
+        #[cfg(target_os = "macos")]
+        "open_skydive" => {
+            let app = "/Applications/ChatGPT.app/Contents/Resources/Skydive.app";
+            if !Path::new(app).is_dir() {
+                return Err(
+                    "Skydive is unavailable. Install ChatGPT with Skydive in Applications.".into(),
+                );
+            }
+            let output = tokio::process::Command::new("/usr/bin/open")
+                .arg(app)
+                .output()
+                .await
+                .map_err(err)?;
+            if !output.status.success() {
+                return Err(format!(
+                    "Could not open Skydive: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            Ok(Value::Null)
+        }
         "list_projects" => command_value(list_projects(&state).await),
         "add_project" => command_value(add_project(arg(&args, "path")?, &state).await),
         "create_project" => command_value(
@@ -2626,6 +2654,7 @@ pub async fn dispatch(
                 optional_arg(&args, "profile")?,
                 optional_arg(&args, "workItem")?,
                 optional_arg(&args, "attachments")?,
+                optional_arg(&args, "computerUse")?.unwrap_or(false),
             )
             .await,
         ),
@@ -2932,6 +2961,7 @@ mod tests {
             None,
             None,
             None,
+            false,
         )
         .await
         .unwrap();
@@ -2990,6 +3020,7 @@ mod tests {
             None,
             None,
             None,
+            false,
         )
         .await
         .unwrap();

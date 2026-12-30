@@ -102,7 +102,7 @@ impl Action {
 fn default_action(tool: &str) -> Action {
     match tool {
         "read" | "ls" | "find" | "grep" | "webfetch" => Action::Allow,
-        "write" | "edit" | "bash" | "browser" => Action::Ask,
+        "write" | "edit" | "bash" | "browser" | "computer_use" => Action::Ask,
         _ => Action::Allow,
     }
 }
@@ -114,6 +114,7 @@ pub fn subject_for(tool: &str, args: &Value) -> String {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string(),
+        "computer_use" => args.to_string(),
         "browser" => {
             let action = args.get("action").and_then(Value::as_str).unwrap_or("");
             let target = args
@@ -167,6 +168,7 @@ mod tests {
         assert_eq!(permissions.decide("read", "a.rs"), Action::Allow);
         assert_eq!(permissions.decide("bash", "ls"), Action::Ask);
         assert_eq!(permissions.decide("write", "a.rs"), Action::Ask);
+        assert_eq!(permissions.decide("computer_use", "apps"), Action::Ask);
     }
 
     #[test]

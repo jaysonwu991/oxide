@@ -62,7 +62,26 @@ Tool filters and the active agent's allowlist can further restrict these tools.
 | `memory` | Available by default for cross-session notes. |
 | `ask` | The front-end can [answer questions](cli.md#questions-a-skill-asks-the-user), for example an RPC client using `--ask-questions`. |
 | `work_item`, `worker` | A top-level run has a session and the shared store has an item whose status is neither `done` nor `cancelled`. |
+| `computer_use` | A primary [macOS Desktop turn](desktop.md#computer-use-and-skydive-on-macos) starts with `@computer-use`. |
 | `browser` | [Browser control](#work-items-workers-and-the-browser) is enabled. |
+
+### Computer Use actions
+
+Call `computer_use` with `{"action":"apps"}` to list running apps and their
+process IDs. Every other action takes a numeric `pid` and brings that app
+forward. Refresh the list if the app quits or restarts.
+
+| `action` | Additional inputs and behavior |
+| --- | --- |
+| `screenshot` | Returns the entire main display as a JPEG scaled to logical screen coordinates. Other windows can be visible. |
+| `click` | Integer `x` and `y` measured from the screenshot’s top left. |
+| `scroll` | Signed `lines` at the pointer, from 1 to 40 in either direction. Positive scrolls down. |
+| `type` | A nonempty `text` string of up to 1,000 UTF-16 code units. |
+| `key` | A letter, arrow direction, `return`, `tab`, `space`, `delete` or `escape`. Prefix with `cmd+`, `shift+`, `ctrl+` or `alt+`, as in `cmd+l`. |
+
+A successful input call reports that the event was posted. Inspect a fresh
+screenshot to confirm the result before repeating an action. If a call times
+out, the app may already have received some or all of the input.
 
 ## MCP resources
 
@@ -256,6 +275,8 @@ Corepack download failures point to installed package managers such as Volta or
 local test executables before another download, a version-pin change, or a hook
 bypass. Obsolete Jest flags, missing Nx targets and unsupported JSON fields
 carry recovery hints that ask for the installed command or project configuration.
+When GitHub CLI rejects `--comments` with `--json`, the hint shows how to
+include comments in the requested fields, as in `gh pr view 42 --json title,comments`.
 The agent saves verified, reusable environment fixes and test commands in memory
 with their project and version context.
 

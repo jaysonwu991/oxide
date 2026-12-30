@@ -2437,13 +2437,23 @@ fn finish(
     let _ = tx.send(AgentEvent::Finished(messages));
 }
 
+// Subagents inherit a config clone. Apply the depth check to both the advertised
+// schemas and actual calls, including calls suggested by earlier chat history.
+fn turn_scope(config: &Config, depth: usize) -> tools::PathScope<'static> {
+    if config.computer_use && depth == 0 && cfg!(target_os = "macos") {
+        tools::PathScope::UnrestrictedWithComputerUse
+    } else {
+        tools::PathScope::Unrestricted
+    }
+}
+
 fn build_tool_specs(
     config: &Config,
     runtime: &Runtime,
     depth: usize,
     offer_session_title: bool,
 ) -> Vec<ToolSpec> {
-    let mut specs = tools::specs(&runtime.mcp);
+    let mut specs = tools::specs_for_scope(&runtime.mcp, turn_scope(config, depth));
     specs.extend(
         runtime.mcp.declared_specs(
             &runtime
@@ -2562,6 +2572,15 @@ async fn permission_granted(
     tool: &str,
     subject: &str,
 ) -> bool {
+    // Project approvals still apply through the broker. General auto-approval
+    // cannot grant access to the screen or override an explicit denial.
+    if tool == "computer_use" {
+        return match action {
+            Action::Deny => false,
+            Action::Allow => true,
+            Action::Ask => approve(tool.to_string(), subject.to_string()).await,
+        };
+    }
     action == Action::Allow || auto_approve || approve(tool.to_string(), subject.to_string()).await
 }
 /// Splits a tool batch into dispatch runs. A maximal run of concurrency-safe
@@ -2597,7 +2616,7 @@ fn concurrency_safe(name: &str) -> bool {
 }
 
 fn tool_may_mutate_workspace(name: &str) -> bool {
-    matches!(name, "write" | "edit" | "bash" | "task") || name.contains("__")
+    matches!(name, "write" | "edit" | "bash" | "task" | "computer_use") || name.contains("__")
 }
 
 /// A state-changing action that should be confirmed before a run reports
@@ -4245,7 +4264,16 @@ async fn dispatch(
                         Err(error) => tools::ToolOutput::error(format!("{error:#}")),
                     }
                 }
-                _ => tools::execute(call, cwd, &runtime.mcp, progress).await,
+                _ => {
+                    tools::execute_with_scope(
+                        call,
+                        cwd,
+                        &runtime.mcp,
+                        progress,
+                        turn_scope(config, depth),
+                    )
+                    .await
+                }
             }
         })
         .await
@@ -9218,6 +9246,21 @@ for line in sys.stdin:
         );
     }
 
+    #[test]
+    fn computer_use_is_limited_to_opted_in_primary_turns() {
+        let mut config = Config::default();
+        let exposed = |config: &Config, depth| {
+            tools::specs_for_scope(&McpRegistry::default(), turn_scope(config, depth))
+                .iter()
+                .any(|spec| spec.function.name == "computer_use")
+        };
+        assert!(!exposed(&config, 0));
+        config.computer_use = true;
+        assert_eq!(exposed(&config, 0), cfg!(target_os = "macos"));
+        assert!(!exposed(&config, 1));
+        assert!(!concurrency_safe("computer_use"));
+    }
+
     #[tokio::test]
     async fn allowed_and_auto_approved_permissions_skip_prompt() {
         let calls = Arc::new(AtomicUsize::new(0));
@@ -9232,6 +9275,9 @@ for line in sys.stdin:
         assert!(permission_granted(Action::Allow, false, &approve, "read", "a.rs").await);
         assert!(permission_granted(Action::Deny, true, &approve, "bash", "ls").await);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(!permission_granted(Action::Deny, true, &approve, "computer_use", "apps").await);
+        assert!(!permission_granted(Action::Ask, true, &approve, "computer_use", "apps").await);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     #[test]

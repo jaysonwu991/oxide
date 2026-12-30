@@ -870,7 +870,9 @@ Questions are the other side of that: the model can ask *you* something through
 the `ask` tool, which the desktop app and the VS Code panel answer with a dialog
 (see [Questions a skill asks the user](#questions-a-skill-asks-the-user)).
 
-There is no permission mode: the rules and `auto_approve` decide every call.
+The CLI uses permission rules and `auto_approve` for tool calls. Desktop’s
+[Computer Use](configuration.md#auto_approve) has a separate approval policy
+and is unavailable in the CLI, RPC and VS Code.
 For a read-only run, allowlist the read tools with `--tools` (e.g.
 `oxide -t read,grep,find,ls -p "review this"`).
 

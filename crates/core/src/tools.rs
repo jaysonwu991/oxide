@@ -355,6 +355,9 @@ pub fn specs_scoped(mcp: &McpRegistry, project_only: bool) -> Vec<ToolSpec> {
 #[derive(Clone, Copy)]
 pub enum PathScope<'a> {
     Unrestricted,
+    /// Same filesystem access as Unrestricted, with macOS display access
+    /// explicitly requested for this turn.
+    UnrestrictedWithComputerUse,
     CurrentProject,
     RegisteredProjects(&'a [PathBuf]),
 }
@@ -412,7 +415,7 @@ pub fn specs_for_scope(mcp: &McpRegistry, scope: PathScope<'_>) -> Vec<ToolSpec>
         ),
         spec(
             "edit",
-            "Edit one file: {\"path\":\"src/main.rs\",\"edits\":[{\"oldText\":\"before\",\"newText\":\"after\"}]}. Every call requires its own top-level `path`, even after a read or another edit. Use separate calls for different files. Copy oldText from a recent read; after a formatter or another change, use the current text. Every target must be unique in the original file. Matching tolerates trailing whitespace and copied `N|` / `N+|` read prefixes, but preserves leading indentation. The batch is atomic: if any edit fails, none are written. Correct every reported failure before resending the batch; a missing path must be supplied, and a stale target must use the reported current region. Merge overlapping edits, omit no-ops, and keep unchanged context small.",
+            "Edit one file: {\"path\":\"src/main.rs\",\"edits\":[{\"oldText\":\"before\",\"newText\":\"after\"}]}. Every call requires its own top-level `path`, even after a read or another edit. Use separate calls for different files. For insertions, include a unique line in oldText and repeat it in newText beside the insertion. Copy oldText from a recent read; after a formatter or another change, use the current text. Every target must be unique in the original file. Matching tolerates trailing whitespace and copied `N|` / `N+|` read prefixes, but preserves leading indentation. The batch is atomic: if any edit fails, none are written. Correct every reported failure before resending the batch; a missing path must be supplied, and a stale target must use the reported current region. Merge overlapping edits, omit no-ops, and keep unchanged context small.",
             json!({
                 "type": "object",
                 "properties": {
@@ -499,6 +502,10 @@ pub fn specs_for_scope(mcp: &McpRegistry, scope: PathScope<'_>) -> Vec<ToolSpec>
             }),
         ),
     ];
+    #[cfg(target_os = "macos")]
+    if matches!(scope, PathScope::UnrestrictedWithComputerUse) {
+        specs.push(computer::specification());
+    }
     let configured = mcp.configured_servers();
     if !configured.is_empty() {
         // A search with nothing deferred to find is a tool that only costs a
@@ -667,6 +674,10 @@ pub async fn execute_scoped(
     .await
 }
 
+#[cfg(target_os = "macos")]
+#[path = "computer.rs"]
+mod computer;
+
 pub async fn execute_with_scope(
     call: &ToolCall,
     cwd: &Path,
@@ -688,6 +699,15 @@ pub async fn execute_with_scope(
     let args = search.unwrap_or(args);
     if let Err(error) = enforce_path_scope(cwd, canonical, &args, scope) {
         return ToolOutput::error(format!("{error:#}"));
+    }
+    if name == "computer_use" {
+        #[cfg(target_os = "macos")]
+        if matches!(scope, PathScope::UnrestrictedWithComputerUse) {
+            return computer::execute(args)
+                .await
+                .unwrap_or_else(|error| ToolOutput::error(format!("{error:#}")));
+        }
+        return ToolOutput::error("Computer Use requires an enabled macOS desktop turn");
     }
     let result = if mcp.is_tool(name) {
         mcp.call(name, args).await.map(mcp_output)
@@ -957,7 +977,10 @@ fn existing_ancestor(path: &Path) -> Option<String> {
 /// root cannot lead outside it; new paths canonicalize their nearest existing
 /// parent for the same reason.
 fn enforce_path_scope(cwd: &Path, tool: &str, args: &Value, scope: PathScope<'_>) -> Result<()> {
-    if matches!(scope, PathScope::Unrestricted) {
+    if matches!(
+        scope,
+        PathScope::Unrestricted | PathScope::UnrestrictedWithComputerUse
+    ) {
         return Ok(());
     }
     let path = match tool {
@@ -992,7 +1015,7 @@ pub fn ensure_scoped_path(cwd: &Path, path: &str, scope: PathScope<'_>) -> Resul
 fn ensure_path_scope(cwd: &Path, path: &str, scope: PathScope<'_>) -> Result<()> {
     let candidate = canonical_or_normalized(&resolve(cwd, path))?;
     let allowed = match scope {
-        PathScope::Unrestricted => true,
+        PathScope::Unrestricted | PathScope::UnrestrictedWithComputerUse => true,
         PathScope::CurrentProject => candidate.starts_with(canonical_or_normalized(cwd)?),
         PathScope::RegisteredProjects(roots) => roots.iter().any(|root| {
             canonical_or_normalized(root).is_ok_and(|root| candidate.starts_with(root))
@@ -1009,7 +1032,7 @@ fn ensure_path_scope(cwd: &Path, path: &str, scope: PathScope<'_>) -> Result<()>
         PathScope::RegisteredProjects(_) => anyhow::bail!(
             "project boundary refused path `{path}`; Desktop may access only projects added to Oxide. Add the folder as a project before working in it"
         ),
-        PathScope::Unrestricted => Ok(()),
+        PathScope::Unrestricted | PathScope::UnrestrictedWithComputerUse => Ok(()),
     }
 }
 
@@ -5801,6 +5824,9 @@ fn git_argument_subcommand<'a>(arguments: &[&'a str]) -> Option<&'a str> {
 }
 
 fn bash_failure_hint(output: &str) -> Option<&'static str> {
+    if output.contains("specify only one of --comments or --json") {
+        return Some("[hint: include comments in the JSON field list, e.g. gh pr view 42 --json title,comments. Omit --comments.]");
+    }
     if output.lines().any(|line| {
         line.strip_prefix("bash: ")
             .and_then(|rest| rest.strip_suffix(": No such file or directory"))
@@ -7853,6 +7879,18 @@ mod tests {
         }
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn ordinary_tool_calls_cannot_invoke_computer_use() {
+        let output = execute(
+            &call("computer_use", json!({"action":"apps"})),
+            Path::new("."),
+            &McpRegistry::default(),
+            &Progress::default(),
+        )
+        .await;
+        assert!(output.is_error && output.text.contains("enabled macOS desktop turn"));
     }
 
     #[tokio::test]
@@ -10523,6 +10561,7 @@ mod tests {
     #[test]
     fn shell_errors_from_sessions_have_specific_recovery_hints() {
         for (failure, advice) in [
+            ("specify only one of --comments or --json", "--json title,comments"),
             ("bash: nvm: command not found", ".nvmrc"),
             ("zsh: command not found: nvm", ".nvmrc"),
             ("bash: timeout: command not found", "milliseconds"),
