@@ -1,7 +1,9 @@
 //! Outbound HTTP policy shared by every Oxide front-end.
 //!
-//! Clients honor `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` (with
-//! their lowercase spellings).
+//! Clients honor the system proxy settings on macOS and Windows, plus
+//! `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` (with their lowercase
+//! spellings) on every platform. Explicit proxy variables replace the system
+//! settings.
 
 use reqwest::{Client, ClientBuilder, NoProxy, Proxy};
 

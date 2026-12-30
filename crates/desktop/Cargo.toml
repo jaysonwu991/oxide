@@ -14,7 +14,7 @@ description = "Oxide Desktop: the native Rune front-end"
 oxide-core = { path = "../core" }
 anyhow = "1"
 dirs = "5"
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "system-proxy"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084", default-features = false, features = ["cpu-boot", "full-runtime", "metal-backend", "native-file-dialog", "x11"] }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084" }
 serde = { version = "1", features = ["derive"] }

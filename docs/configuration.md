@@ -264,16 +264,20 @@ the provider in use.
 ### Network proxies
 
 Model calls, model catalogs, update checks and downloads, MCP connections and
-`webfetch` honor the standard proxy variables automatically. For example:
+`webfetch` honor the proxy configured in macOS or Windows network settings,
+including when the desktop app was started from Finder or the Start menu rather
+than a shell. They also honor the standard proxy variables automatically on
+every platform. For example:
 
 ```sh
 export all_proxy=http://127.0.0.1:7890
 ```
 
 `HTTPS_PROXY` and `HTTP_PROXY` are more specific than `ALL_PROXY`, and `NO_PROXY`
-lists hosts that connect directly. The same variables are inherited by shell
-commands and local MCP processes. Oxide's own loopback browser-sidecar
-connection always bypasses the proxy.
+lists hosts that connect directly. Setting any explicit proxy variable replaces
+the system proxy settings. The same variables are inherited by shell commands
+and local MCP processes. Oxide's own loopback browser-sidecar connection always
+bypasses the proxy.
 
 ## Providers
 
