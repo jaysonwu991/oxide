@@ -57,6 +57,17 @@ runs clippy and tests with `--locked`, builds the release profile on Linux,
 macOS, and Windows, and builds and tests Oxide Desktop on each platform with
 its host and front-end checks.
 
+### Checking macOS Computer Use
+
+Use a test account or a desktop with no private windows visible. In a blank
+TextEdit document, try `@computer-use Type Hello in TextEdit and verify it.`
+Check the approval details before allowing each action. Deny a capture and
+confirm the denial appears in the transcript. Send a fresh message without
+the prefix and check that Computer Use is unavailable. **Open Skydive**
+should launch ChatGPT’s bundled app or explain that it is missing. The
+[desktop guide](docs/desktop.md#computer-use-and-skydive-on-macos) covers
+permissions and screenshot scope.
+
 ## Project layout
 
 The repository is a Cargo workspace with two members — `oxide-core`

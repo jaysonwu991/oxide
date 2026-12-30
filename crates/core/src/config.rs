@@ -1268,6 +1268,10 @@ pub struct Config {
     pub context_window: u64,
     #[serde(default = "default_true")]
     pub auto_approve: bool,
+    /// Set by Desktop for a single submitted turn. Never restore screen access
+    /// from project settings, saved sessions or a previous turn's environment.
+    #[serde(skip)]
+    pub computer_use: bool,
     #[serde(default)]
     pub reasoning: Reasoning,
     /// The levels the active model accepts: the provider's own listing when it
@@ -1717,6 +1721,7 @@ impl Default for Config {
             max_tokens_explicit: false,
             context_window: 0,
             auto_approve: true,
+            computer_use: false,
             reasoning: Reasoning::default(),
             reasoning_supported: None,
             ecosystem: Ecosystem::default(),

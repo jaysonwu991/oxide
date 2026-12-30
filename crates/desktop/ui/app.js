@@ -5649,6 +5649,9 @@ async function startPrompt(prompt, attachments, showBubble = true, thread = null
       // would go on listing unchanged.
       session: session || "new",
       profile: turnOptions,
+      // A queued turn may start while another thread owns the composer.
+      // Derive the opt-in from the submitted message alone.
+      computerUse: isMac() && /^@computer-use\s/i.test(prompt),
       workItem: record.workItem || null,
       attachments: attachments.length ? attachments : null,
     });
@@ -5867,6 +5870,14 @@ function reportedPullRequest(name, argsJson, output) {
 /// and keep the first real statement; other tools show their subject.
 function toolSummary(name, argsJson) {
   const args = toolArgs(argsJson);
+  if (name === "computer_use") {
+    const action = {
+      apps: "List running apps", screenshot: "Capture main display", type: "Type text",
+      click: `Click at (${args.x}, ${args.y})`, scroll: `Scroll ${args.lines} lines`, key: `Press ${args.key}`,
+    }[args.action] || "Control app";
+    const text = args.pid ? `${action} · PID ${args.pid}` : action;
+    return { text, title: text };
+  }
   const subject =
     name === "grep" || name === "find"
       ? args.pattern
@@ -5903,6 +5914,7 @@ function toolDisplayName(name) {
     tool: "Tool result",
     "": "Tool result",
     bash: "Command",
+    computer_use: "Computer Use",
     read: "Read",
     write: "Write",
     edit: "Edit",
@@ -15761,6 +15773,18 @@ function init() {
       addAttachmentFiles(files, { fallbackToClipboard: true });
     }
   });
+  el("computer-use").hidden = el("skydive").hidden = !isMac();
+  el("computer-use").onclick = () => {
+    const prompt = el("prompt");
+    if (!/^@computer-use(?:\s|$)/i.test(prompt.value)) {
+      prompt.value = "@computer-use " + prompt.value;
+      prompt.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    prompt.focus();
+    prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+    showToast("Computer Use for this message can send your entire main display to the model and control apps. Remove @computer-use to disable.");
+  };
+  el("skydive").onclick = () => invoke("open_skydive", {}).catch(error => showToast(String(error), "error"));
   el("attach").onclick = () => el("attach-input").click();
   el("attach-input").addEventListener("change", async (event) => {
     const files = Array.from(event.target.files || []);

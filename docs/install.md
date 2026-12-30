@@ -88,6 +88,12 @@ installer for Windows x64, and an AppImage plus `tar.gz` package for Linux
 x64/arm64. [README.md](../README.md#downloads) links each of them;
 [desktop.md](desktop.md) explains the packaging.
 
+On macOS, [Computer Use](desktop.md#computer-use-and-skydive-on-macos)
+uses system tools included with macOS. Grant Screen Recording for screenshots
+and Accessibility for input when prompted. The optional **Open Skydive**
+shortcut requires a version of ChatGPT that includes Skydive at
+`/Applications/ChatGPT.app/Contents/Resources/Skydive.app`.
+
 On macOS, an app that was not notarized — a build made without both the
 Developer ID certificate and the App Store Connect key — opens as **damaged**
 once the browser quarantines it. Drag it into `/Applications` first if it is

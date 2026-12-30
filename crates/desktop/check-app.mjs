@@ -4155,7 +4155,15 @@ app.state.project = project;
 // The message is on its way, so the list has nothing left to complete.
 await typeAt("review @sr");
 app.state.agent = "review";
+navigator.platform = "MacIntel";
+elementFor("skydive").onclick();
+check("opened Skydive without forwarding the draft", JSON.stringify(projectCalls("open_skydive").at(-1)?.[1]) === "{}");
+elementFor("computer-use").onclick();
+elementFor("computer-use").onclick();
+check("marked only this draft for Computer Use", composer.value === "@computer-use review @sr", composer.value);
 await app.send(false);
+check("requested Computer Use on the marked turn", projectCalls("send_prompt").at(-1)?.[1].computerUse === true);
+delete navigator.platform;
 check("sent the selected agent through the turn bridge", projectCalls("send_prompt").at(-1)?.[1].profile?.agent === "review");
 app.state.agent = "";
 check(

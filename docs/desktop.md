@@ -96,6 +96,31 @@ node check-shell.mjs
 
 The page's behavior is covered by `node crates/desktop/check-app.mjs`.
 
+## Computer Use and Skydive on macOS
+
+In **More tools**, select **Computer Use** or start a message with
+`@computer-use` followed by a space. For example, try
+`@computer-use Show me where to find the export settings in Preview.`
+Open the target app first. Remove the prefix before sending to opt out.
+The tool is available for that turn only. Use a new message to enable it
+again. Workers and subagents cannot use it. The active agent’s tool allowlist
+must include `computer_use` if it limits available tools.
+
+The agent can list running apps, bring one forward by process ID, capture the
+main display, click, scroll, type text and send keyboard shortcuts. Use a
+vision-capable model. **Screenshots include everything on the main display**
+and go to the model as tool results. Close private windows first. Avoid
+typing secrets into chat. macOS may ask for Screen Recording and Accessibility
+access. Oxide asks for approval by default, even with general auto-approval
+on. Choose **Allow once** to review each action. **Always allow** covers
+every action in future opted-in turns for this project, including captures and
+typing. See [permission rules and clearing approvals](configuration.md#auto_approve).
+Stop the turn to interrupt further actions. Stop cannot undo input already sent.
+
+**More tools → Open Skydive** launches [the app bundled with ChatGPT](install.md#oxide-desktop).
+Skydive manages its own voice input, account and permissions.
+Oxide does not forward the conversation or project to it.
+
 ## Interaction state
 
 Sidebar project names switch the composer to that project; the separate arrow
