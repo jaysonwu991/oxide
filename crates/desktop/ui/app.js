@@ -610,8 +610,10 @@ function parkThread() {
   record.session = state.session;
   record.project = state.project;
   record.worktree = state.worktree;
-  record.followLatest = transcript.followLatest !== false;
   if (transcript.children.length) {
+    updateTranscriptFollow(transcript);
+    record.followLatest = transcript.followLatest !== false;
+    record.scrollTop = transcript.scrollTop;
     record.node ||= conversationNode();
     record.node.append(...transcript.children);
   }
@@ -629,8 +631,14 @@ function restoreThread(record) {
   } else {
     transcript.replaceChildren();
   }
-  if (record) transcript.followLatest = record.followLatest !== false;
-  scrollDown(transcript, true);
+  if (record?.followLatest === false) {
+    transcript.scrollTop = record.scrollTop ?? 0;
+    transcript.followScrollTop = transcript.scrollTop;
+    transcript.followLatest = false;
+    paintJumpLatest(true);
+  } else {
+    scrollDown(transcript, true);
+  }
 }
 
 /// The thread field accessors: every run, queue, card and transcript pointer
@@ -1060,28 +1068,24 @@ function runClock(record) {
   return record.clock;
 }
 
+function placeRunClock(record) {
+  const transcript = transcriptFor(record);
+  const clock = runClock(record);
+  if (transcript.lastElementChild === clock) return;
+  transcript.appendChild(clock);
+  if (record === visibleThread()) scrollDown(transcript);
+}
+
 function paintRunClock() {
   for (const record of threads.values()) {
-    if (!record.runStartedAt) continue;
-    if (!record.busy) {
-      if (record.clock) record.clock.hidden = true;
-      continue;
-    }
-    const active = record.busy;
-    const clock = runClock(record);
-    const transcript = transcriptFor(record);
-    if (!record.busy && clock.parentNode !== transcript) continue;
-    if (clock.parentNode !== transcript || transcript.lastElementChild !== clock) {
-      clock.remove();
-      transcript.appendChild(clock);
-    }
+    if (!record.runStartedAt || !record.busy) continue;
+    placeRunClock(record);
+    const clock = record.clock;
     clock.hidden = false;
-    clock.classList.toggle("active", active);
-    const elapsed = active ? Date.now() - record.runStartedAt : record.runElapsed;
+    clock.classList.add("active");
+    const elapsed = Date.now() - record.runStartedAt;
     const label = t("run.workingFor", "Working for {duration}", { duration: runDuration(elapsed) });
-    if (record.clockText) record.clockText.textContent = label;
-    else clock.textContent = label;
-    if (record === visibleThread()) scrollDown(transcript);
+    if (record.clockText.textContent !== label) record.clockText.textContent = label;
   }
 }
 
@@ -1097,7 +1101,7 @@ function startRunClock(record = paintingThread()) {
 function finishRunClock(record = paintingThread()) {
   if (record.runStartedAt) record.runElapsed = Math.max(0, Date.now() - record.runStartedAt);
   if (record.clock) record.clock.hidden = true;
-  const running = [...threads.values()].some((entry) => entry.runStartedAt && entry.busy);
+  const running = [...threads.values()].some((entry) => entry !== record && entry.runStartedAt && entry.busy);
   if (!running && runClockTimer) {
     clearInterval(runClockTimer);
     runClockTimer = 0;
@@ -1303,7 +1307,6 @@ function captureChatTab() {
     draft: el("prompt").value, attachments: [...state.attachments],
     selectionStart: el("prompt").selectionStart, selectionEnd: el("prompt").selectionEnd,
     inputScrollTop: el("prompt").scrollTop, undo: el("prompt").captureHistory?.(),
-    scrollTop: el("transcript").scrollTop,
   };
 }
 
@@ -1411,8 +1414,6 @@ async function activateChatTab(id) {
       // have named the thread the tab was starting after the capture.
       state.session = tab.session ?? saved.session ?? null;
       restoreThread(tabThread(tab));
-      el("transcript").scrollTop = saved.scrollTop || 0;
-      el("transcript").followScrollTop = el("transcript").scrollTop;
       el("prompt").value = saved.draft;
       el("prompt").restoreHistory?.(saved.undo);
       state.attachments = [...saved.attachments];
@@ -1498,15 +1499,21 @@ function renderMessageNavigator() {
   const nav = el("message-nav");
   if (!nav) return;
   const prompts = [...el("transcript").querySelectorAll(".msg.user")];
+  const extending = navigatorMessages.every((message, i) => prompts[i] === message);
+  const startIndex = extending ? navigatorMessages.length : 0;
+  if (!extending) {
+    navigatorActive = -1;
+    nav.replaceChildren();
+    el("message-preview").hidden = true;
+  }
   navigatorMessages = prompts;
-  navigatorActive = -1;
-  nav.replaceChildren();
-  el("message-preview").hidden = true;
   paintJumpLatest();
   nav.hidden = prompts.length < 2;
-  prompts.forEach((message, index) => {
+  for (let index = startIndex; index < prompts.length; index++) {
+    const message = prompts[index];
     const mark = document.createElement("button");
     mark.className = "message-marker";
+    mark.tabIndex = -1;
     const summary = messageSummary(message) || t("composer.attachment", "Attachment");
     mark.setAttribute("aria-label", t("ui.jumpToMessage", "Jump to message {value0}: {value1}", { value0: index + 1, value1: summary.slice(0, 100) }));
     mark.title = summary;
@@ -1516,11 +1523,16 @@ function renderMessageNavigator() {
       const title = document.createElement("strong");
       title.textContent = summary;
       const excerpt = document.createElement("p");
-      const siblings = [...el("transcript").children];
-      const start = siblings.indexOf(message);
-      const end = index + 1 < prompts.length ? siblings.indexOf(prompts[index + 1]) : siblings.length;
-      excerpt.textContent = siblings.slice(start + 1, end).filter((node) => node.classList.contains("assistant")).map(messageSummary).join(" ").slice(0, 360);
-      preview.append(title, excerpt);
+      const position = document.createElement("span");
+      position.textContent = `${index + 1} / ${navigatorMessages.length}`;
+      let text = "";
+      for (let node = message.nextElementSibling; node && text.length < 360; node = node.nextElementSibling) {
+        if (node.classList.contains("user")) break;
+        if (node.classList.contains("assistant")) text += `${messageSummary(node)} `;
+      }
+      excerpt.textContent = text.slice(0, 360).trim();
+      excerpt.hidden = !excerpt.textContent;
+      preview.append(title, position, excerpt);
       preview.hidden = false;
       const pane = (document.querySelector(".conversation-pane") || el("transcript")).getBoundingClientRect();
       preview.style.top = `${Math.max(8, Math.min(mark.getBoundingClientRect().top - pane.top - 20, pane.height - preview.getBoundingClientRect().height - 8))}px`;
@@ -1528,8 +1540,33 @@ function renderMessageNavigator() {
     const hide = () => { el("message-preview").hidden = true; };
     mark.onmouseenter = show;
     mark.onmouseleave = hide;
-    mark.onfocus = show;
-    mark.onblur = hide;
+    mark.onfocus = () => {
+      const active = nav.children[navigatorActive];
+      if (active) active.tabIndex = -1;
+      mark.tabIndex = 0;
+      show();
+    };
+    mark.onkeydown = (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const last = nav.children.length - 1;
+      let next;
+      switch (event.key) {
+        case "ArrowUp": next = Math.max(0, index - 1); break;
+        case "ArrowDown": next = Math.min(last, index + 1); break;
+        case "Home": next = 0; break;
+        case "End": next = last; break;
+        default: return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      nav.children[next].focus();
+    };
+    mark.onblur = () => {
+      mark.tabIndex = -1;
+      const active = nav.children[navigatorActive];
+      if (active) active.tabIndex = 0;
+      hide();
+    };
     mark.onclick = () => {
       hide();
       el("transcript").followLatest = false;
@@ -1540,7 +1577,7 @@ function renderMessageNavigator() {
       setMessagePosition(index);
     };
     nav.appendChild(mark);
-  });
+  }
   paintMessagePosition();
 }
 
@@ -1571,14 +1608,23 @@ function setMessagePosition(active) {
   const buttons = el("message-nav").children;
   const previous = buttons[navigatorActive];
   if (previous) {
+    if (previous !== document.activeElement) previous.tabIndex = -1;
     previous.classList.remove("active");
     previous.removeAttribute("aria-current");
   }
   navigatorActive = active;
   const current = buttons[active];
   if (current) {
+    if (document.activeElement?.parentNode !== current.parentNode) current.tabIndex = 0;
     current.classList.add("active");
     current.setAttribute("aria-current", "true");
+    const nav = el("message-nav");
+    if (nav.scrollHeight > nav.clientHeight && !nav.matches(":hover, :focus-within")) {
+      const top = current.offsetTop;
+      const bottom = top + current.offsetHeight;
+      if (top < nav.scrollTop) nav.scrollTop = top;
+      else if (bottom > nav.scrollTop + nav.clientHeight) nav.scrollTop = bottom - nav.clientHeight;
+    }
   }
 }
 
@@ -1617,7 +1663,7 @@ function initJumpLatest() {
   window.addEventListener("resize", () => paintJumpLatest(false, true));
   if (typeof ResizeObserver !== "undefined") {
     new ResizeObserver(() => {
-      if (transcript.followLatest !== false) scrollDown(transcript);
+      scrollDown(transcript);
       paintJumpLatest(false, true);
     }).observe(transcript);
   }
@@ -1632,8 +1678,10 @@ function initMessageNavigator() {
   }, { passive: true });
   if (typeof MutationObserver !== "undefined") {
     let queued = false;
-    new MutationObserver(() => {
-      if (queued) return;
+    const isPrompt = (node) => node.classList?.contains("user") && node.classList.contains("msg");
+    new MutationObserver((records) => {
+      if (queued || !records.some(({ addedNodes, removedNodes }) =>
+        [...addedNodes].some(isPrompt) || [...removedNodes].some(isPrompt))) return;
       queued = true;
       requestAnimationFrame(() => { queued = false; renderMessageNavigator(); });
     }).observe(el("transcript"), { childList: true });
@@ -4169,7 +4217,8 @@ function updateTranscriptFollow(transcript) {
   const view = transcript.clientHeight;
   const shrank = height < (transcript.followScrollHeight ?? height)
     || view > (transcript.followClientHeight ?? view);
-  if (top < previous && !shrank) transcript.followLatest = false;
+  if (view > 0 && height <= view) transcript.followLatest = true;
+  else if (top < previous && !shrank) transcript.followLatest = false;
   else if (top > previous && height - view - top <= 2) transcript.followLatest = true;
   transcript.followScrollTop = top;
   transcript.followScrollHeight = height;
@@ -6159,6 +6208,11 @@ function toggleToolActivity(activity) {
     }
   }
   paintToolActivity(activity);
+  if (activity.expanded) {
+    for (const tool of activity.tools) {
+      if (!tool.done) paintTool(tool);
+    }
+  }
 }
 
 function placeTool(tool, transcript = runTranscript()) {
@@ -6172,7 +6226,7 @@ function placeTool(tool, transcript = runTranscript()) {
   activity.tools.push(tool);
   activity.body.appendChild(tool.block);
   if (tool.preview) activity.block.appendChild(tool.preview);
-  paintToolActivity(activity);
+  if (!tool.done) paintToolActivity(activity);
 }
 
 function toolCopyButton(label, textFor) {
@@ -6361,7 +6415,7 @@ function paintLiveChanges() {
 function finishTool(tool, output, { isError = false, diff = null, elapsed = 0, attachments = [] } = {}) {
   // A call that landed may have written a file, which is what the dock's own
   // Changes row is read out of (see `scheduleProjectChanges`).
-  scheduleProjectChanges();
+  if (tool.activity) scheduleProjectChanges();
   if (tool.timer) {
     clearInterval(tool.timer);
     tool.timer = null;
@@ -6434,8 +6488,10 @@ function finishTool(tool, output, { isError = false, diff = null, elapsed = 0, a
 /// it is expanded, so an edit does not repeat the turn's change listing.
 function paintTool(tool) {
   if (!tool.done) {
+    const follow = tool.pre.hidden || tool.pre.scrollHeight - tool.pre.clientHeight - tool.pre.scrollTop <= 2;
     tool.pre.textContent = tool.live;
     tool.pre.hidden = !tool.live;
+    if (follow) tool.pre.scrollTop = tool.pre.scrollHeight;
     return;
   }
   if (tool.diffEl) tool.diffEl.hidden = !tool.expanded;
@@ -6508,6 +6564,10 @@ function toggleTool(tool) {
 /// calls as finished cards, with results matched back by `toolCallId`.
 function renderStoredTranscript(container, messages) {
   state.currentActivity = null;
+  const finishActivity = () => {
+    if (state.currentActivity) paintToolActivity(state.currentActivity);
+    state.currentActivity = null;
+  };
   const results = new Map();
   for (const message of messages) {
     if (message.role === "tool" && message.toolCallId) {
@@ -6516,11 +6576,11 @@ function renderStoredTranscript(container, messages) {
   }
   for (const message of messages) {
     if (message.role === "user") {
-      state.currentActivity = null;
+      finishActivity();
       container.appendChild(bubble("user", message.content, message.attachments || []));
     } else if (message.role === "assistant") {
       if (message.content) {
-        state.currentActivity = null;
+        finishActivity();
         const phase = Array.isArray(message.toolCalls) && message.toolCalls.length
           ? "commentary"
           : "final_answer";
@@ -6537,7 +6597,7 @@ function renderStoredTranscript(container, messages) {
       }
     }
   }
-  state.currentActivity = null;
+  finishActivity();
 }
 
 // ---------- turn changes ----------
@@ -7478,8 +7538,17 @@ function handleEvent(event) {
       const tool = activeTool(event.toolName);
       if (tool) {
         tool.live += event.partialResult || "";
-        tool.pre.textContent = tool.live;
-        scrollDown(runTranscript());
+        if (tool.activity.expanded && !tool.pendingPaint) {
+          tool.pendingPaint = true;
+          requestAnimationFrame(() => {
+            tool.pendingPaint = false;
+            if (tool.done || !tool.activity.expanded) return;
+            const transcript = transcriptFor(tool.owner);
+            if (tool.activity.block.parentNode !== transcript) return;
+            paintTool(tool);
+            scrollDown(transcript);
+          });
+        }
       }
       break;
     }
@@ -14379,8 +14448,8 @@ async function initEvents() {
     const payload = event.payload || {};
     const record = threadForRunId(payload.runId) || visibleThread();
     withThread(record, () => handleEvent(payload));
-    paintRunClock();
-    paintChatTabs();
+    if (record.busy && record.runStartedAt) placeRunClock(record);
+    if (payload.type !== "message_update" && payload.type !== "tool_execution_update") paintChatTabs();
   });
   await listen("agent-end", async (event) => {
     const payload = event.payload || {};

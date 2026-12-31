@@ -136,6 +136,15 @@ class StubElement {
 
   select() {}
 
+  get lastElementChild() {
+    return this.children.at(-1) ?? null;
+  }
+
+  get nextElementSibling() {
+    const siblings = this.parentNode?.children;
+    return siblings?.[siblings.indexOf(this) + 1] ?? null;
+  }
+
   replaceChildren(...nodes) {
     this.children = [];
     this.append(...nodes);
@@ -183,6 +192,7 @@ class StubElement {
   setPointerCapture() {}
   releasePointerCapture() {}
   setAttribute(name, value) {
+    if (name === "aria-expanded") this.expansionWrites = (this.expansionWrites || 0) + 1;
     (this.attributes ||= {})[name] = String(value);
     if (name === "type") this.type = String(value);
     if (name === "contenteditable") this.isContentEditable = String(value) !== "false";
@@ -5434,6 +5444,16 @@ check(
     replayActivities[1].querySelector(".ta-summary").textContent === "src/three.rs",
   String(replayActivities.length),
 );
+const replayBatch = document.createElement("div");
+const storedCalls = Array.from({ length: 100 }, (_, id) => ({ id: String(id), name: "read", arguments: "{}" }));
+app.renderStoredTranscript(replayBatch, [
+  { role: "assistant", toolCalls: storedCalls },
+  ...storedCalls.map(({ id }) => ({ role: "tool", toolCallId: id, content: id === "33" ? "error: failed" : "ok" })),
+]);
+check("summarized a hundred stored calls once and kept the failure visible",
+  replayBatch.querySelector(".tahead").expansionWrites === 1 &&
+  replayBatch.querySelector(".ta-label").textContent === "Read 100" &&
+  replayBatch.querySelector(".ta-state").textContent === "1 failed");
 const replayProgress = document.createElement("div");
 app.renderStoredTranscript(replayProgress, [
   { role: "assistant", content: "Checking the implementation.", toolCalls: [{ id: "a", name: "grep", arguments: '{"pattern":"firstLine"}' }] },
@@ -8167,6 +8187,22 @@ check("flushed commentary before its tool", streamingBody.innerHTML === "<p>Firs
 app.finishTool(streamTool, "done");
 app.handleEvent({ type: "thinking_done" });
 el("transcript").innerHTML = "";
+
+const liveCommand = app.startTool("bash", '{"command":"cargo test"}');
+const liveChunk = (partialResult) => app.handleEvent({ type: "tool_execution_update", toolName: "bash", partialResult });
+liveChunk("one");
+check("buffered output while a running group was closed", !liveCommand.pre.textContent);
+liveCommand.activity.head.onclick();
+check("exposed buffered command output on expansion", !liveCommand.pre.hidden && liveCommand.pre.textContent === "one");
+liveChunk(" two");
+liveChunk(" three");
+check("held command fragments until the frame", liveCommand.pre.textContent === "one");
+await nextTick();
+check("painted all buffered command fragments", liveCommand.pre.textContent === "one two three");
+liveChunk(" pending");
+app.handleEvent({ type: "tool_execution_end", toolName: "bash", result: "complete" });
+await nextTick();
+check("kept the final command output over a pending paint", liveCommand.pre.textContent === "complete");
 
 console.log("an output-limited desktop response");
 el("transcript").innerHTML = "";
@@ -11176,11 +11212,14 @@ app.state.session = "tab-one";
 const firstTab = app.activeChatTab().id;
 const firstMessage = app.bubble("user", "Explain the architecture");
 const reply = app.bubble("assistant", "The project has a shared core.");
+reply.querySelector(".body").textContent = "The project has a shared core.";
 const secondMessage = app.bubble("user", "Show the next step");
 firstMessage.scrollIntoView = (options) => { firstMessage.jumped = options; };
 secondMessage.scrollIntoView = (options) => { secondMessage.jumped = options; };
 elementFor("transcript").replaceChildren(firstMessage, reply, secondMessage);
+elementFor("transcript").scrollHeight = 600;
 elementFor("transcript").scrollTop = 120;
+elementFor("transcript").followLatest = false;
 elementFor("prompt").value = "unfinished draft";
 elementFor("prompt").setSelectionRange(2, 7);
 elementFor("prompt").scrollTop = 18;
@@ -11194,6 +11233,9 @@ elementFor("prompt").value = "another draft";
 elementFor("prompt").value = "another draft revised";
 await app.activateChatTab(firstTab);
 check("restored the first tab's draft, attachments and reading position", elementFor("prompt").value === "unfinished draft" && app.state.attachments[0]?.name === "note.txt" && elementFor("transcript").children[0] === firstMessage && elementFor("transcript").scrollTop === 120);
+app.scrollDown(elementFor("transcript"));
+check("kept the restored reading position through the next paint",
+  elementFor("transcript").scrollTop === 120 && !elementFor("transcript").followLatest);
 check("restored the tab's composer selection and scroll", elementFor("prompt").selectionStart === 2 && elementFor("prompt").selectionEnd === 7 && elementFor("prompt").scrollTop === 18);
 check("placed tabs in the header above the transcript", shell.indexOf('id="chat-tabs"') > shell.indexOf('<header class="topbar">') && shell.indexOf('id="chat-tabs"') < shell.indexOf('</header>'));
 const stableTabList = elementFor("chat-tabs");
@@ -11215,8 +11257,27 @@ app.renderMessageNavigator();
 check("listed one jump marker per user message", elementFor("message-nav").children.length === 2 && !elementFor("message-nav").hidden);
 elementFor("message-nav").children[0].onmouseenter();
 check("previewed the target message without navigating", !elementFor("message-preview").hidden && elementFor("message-preview").children[0].textContent === "Explain the architecture" && !firstMessage.jumped);
+check("previewed only the selected turn and its position",
+  elementFor("message-preview").children[1].textContent === "1 / 2" &&
+  elementFor("message-preview").children[2].textContent === "The project has a shared core.");
 elementFor("message-nav").children[1].click();
 check("jumped to the selected message", secondMessage.jumped?.block === "start" && elementFor("message-preview").hidden);
+const markers = elementFor("message-nav").children;
+const firstMarker = markers[0];
+firstMarker.focus();
+elementFor("transcript").appendChild(app.bubble("user", "Third question"));
+app.renderMessageNavigator();
+check("retained the focused marker when another turn arrived",
+  elementFor("message-nav").children[0] === firstMarker && document.activeElement === firstMarker);
+const navigateMarker = (key) => document.activeElement.onkeydown({ key, preventDefault() {}, stopPropagation() {} });
+navigateMarker("End");
+check("preview navigation reached the last prompt without jumping", document.activeElement === markers[2] && !firstMessage.jumped);
+navigateMarker("ArrowUp");
+check("moved up one prompt", document.activeElement === markers[1]);
+navigateMarker("Home");
+navigateMarker("ArrowDown");
+check("moved down from the first prompt", document.activeElement === markers[1]);
+markers[1].blur();
 let positionReads = 0;
 const manyMessages = Array.from({ length: 128 }, (_, index) => {
   const message = app.bubble("user", `Message ${index}`);
@@ -11224,6 +11285,7 @@ const manyMessages = Array.from({ length: 128 }, (_, index) => {
   return message;
 });
 elementFor("transcript").replaceChildren(...manyMessages);
+elementFor("transcript").scrollHeight = 256;
 elementFor("transcript").followLatest = false;
 app.renderMessageNavigator();
 positionReads = 0;
@@ -11231,14 +11293,16 @@ elementFor("transcript").fire("scroll", {});
 elementFor("transcript").fire("scroll", {});
 await nextTick();
 check("found the active message with a bounded number of measurements per frame",
-  positionReads <= 8 && elementFor("message-nav").children[10].getAttribute("aria-current") === "true",
+  positionReads > 0 && positionReads <= 8 && elementFor("message-nav").children[10].getAttribute("aria-current") === "true",
   `${positionReads} measurements`);
 elementFor("transcript").followLatest = true;
 elementFor("transcript").fire("scroll", {});
 await nextTick();
 check("kept the latest jump marker active while following the newest reply",
   elementFor("message-nav").children[127].getAttribute("aria-current") === "true");
+check("kept one tab stop in a long conversation", [...elementFor("message-nav").children].filter((mark) => mark.tabIndex === 0).length === 1);
 elementFor("transcript").replaceChildren(firstMessage, reply, secondMessage);
+elementFor("transcript").scrollHeight = 10;
 app.renderMessageNavigator();
 await app.activateChatTab(secondTab);
 elementFor("prompt").fire("keydown", { key: "z", metaKey: true, preventDefault() {} });
@@ -11255,6 +11319,8 @@ check("closing another tab kept the active chat", app.chatTabs.length === 1 && a
 // says it is still there, and the run goes on painting into it.
 app.state.session = null;
 app.activeChatTab().draftKey = undefined;
+elementFor("transcript").followLatest = true;
+elementFor("transcript").scrollTop = elementFor("transcript").scrollHeight;
 const startingThread = app.visibleThread();
 startingThread.project = app.state.project;
 startingThread.busy = true;
@@ -11283,7 +11349,10 @@ check(
     /Reply while this tab is away/.test(app.threads.get("s:tab-live").node.outline()),
   elementFor("transcript").outline(),
 );
+elementFor("transcript").scrollHeight = 900;
 await app.activateChatTab(firstTab);
+check("followed new background output when returning to a tab at the end",
+  elementFor("transcript").scrollTop === 900 && elementFor("transcript").followLatest);
 check("restored the response streamed into an inactive tab", app.state.session === "tab-live" && elementFor("transcript").outline().includes("Reply while this tab is away"));
 await app.closeChatTab(firstTab);
 check(
@@ -11357,7 +11426,7 @@ jumpTranscript.scrollHeight = 300;
 jumpTranscript.clientHeight = 400;
 jumpTranscript.scrollTop = 0;
 jumpTranscript.fire("scroll", {});
-check("kept the button hidden for a short chat", elementFor("jump-latest").hidden);
+check("resumed following once the whole chat fit", jumpTranscript.followLatest && elementFor("jump-latest").hidden);
 
 console.log("the language");
 const sharedCatalog = readFileSync(`${root}crates/core/src/i18n.rs`, "utf8");

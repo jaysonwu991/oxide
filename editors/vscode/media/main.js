@@ -19,7 +19,8 @@ function updateTranscriptFollow(transcript) {
   const view = transcript.clientHeight;
   const shrank = height < (transcript.followScrollHeight ?? height)
     || view > (transcript.followClientHeight ?? view);
-  if (top < previous && !shrank) transcript.followLatest = false;
+  if (view > 0 && height <= view) transcript.followLatest = true;
+  else if (top < previous && !shrank) transcript.followLatest = false;
   else if (top > previous && height - view - top <= 2) transcript.followLatest = true;
   transcript.followScrollTop = top;
   transcript.followScrollHeight = height;
@@ -949,14 +950,15 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   transcript.followLatest = true;
   transcript.followScrollTop = transcript.scrollTop;
 
-  function paintJumpLatest() {
+  function paintJumpLatest(reposition = false) {
     const button = $("jump-latest");
     const away = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight > 2;
-    button.hidden = !away;
-    if (away) button.style.top = `${Math.max(8, transcript.getBoundingClientRect().bottom - 48)}px`;
+    const changed = button.hidden !== !away;
+    if (changed) button.hidden = !away;
+    if (away && (changed || reposition)) button.style.top = `${Math.max(8, transcript.getBoundingClientRect().bottom - 48)}px`;
   }
 
-  function scrollDown(force = false) {
+  function scrollDown(force = false, reposition = false) {
     updateTranscriptFollow(transcript);
     if (force) transcript.followLatest = true;
     if (transcript.followLatest !== false) {
@@ -965,7 +967,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
       transcript.followScrollHeight = transcript.scrollHeight;
       transcript.followClientHeight = transcript.clientHeight;
     }
-    paintJumpLatest();
+    paintJumpLatest(reposition);
   }
 
   // ---------- inline markdown ----------
@@ -2073,7 +2075,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   /// line — the path, and how many lines moved — with its own diff kept for the
   /// reader who clicks the card, since the turn's changes are listed together by
   /// the change card at the end of the run. `running` cards show the live output.
-  function paintTool(entry) {
+  function paintTool(entry, replay = false) {
     const item = entry.item;
     const quietSearch = isQuietSearchResult(item);
     const request = item.running || item.isError
@@ -2126,7 +2128,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
       entry.el.appendChild(entry.diffEl);
     }
     if (entry.diffEl) entry.diffEl.hidden = !entry.expanded;
-    paintLiveChanges();
+    if (!replay) paintLiveChanges();
     if (item.isError) {
       entry.inline = false;
       entry.folded = false;
@@ -2862,6 +2864,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
+      if (!dirty.size) return;
       updateTranscriptFollow(transcript);
       for (const target of dirty) renderAssistant(target);
       // The scroll that came with this delta ran before this paint, so follow the
@@ -3009,7 +3012,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     activity.body.append(entry.el);
   }
 
-  function appendItem(item, keepScroll, retained = null, unchanged = false) {
+  function appendItem(item, replayGroups = null, retained = null, unchanged = false) {
     const entry = retained || itemNode(item);
     entry.item = item;
     entry.el.dataset.id = String(item.id);
@@ -3026,15 +3029,18 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     } else if (item.kind === "assistant") renderAssistant(entry);
     else if (item.kind === "thinking") entry.el.textContent = item.text;
     else if (item.kind === "tool") {
-      paintTool(entry);
-      paintToolActivity(entry.activity);
+      paintTool(entry, Boolean(replayGroups));
+      if (replayGroups) replayGroups.add(entry.activity);
+      else paintToolActivity(entry.activity);
     }
     else if (item.kind === "approval") paintApproval(entry);
     else if (item.kind === "question") paintQuestion(entry);
-    else if (item.kind === "changes") { paintChanges(entry); paintLiveChanges(); }
-    if (item.kind === "user") paintLiveChanges();
-    if (startedAt) updateElapsed();
-    scrollDown(keepScroll);
+    else if (item.kind === "changes") paintChanges(entry);
+    if (!replayGroups) {
+      if (item.kind === "user" || item.kind === "changes") paintLiveChanges();
+      if (startedAt) updateElapsed();
+      scrollDown();
+    }
     return entry;
   }
 
@@ -3138,6 +3144,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
           scroll = restoreDraft(inputHistoryKey());
           schedulePersist();
         }
+        const replayGroups = new Set();
         let restoreFocus = false;
         for (const item of message.items) {
           const old = previous.get(item.id);
@@ -3145,10 +3152,12 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
             old?.item.kind === "question" && old.item.state === "pending" &&
             old.questionIdentity === JSON.stringify([item.requestId, item.title, item.questions]);
           if (retain && focused && old.el.contains(focused)) restoreFocus = true;
-          const unchanged = !retain && !relabel && Boolean(old) && REUSED_KINDS.has(item.kind) &&
+          const unchanged = !retain && !relabel && Boolean(old) && !dirty.has(old) && REUSED_KINDS.has(item.kind) &&
             old.item.kind === item.kind && JSON.stringify(old.item) === JSON.stringify(item);
-          appendItem(item, false, retain || unchanged ? old : null, unchanged);
+          appendItem(item, replayGroups, retain || unchanged ? old : null, unchanged);
         }
+        dirty.clear();
+        for (const activity of replayGroups) paintToolActivity(activity);
         setStatus(
           message.status,
           message.busy,
@@ -3177,7 +3186,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         return;
       }
       case "push":
-        appendItem(message.item, false);
+        appendItem(message.item);
         return;
       case "remove": {
         const entry = entries.get(message.id);
@@ -3191,6 +3200,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
               if (currentToolActivity === entry.activity) currentToolActivity = null;
             }
           }
+          dirty.delete(entry);
           entries.delete(message.id);
         }
         return;
@@ -3200,7 +3210,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
         if (!entry) return;
         if (message.field === "text") entry.item.text += message.delta;
         else entry.item.output += message.delta;
-        if (entry.item.kind === "assistant") scheduleRender(entry);
+        if (entry.item.kind === "assistant") return scheduleRender(entry);
         else if (entry.item.kind === "thinking") entry.el.textContent = entry.item.text;
         else {
           paintTool(entry);
@@ -3212,6 +3222,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
       case "phase": {
         const entry = entries.get(message.id);
         if (!entry || entry.item.kind !== "assistant") return;
+        dirty.delete(entry);
         entry.item.phase = message.phase;
         renderAssistant(entry);
         scrollDown(false);
@@ -5042,6 +5053,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
     updateTranscriptFollow(transcript);
     if (event.deltaY < 0 && transcript.scrollTop > 0) transcript.followLatest = false;
   }, { passive: true });
+  transcript.addEventListener("load", () => scrollDown(), true);
   transcript.addEventListener("oxide-diagram-layout", () => scrollDown());
   transcript.addEventListener("scroll", () => {
     updateTranscriptFollow(transcript);
@@ -5054,7 +5066,7 @@ function installMarkdownInput(editor, render, handlesTab = () => true) {
   // who was at the bottom is put back on it.
   if (typeof ResizeObserver === "function") {
     new ResizeObserver(() => {
-      scrollDown();
+      scrollDown(false, true);
     }).observe(transcript);
   }
 

@@ -4129,6 +4129,30 @@ describe("webview scrolling", () => {
     assert.equal(transcript.scrollTop, transcript.scrollHeight);
   });
 
+  it("positions the jump button once while reading and resumes when the whole chat fits", () => {
+    const { byId, send, resize } = loadRenderer();
+    send(stateMessage());
+    const transcript = byId.get("transcript")!;
+    transcript.clientHeight = 100;
+    send({ k: "push", item: { id: 1, kind: "assistant", text: "a line. ".repeat(100) } });
+    const bounds = transcript.getBoundingClientRect.bind(transcript);
+    let reads = 0;
+    transcript.getBoundingClientRect = () => { reads++; return bounds(); };
+    for (const top of [80, 60, 40]) {
+      transcript.scrollTop = top;
+      transcript.fire("scroll", {});
+    }
+    assert.equal(reads, 1);
+    transcript.fire("load", {});
+    assert.equal(transcript.scrollTop, 40);
+    transcript.scrollTop = 0;
+    transcript.clientHeight = transcript.scrollHeight;
+    resize();
+    transcript.clientHeight = 100;
+    resize();
+    assert.equal(transcript.scrollTop, transcript.scrollHeight);
+  });
+
   it("keeps a small scroll above the bottom while streaming", async () => {
     const { byId, send } = loadRenderer();
     send(stateMessage());
@@ -5097,6 +5121,22 @@ describe("webview conversations", () => {
     assert.notEqual(find(transcript, "final_answer"), answer, "an edited reply is drawn again");
     send(thread("b", [said, reply]));
     assert.notEqual(find(transcript, "user"), bubble, "another conversation draws its own nodes");
+  });
+
+  it("scrolls once for a complete history and ignores an obsolete queued paint", async () => {
+    const { byId, send } = loadRenderer();
+    const transcript = byId.get("transcript")!;
+    send(thread("old", [{ id: 1, kind: "assistant", text: "old" }]));
+    send({ k: "append", id: 1, field: "text", delta: " reply" });
+    let scrolls = 0;
+    transcript.addEventListener("scroll", () => { scrolls++; });
+    const tools = Array.from({ length: 100 }, (_, i) => ({
+      id: i + 2, kind: "tool", name: "read", args: { path: "file" }, output: "done", running: false,
+    }));
+    send(thread("new", [{ id: 1, kind: "user", text: "inspect" }, ...tools]));
+    await nextTick();
+    assert.equal(scrolls, 1);
+    assert.equal(find(transcript, "ta-label")?.textContent, "Read 100");
   });
 
   it("keeps the reader's place through a repaint and returns each conversation to where it was read", () => {

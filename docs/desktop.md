@@ -7,6 +7,10 @@ platform webview through Wry. The host links the desktop engine in-process, so
 projects, sessions, turns, approvals, preferences, themes, plugins and
 configuration are the same stores the terminal and editor extension use.
 
+In chats with multiple prompts, Tab reaches the current message marker. Use
+Up and Down to preview nearby turns, Home and End to reach the first and last
+prompts, and Enter or Space to jump. New replies leave keyboard focus in place.
+
 Attach files from the paperclip or Sources menu, paste copied files, or drop
 files onto the composer. Images, PDFs and text/source files use the shared core
 attachment loader, with up to eight files and 20 MiB per file. File cards remain
