@@ -15865,7 +15865,7 @@ function init() {
       addAttachmentFiles(files, { fallbackToClipboard: true });
     }
   });
-  el("computer-use").hidden = el("skydive").hidden = !isMac();
+  el("computer-use").hidden = !isMac();
   el("computer-use").onclick = () => {
     const prompt = el("prompt");
     if (!/^@computer-use(?:\s|$)/i.test(prompt.value)) {
@@ -15892,7 +15892,26 @@ function init() {
       },
     });
   };
-  el("skydive").onclick = () => invoke("open_skydive", {}).catch(error => showToast(String(error), "error"));
+  const skydiveButtons = [el("rail-skydive"), el("skydive")];
+  const openSkydive = async () => {
+    if (skydiveButtons.some(button => button.disabled)) return;
+    for (const button of skydiveButtons) button.disabled = true;
+    try {
+      await invoke("open_skydive", {});
+    } catch (error) {
+      showToast(String(error), "error", {
+        label: "Setup guide",
+        run: () => invoke("open_url", { url: "https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows" })
+          .catch(reason => showToast(String(reason), "error")),
+      });
+    } finally {
+      for (const button of skydiveButtons) button.disabled = false;
+    }
+  };
+  for (const button of skydiveButtons) {
+    button.hidden = !isMac();
+    button.onclick = openSkydive;
+  }
   el("attach").onclick = () => el("attach-input").click();
   el("attach-input").addEventListener("change", async (event) => {
     const files = Array.from(event.target.files || []);

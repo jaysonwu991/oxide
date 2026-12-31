@@ -2430,6 +2430,69 @@ fn command_value<T: Serialize>(result: CmdResult<T>) -> CmdResult<Value> {
     result.and_then(|value| serde_json::to_value(value).map_err(err))
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn skydive_candidates(home: Option<PathBuf>) -> impl Iterator<Item = PathBuf> {
+    std::iter::once(PathBuf::from("/Applications"))
+        .chain(home.map(|h| h.join("Applications")))
+        .flat_map(|root| {
+            ["ChatGPT.app", "Codex.app"]
+                .into_iter()
+                .map(move |host| root.join(host))
+        })
+}
+
+#[cfg(target_os = "macos")]
+async fn open_skydive() -> CmdResult<Value> {
+    let mut found = false;
+    for app in skydive_candidates(dirs::home_dir())
+        .filter(|app| app.join("Contents/Resources/Skydive.app").is_dir())
+    {
+        found = true;
+        // A user-writable Applications folder can contain a lookalike bundle.
+        let verified = tokio::process::Command::new("/usr/bin/codesign")
+            .args(["--verify", r#"-R=anchor apple generic and identifier "com.openai.codex" and certificate leaf[subject.OU] = "2DC432GLL2""#])
+            .arg(&app)
+            .output()
+            .await
+            .map_err(err)?;
+        if !verified.status.success() {
+            continue;
+        }
+        // The nested app exits on a direct launch. Let the host start its companion.
+        let output = tokio::process::Command::new("/usr/bin/open")
+            .arg("-a")
+            .arg(app)
+            .arg("codex://skydive")
+            .output()
+            .await
+            .map_err(err)?;
+        if output.status.success() {
+            // Launch Services acknowledges the URL even when the host ignores it.
+            for delay in [700, 800, 1500, 2000, 3000] {
+                tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+                let status = tokio::process::Command::new("/usr/bin/lsappinfo")
+                    .args(["find", "bundleID=com.openai.sky.dive"])
+                    .output()
+                    .await
+                    .map_err(err)?;
+                if status.status.success() && status.stdout.starts_with(b"ASN:") {
+                    return Ok(Value::Null);
+                }
+            }
+            return Err("Couldn’t confirm Skydive started. Select Skydive in the ChatGPT sidebar to check availability and finish setup.".into());
+        }
+        return Err(format!(
+            "Could not open Skydive: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    Err(if found {
+        "Could not verify the signature of the app hosting Skydive. Update ChatGPT and try again."
+    } else {
+        "Skydive is unavailable. Install or update ChatGPT in Applications, then select Skydive in its sidebar to finish setup."
+    }.into())
+}
+
 /// Dispatches the stable command contract used by the window. The window's own
 /// calls — `pick_folder` and `open_url` — never arrive here, since the operating
 /// system is what carries them out; the launch behind `restart_app` is announced
@@ -2444,26 +2507,7 @@ pub async fn dispatch(
     match command {
         // This launcher accepts no path or conversation data from the page.
         #[cfg(target_os = "macos")]
-        "open_skydive" => {
-            let app = "/Applications/ChatGPT.app/Contents/Resources/Skydive.app";
-            if !Path::new(app).is_dir() {
-                return Err(
-                    "Skydive is unavailable. Install ChatGPT with Skydive in Applications.".into(),
-                );
-            }
-            let output = tokio::process::Command::new("/usr/bin/open")
-                .arg(app)
-                .output()
-                .await
-                .map_err(err)?;
-            if !output.status.success() {
-                return Err(format!(
-                    "Could not open Skydive: {}",
-                    String::from_utf8_lossy(&output.stderr)
-                ));
-            }
-            Ok(Value::Null)
-        }
+        "open_skydive" => open_skydive().await,
         "list_projects" => command_value(list_projects(&state).await),
         "add_project" => command_value(add_project(arg(&args, "path")?, &state).await),
         "create_project" => command_value(
@@ -2898,6 +2942,24 @@ fn write_prefs(patch: Value, state: &DesktopState) -> CmdResult<Value> {
 mod tests {
     use super::*;
     use oxide_core::llm::{FunctionCall, ToolCall};
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    #[ignore = "opens the installed Skydive app, which may use the screen or microphone"]
+    async fn launch_installed_skydive() {
+        open_skydive().await.unwrap();
+    }
+
+    #[test]
+    fn skydive_search_prefers_system_bundles_and_requires_no_home() {
+        let system: Vec<_> = skydive_candidates(None).collect();
+        assert_eq!(system.len(), 2);
+        let paths: Vec<_> = skydive_candidates(Some(PathBuf::from("/Users/test"))).collect();
+        assert_eq!(paths[..2], system);
+        assert_eq!(paths[0], Path::new("/Applications/ChatGPT.app"));
+        assert_eq!(paths[2], Path::new("/Users/test/Applications/ChatGPT.app"));
+        assert_eq!(paths[3], Path::new("/Users/test/Applications/Codex.app"));
+    }
 
     #[test]
     fn clipboard_paste_text_keeps_copied_paths_and_plain_text() {

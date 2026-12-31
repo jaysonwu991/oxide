@@ -4176,7 +4176,18 @@ check("inserted the TextEdit example for review without sending",
 // The message is on its way, so the list has nothing left to complete.
 await typeAt("review @sr");
 app.state.agent = "review";
-elementFor("skydive").onclick();
+const skydiveLaunch = delayInvoke("open_skydive");
+const pendingSkydive = elementFor("rail-skydive").onclick();
+await elementFor("skydive").onclick();
+check("both Skydive buttons share one pending launch", projectCalls("open_skydive").length === 1);
+skydiveLaunch.reject("Skydive unavailable");
+await pendingSkydive;
+const guide = elementFor("toast-list").children.at(-1).children[1];
+check("offered Skydive setup on launch failure", guide.textContent === "Setup guide");
+await guide.onclick();
+check("linked the official Skydive guide", projectCalls("open_url").at(-1)?.[1]?.url?.startsWith("https://help.openai.com/en/articles/20001745-"));
+await elementFor("skydive").onclick();
+check("allowed retry and preserved the draft", projectCalls("open_skydive").length === 2 && composer.value === "review @sr");
 check("opened Skydive without forwarding the draft", JSON.stringify(projectCalls("open_skydive").at(-1)?.[1]) === "{}");
 elementFor("computer-use").onclick();
 elementFor("computer-use").onclick();

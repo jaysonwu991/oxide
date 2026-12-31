@@ -201,9 +201,27 @@ and dragging require macOS event posting access and support from the target app.
 
 ### Skydive
 
-**More tools → Open Skydive** launches [the app bundled with ChatGPT](install.md#oxide-desktop).
-Skydive manages its own voice input, account and permissions.
-Oxide does not forward the conversation or project to it.
+1. In ChatGPT for Mac, select **Skydive** at the bottom of the sidebar. Follow
+   the prompts for screen access and app control. You can skip the microphone
+   if you prefer typing. These permissions belong to Skydive, separately from Oxide.
+2. In Oxide, select **Skydive** above Settings or **More tools → Open Skydive**.
+   After setup, you can also use Skydive’s own shortcut (Control + Space by default).
+3. Type a request in the Skydive panel, such as “Show me where to change the font
+   in TextEdit.” With microphone access, press Command + D in Skydive to switch
+   between typing and voice.
+4. Use **Stop** in Skydive to end a task. The X minimizes the panel. To stop
+   listening, mute the microphone or quit Skydive from the Dock.
+
+Oxide opens the [installed Skydive app](install.md#oxide-desktop) without sending
+your draft, chat or project. Skydive uses your ChatGPT account and can see
+on-screen content, including visible drafts. Its actions run outside Oxide’s
+approval flow. Oxide’s Stop button only stops Oxide tasks.
+
+If Oxide cannot confirm Skydive started after eight seconds, choose **Setup guide**
+in the error message. If the panel is still missing, update ChatGPT,
+reopen it and check that Skydive is available in its sidebar. See
+[OpenAI’s Skydive guide](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows)
+for account availability, shortcuts and permissions.
 
 ## Interaction state
 
