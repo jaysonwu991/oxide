@@ -4162,15 +4162,30 @@ check(
 );
 app.state.project = project;
 
+navigator.platform = "MacIntel";
+await typeAt("");
+const beforeExample = projectCalls("send_prompt").length;
+elementFor("computer-use").onclick();
+const insertExample = elementFor("toast-list").children.at(-1).children[1].onclick();
+elementFor("confirm-ok").click();
+await insertExample;
+check("inserted the TextEdit example for review without sending",
+  composer.value.startsWith("@computer-use In the blank TextEdit document") &&
+  projectCalls("send_prompt").length === beforeExample);
+
 // The message is on its way, so the list has nothing left to complete.
 await typeAt("review @sr");
 app.state.agent = "review";
-navigator.platform = "MacIntel";
 elementFor("skydive").onclick();
 check("opened Skydive without forwarding the draft", JSON.stringify(projectCalls("open_skydive").at(-1)?.[1]) === "{}");
 elementFor("computer-use").onclick();
 elementFor("computer-use").onclick();
 check("marked only this draft for Computer Use", composer.value === "@computer-use review @sr", composer.value);
+const setup = elementFor("toast-list").children.at(-1).children[1].onclick();
+check("explained app-specific Computer Use setup", elementFor("confirm-message").textContent.includes("System & App Protection Override"));
+elementFor("confirm-ok").click();
+await setup;
+check("kept the existing draft through setup", composer.value === "@computer-use review @sr");
 await app.send(false);
 check("requested Computer Use on the marked turn", projectCalls("send_prompt").at(-1)?.[1].computerUse === true);
 delete navigator.platform;
@@ -5396,6 +5411,15 @@ app.renderStoredTranscript(replayScreen, [
 check("kept provider reasoning out of reopened transcripts as in live turns",
   replayScreen.querySelector(".thinking") === null);
 check("restored MCP screenshot previews from session history", Boolean(replayScreen.querySelector(".att-open")));
+const pointerPreview = document.createElement("div");
+app.renderStoredTranscript(pointerPreview, [
+  { role: "assistant", toolCalls: [{ id: "pointer", name: "computer_use", arguments: '{"action":"screenshot","pid":7}' }] },
+  { role: "tool", toolCallId: "pointer", content: "Window 42, 600 × 400, origin top left, pointer at (150, 200)",
+    attachments: [{ name: "Window", dataUrl: toolShot }] },
+]);
+const marker = pointerPreview.querySelector(".computer-pointer");
+check("placed the turn's virtual pointer on its window preview",
+  marker?.style.left === "25%" && marker?.style.top === "50%" && !screenButton.querySelector(".computer-pointer"));
 const drawName = "drawio__open_drawio_xml";
 const drawArgs = JSON.stringify({ content: "<mxGraphModel/>" });
 const drawResult = "Draw.io Editor URL:\nhttps://app.diagrams.net/?grid=0#Rtest";

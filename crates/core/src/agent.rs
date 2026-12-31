@@ -500,7 +500,14 @@ pub fn run(
     tx: UnboundedSender<AgentEvent>,
     runtime: Runtime,
 ) -> RunFuture {
-    run_depth(config, cwd, history, tx, runtime, 0)
+    #[cfg(target_os = "macos")]
+    let computer_use = config.computer_use;
+    let turn = run_depth(config, cwd, history, tx, runtime, 0);
+    #[cfg(target_os = "macos")]
+    if computer_use {
+        return tools::computer::in_turn(turn);
+    }
+    turn
 }
 
 /// Runs a slash command in an isolated subagent context. The subagent streams

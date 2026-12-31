@@ -89,8 +89,7 @@ x64/arm64. [README.md](../README.md#downloads) links each of them;
 [desktop.md](desktop.md) explains the packaging.
 
 On macOS, [Computer Use](desktop.md#computer-use-and-skydive-on-macos)
-uses system tools included with macOS. Grant Screen Recording for screenshots
-and Accessibility for input when prompted. The optional **Open Skydive**
+uses built-in system tools. Follow the [version-specific permission guide](desktop.md#allow-oxide-to-use-a-mac-app) for screenshots and app control. The optional **Open Skydive**
 shortcut requires a version of ChatGPT that includes Skydive at
 `/Applications/ChatGPT.app/Contents/Resources/Skydive.app`.
 

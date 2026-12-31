@@ -5920,11 +5920,18 @@ function reportedPullRequest(name, argsJson, output) {
 function toolSummary(name, argsJson) {
   const args = toolArgs(argsJson);
   if (name === "computer_use") {
+    const point = Number.isInteger(args.x) && Number.isInteger(args.y) ? `(${args.x}, ${args.y})` : "pointer";
+    const click = args.button === "right" ? "Right-click" : "Click";
+    const repeats = args.count === 2 ? " twice" : args.count === 3 ? " three times" : "";
     const action = {
-      apps: "List running apps", screenshot: "Capture main display", type: "Type text",
-      click: `Click at (${args.x}, ${args.y})`, scroll: `Scroll ${args.lines} lines`, key: `Press ${args.key}`,
+      apps: "List running apps", screenshot: "Capture app window", type: "Type text",
+      move: `Move pointer to ${point}`, drag: `Drag from ${point} to (${args.to_x}, ${args.to_y})`,
+      click: `${click}${repeats} at ${point}`,
+      scroll: `Scroll ${args.lines} lines at ${point}`, key: `Press ${args.key}`,
     }[args.action] || "Control app";
-    const text = args.pid ? `${action} · PID ${args.pid}` : action;
+    const mode = args.foreground === true && args.action !== "screenshot" ? " · Switch focus" : "";
+    const target = args.window ? ` · Window ${args.window}` : "";
+    const text = args.pid ? `${action} · PID ${args.pid}${target}${mode}` : action;
     return { text, title: text };
   }
   const subject =
@@ -6469,7 +6476,23 @@ function finishTool(tool, output, { isError = false, diff = null, elapsed = 0, a
     const strip = document.createElement("div");
     strip.className = "msg-attachments";
     for (const attachment of images) {
-      strip.appendChild(openableImage(attachment.dataUrl, attachment.name));
+      const preview = openableImage(attachment.dataUrl, attachment.name);
+      if (tool.name === "computer_use") {
+        preview.classList.add("computer-window");
+        const match = /^Window \d+, (\d+) × (\d+), origin top left, pointer at \((\d+), (\d+)\)/.exec(tool.full);
+        if (match) {
+          const [width, height, x, y] = match.slice(1).map(Number);
+          if (x < width && y < height) {
+            const pointer = document.createElement("span");
+            pointer.className = "computer-pointer";
+            pointer.setAttribute("aria-hidden", "true");
+            pointer.style.left = `${100 * x / width}%`;
+            pointer.style.top = `${100 * y / height}%`;
+            preview.appendChild(pointer);
+          }
+        }
+      }
+      strip.appendChild(preview);
     }
     tool.block.appendChild(strip);
   }
@@ -15851,7 +15874,23 @@ function init() {
     }
     prompt.focus();
     prompt.setSelectionRange(prompt.value.length, prompt.value.length);
-    showToast("Computer Use for this message can send your entire main display to the model and control apps. Remove @computer-use to disable.");
+    showToast("This message can control apps and send window screenshots to your model. Remove @computer-use to turn it off.", "info", {
+      label: "Setup",
+      run: async () => {
+        const example = prompt.value.trim().toLowerCase() === "@computer-use";
+        const ok = await confirmDialog("Set up Computer Use",
+          "1. Open a blank TextEdit document. Leave it open and unminimized.\n\n" +
+          "2. In System Settings → Privacy & Security, allow the copy of Oxide you’re using under Screen & System Audio Recording.\n\n" +
+          "3. On macOS 27.3+, open System & App Protection Override → Oxide → Choose Apps and select TextEdit. Earlier versions use Device Control and Data Access or Accessibility.\n\n" +
+          "4. Choose a model that can read images. Review each action with Allow once.",
+          example ? "Insert TextEdit example" : "Back to draft");
+        if (ok && example && prompt.value.trim().toLowerCase() === "@computer-use") {
+          prompt.value = "@computer-use In the blank TextEdit document, type Hello once and verify with a screenshot. Do not save.";
+          prompt.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        prompt.focus();
+      },
+    });
   };
   el("skydive").onclick = () => invoke("open_skydive", {}).catch(error => showToast(String(error), "error"));
   el("attach").onclick = () => el("attach-input").click();
