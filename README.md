@@ -159,8 +159,8 @@ from one window, with streamed turns, a right-hand Monaco code editor, reviews,
 worktrees, terminals, plugins, MCP servers and platform webview accessibility.
 
 On macOS, choose **More tools → Computer Use** to let the agent interact with
-running apps for one turn. Screenshots share the whole main display with your
-model. **Open Skydive** launches ChatGPT’s separate app. See
+running apps for one turn. [Try it in TextEdit](docs/desktop.md#try-computer-use-in-textedit).
+Window screenshots go to your configured model. [**Skydive**](docs/desktop.md#skydive) in the sidebar launches ChatGPT’s separate app. See
 [setup and permissions](docs/desktop.md#computer-use-and-skydive-on-macos).
 
 Oxide Desktop owns the `desktop-latest` download links and the `desktop-v*`

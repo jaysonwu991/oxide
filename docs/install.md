@@ -89,10 +89,11 @@ x64/arm64. [README.md](../README.md#downloads) links each of them;
 [desktop.md](desktop.md) explains the packaging.
 
 On macOS, [Computer Use](desktop.md#computer-use-and-skydive-on-macos)
-uses system tools included with macOS. Grant Screen Recording for screenshots
-and Accessibility for input when prompted. The optional **Open Skydive**
-shortcut requires a version of ChatGPT that includes Skydive at
-`/Applications/ChatGPT.app/Contents/Resources/Skydive.app`.
+uses built-in system tools. Follow the [version-specific permission guide](desktop.md#allow-oxide-to-use-a-mac-app) for screenshots and app control. For the optional
+[Skydive shortcut](desktop.md#skydive), install ChatGPT for Mac in
+`/Applications` or `~/Applications` and complete Skydive setup in ChatGPT.
+Oxide looks for ChatGPT.app or Codex.app with bundled Skydive, starting in
+the system folder. It verifies the host’s OpenAI signature before opening Skydive through it.
 
 On macOS, an app that was not notarized — a build made without both the
 Developer ID certificate and the App Store Connect key — opens as **damaged**

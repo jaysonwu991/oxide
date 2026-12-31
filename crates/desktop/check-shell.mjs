@@ -3,6 +3,7 @@
 // manifests, source and workflows that must name the same contract.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -253,6 +254,122 @@ check(
     /binary="target\/\$rust_target\/release\/oxide-desktop"/.test(packageScript) &&
     /binary=\.\/artifacts\/Oxide\.app\/Contents\/MacOS\/oxide-desktop/.test(workflow),
 );
+
+// Exercise the embedded JXA permission gate without posting real input.
+{
+  const script = read(`${root}crates/core/src/computer.js`);
+  const version = { majorVersion: "27", minorVersion: "3" };
+  const requests = [];
+  let allowed = false;
+  const $ = Object.assign(value => value, {
+    NSProcessInfo: { processInfo: { operatingSystemVersion: version } },
+    AXIsProcessTrustedWithOptions(options) {
+      requests.push(options);
+      return allowed;
+    },
+    CGPreflightPostEventAccess: () => false,
+    CGRequestPostEventAccess: () => false,
+    CGPreflightScreenCaptureAccess: () => true,
+    CGRequestScreenCaptureAccess: () => false,
+  });
+  const { requireAccess, scopedInput, targetWindow, windowPoint, menuShortcut, pointerEvents } = runInNewContext(script + "\n({ requireAccess, scopedInput, targetWindow, windowPoint, menuShortcut, pointerEvents })", {
+    $, delay() {}, Ref: () => [], ObjC: { import() {}, unwrap: value => value, deepUnwrap: value => value, castRefToObject: value => value },
+  });
+  function denial(bundleIdentifier, screenshot = false) {
+    try {
+      requireAccess({ bundleIdentifier }, screenshot);
+      return "";
+    } catch (error) {
+      return error.message;
+    }
+  }
+  check("kept screenshot access independent", !denial("a", true) && !requests.length);
+  check("refused unscoped control", denial(null).includes("bundle identifier") && !requests.length);
+  check("identified the app control pane", denial("a").includes("System & App Protection Override"));
+  allowed = true;
+  check("checked each target despite global input denial",
+    !denial("b") && requests.length === 2 &&
+    requests.every(r => r.AXTrustedCheckOptionPrompt === true) &&
+    requests.map(r => r.AXTrustedCheckOptionTargetBundleIdentifier).join() === "a,b");
+  version.minorVersion = "2";
+  check("used the earlier macOS 27 pane", denial("a").includes("Device Control and Data Access"));
+  version.majorVersion = "26";
+  check("kept legacy input checks", denial("a").includes("Accessibility"));
+  Object.assign(version, { majorVersion: "27", minorVersion: "3" });
+  const visible = { kCGWindowOwnerPID: 7, kCGWindowNumber: 42, kCGWindowAlpha: 1,
+    kCGWindowLayer: 0, kCGWindowBounds: { X: -600, Y: 40, Width: 500, Height: 400 } };
+  $.CGWindowListCopyWindowInfo = () => [
+    { ...visible, kCGWindowOwnerPID: 8, kCGWindowNumber: 17 },
+    { ...visible, kCGWindowNumber: 33, kCGWindowBounds: { Width: 66, Height: 20 } },
+    { ...visible, kCGWindowLayer: 10, kCGWindowNumber: 23 }, visible,
+  ];
+  const frame = targetWindow({ pid: 7 });
+  const point = windowPoint({ window: 42, x: 12, y: 18 }, frame);
+  check("targeted only the app window, including on a left-hand display",
+    frame.window === 42 && point.x === -588 && point.y === 58);
+  for (const [name, action] of [
+    ["stale window", () => targetWindow({ pid: 7, window: 23 })],
+    ["missing window", () => targetWindow({ pid: 8, window: 42 })],
+    ["out-of-window click", () => windowPoint({ window: 42, x: 500, y: 0 }, frame)],
+  ]) {
+    let stopped = false;
+    try { action(); } catch { stopped = true; }
+    check("rejected " + name, stopped);
+  }
+  $.AXUIElementCopyAttributeValue = (item, key, out) => {
+    out[0] = item[key];
+    return key in item ? 0 : -1;
+  };
+  const command = { AXMenuItemCmdChar: "N", AXMenuItemCmdModifiers: 0 };
+  const menu = { AXMenuBar: { AXChildren: [{}, { AXChildren: [{ AXChildren: [
+    { ...command, AXMenuItemCmdModifiers: 1 }, command,
+  ] }] }] } };
+  check("matched the exact app menu shortcut", menuShortcut(menu, "cmd+n") === command);
+  const events = [];
+  Object.assign($, {
+    CGPointMake: (x, y) => ({ x, y }),
+    CGEventCreateMouseEvent: (_, kind, point, button) => ({ kind, point, button }),
+    CGEventSetIntegerValueField: (event, _, count) => { event.count = count; },
+  });
+  const post = event => events.push(event);
+  pointerEvents({ ...point, action: "click", count: 2 }, null, post, () => {});
+  check("posted a double click at the app point", events.map(e => e.kind).join() === "5,1,2,1,2" &&
+    events[4].count === 2 && events[4].point.x === point.x);
+  events.length = 0;
+  pointerEvents({ ...point, action: "click", button: "right" }, null, post, () => {});
+  check("used the secondary button", events.map(e => e.kind).join() === "5,3,4" && events[1].button === 1);
+  events.length = 0;
+  pointerEvents({ ...point, action: "drag" }, { x: -500, y: 72 }, post, () => {});
+  check("dragged to the exact endpoint", events.at(-1).kind === 2 && events.at(-1).point.x === -500 &&
+    events.at(-1).point.y === 72 && events.slice(2, -1).every(event => event.kind === 6));
+  events.length = 0;
+  let interrupted = false;
+  try {
+    pointerEvents({ ...point, action: "drag" }, { x: -500, y: 72 }, post, () => {
+      if (events.length > 2) throw Error("target changed");
+    });
+  } catch (error) { interrupted = error.message === "target changed"; }
+  check("released the button when a drag was interrupted", interrupted &&
+    events.at(-1).kind === 2 && events.at(-1).point.x === events.at(-2).point.x);
+  const edits = [];
+  Object.assign($, {
+    AXUIElementCreateApplication: pid => pid,
+    AXUIElementCopyAttributeValue(pid, key, out) {
+      out[0] = pid;
+      return key === "AXFocusedUIElement" ? 0 : -1;
+    },
+    AXUIElementGetPid(element, out) { out[0] = element; return 0; },
+    AXUIElementSetAttributeValue(...args) { edits.push(args); return 0; },
+  });
+  const input = { pid: 7, action: "type", text: "Hello" };
+  check("selected per-app input when global events are unavailable", requireAccess({ bundleIdentifier: "a" }, false));
+  scopedInput(input, () => {});
+  check("replaced only the selection once", JSON.stringify(edits) === '[[7,"AXSelectedText","Hello"]]');
+  $.AXUIElementGetPid = (_, out) => { out[0] = 8; return 0; };
+  let refused = false;
+  try { scopedInput(input, () => {}); } catch (error) { refused = error.message.includes("different app"); }
+  check("refused a field from another process", refused && edits.length === 1);
+}
 
 if (failures.length) {
   console.error(`\n${failures.length} Rune shell check(s) failed`);

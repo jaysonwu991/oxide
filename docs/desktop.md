@@ -102,28 +102,126 @@ The page's behavior is covered by `node crates/desktop/check-app.mjs`.
 
 ## Computer Use and Skydive on macOS
 
-In **More tools**, select **Computer Use** or start a message with
-`@computer-use` followed by a space. For example, try
-`@computer-use Show me where to find the export settings in Preview.`
-Open the target app first. Remove the prefix before sending to opt out.
-The tool is available for that turn only. Use a new message to enable it
-again. Workers and subagents cannot use it. The active agent’s tool allowlist
-must include `computer_use` if it limits available tools.
+### Try Computer Use in TextEdit
 
-The agent can list running apps, bring one forward by process ID, capture the
-main display, click, scroll, type text and send keyboard shortcuts. Use a
-vision-capable model. **Screenshots include everything on the main display**
-and go to the model as tool results. Close private windows first. Avoid
-typing secrets into chat. macOS may ask for Screen Recording and Accessibility
-access. Oxide asks for approval by default, even with general auto-approval
-on. Choose **Allow once** to review each action. **Always allow** covers
-every action in future opted-in turns for this project, including captures and
-typing. See [permission rules and clearing approvals](configuration.md#auto_approve).
-Stop the turn to interrupt further actions. Stop cannot undo input already sent.
+1. Open **TextEdit**, press **⌘N** and click inside the blank document. Leave
+   the window open on the current desktop. It can sit behind Oxide.
+2. In **Oxide Desktop**, select a project and a model that accepts images.
+   Click **… (More tools) → Computer Use** beside the message box.
+   Select **Setup** in the notification for a walkthrough. With an empty draft,
+   **Insert TextEdit example** fills in a request for you to review.
+3. Send the example below. You can also paste it directly into a new message
+   without using the menu.
 
-**More tools → Open Skydive** launches [the app bundled with ChatGPT](install.md#oxide-desktop).
-Skydive manages its own voice input, account and permissions.
-Oxide does not forward the conversation or project to it.
+   > @computer-use In the blank TextEdit document, type Hello once and verify with a screenshot. Do not save.
+
+4. Choose **Allow once** when Oxide asks to run an action. If macOS asks for
+   access, follow [the steps below](#allow-oxide-to-use-a-mac-app).
+5. Look for one line containing `Hello` in TextEdit and a matching confirmation
+   in Oxide. If verification fails, check the document before retrying.
+   To check without typing twice, send this follow-up.
+
+   > @computer-use Take a screenshot of TextEdit and report what it says. Do not change anything.
+
+**Computer Use applies to one message.** Include `@computer-use` followed by a
+space on each request that needs it. Remove the prefix before sending to opt out.
+Use **Stop** to interrupt a run. Stopping cannot undo input already sent.
+
+### Allow Oxide to use a Mac app
+
+Open **System Settings → Privacy & Security**. Give access to the copy you
+actually launched. For example, **Oxide Test.app** and **Oxide.app** can have
+separate permissions. Use **+** if the app is missing. In the file picker,
+press **⇧⌘G** to enter the path to a development build.
+
+| What you want | Where to go | What to do |
+| --- | --- | --- |
+| See a window | **Screen & System Audio Recording** | Add or enable Oxide under screen recording. Choose **Quit & Reopen** if prompted. |
+| Control an app on macOS 27.3 or later | **System & App Protection Override** | Add Oxide, then **Choose Apps**. For an existing entry, click **ⓘ**. Add **TextEdit** as the target and start with **Ask First**. |
+| Control an app on macOS 27.0–27.2 | **Device Control and Data Access** | Review and enable access for Oxide. |
+| Control an app on earlier versions | **Accessibility** | Add or enable Oxide. |
+
+On macOS 27.3 or later, an empty **Accessibility** list is expected. If **Ask
+First** never prompts, review the menu next to **TextEdit**. **Always** allows
+Oxide to control that app without another macOS prompt. Choose it only if you
+want that ongoing access. You can change it back or remove the app later.
+You can run the TextEdit example without granting control of your entire Mac.
+
+Oxide's own approval is separate. **Always allow** in Oxide covers all Computer
+Use actions, including screenshots and typing, on future opted-in turns in that
+project. General auto-approval does not skip these prompts. See
+[permission rules](configuration.md#auto_approve).
+
+### What Computer Use can see and do
+
+Oxide can list running apps and send a screenshot of the target app's top
+eligible window to your configured model. Check the window for private
+information first. Avoid passwords and other secrets. If multiple documents
+are open, bring the intended document to the front of that app before starting.
+Leave that app alone while Oxide is editing it.
+
+By default Oxide works in the background. It can press accessible buttons,
+focus fields, replace selected text, use supported menu shortcuts and scroll
+accessible panes. Some apps raise their windows or expose only some controls.
+If a background action fails, inspect the result before asking Oxide to bring
+the app forward. Direct keyboard and mouse events require macOS event posting
+access. See [supported actions](tools.md#computer-use-actions).
+
+### Use two apps in parallel
+
+Start a separate chat for each app and include `@computer-use` in both
+messages. For example, ask one chat to inspect a Preview window while another
+edits a blank TextEdit document. Each chat asks for its own approvals and
+receives its own results. **Stop** affects the current run. Background calls to
+different apps can overlap. Calls to the same app take turns, even when they
+target different documents. Avoid concurrent edits to the same document.
+Actions that switch focus run exclusively.
+
+Each message gets an independent virtual pointer for each window. Try this
+without changing a document.
+
+> @computer-use Capture the TextEdit window, move your pointer over the document and take another screenshot. Do not click or type.
+
+Expand the screenshot step to see the pointer marker. The original image stays
+unchanged. The pointer does not move your physical mouse. A new message starts
+with no saved position. If a window changes size, take a fresh screenshot and
+choose a new point. With per-app access, moving identifies an accessible
+control without triggering hover effects. Hover events, double or triple clicks
+and dragging require macOS event posting access and support from the target app.
+
+### Troubleshooting Computer Use
+
+| Symptom | What to try |
+| --- | --- |
+| The tool does not appear | Use the macOS desktop app. Select a project, include the prefix and check that the active agent allows `computer_use`. Workers and subagents cannot use it. |
+| No window or a stale window | Restore the app on the current desktop. Ask Oxide to refresh the app list and take a new screenshot. |
+| Input works but screenshots fail | Check screen recording for the running copy. After replacing a locally signed build, remove and re-add that copy in the recording pane, then relaunch it. |
+| Screenshots work but typing fails | Check the target app's control permission. Click inside an editable field and verify that the intended selection is active. |
+| A shortcut or click does nothing | Ask Oxide to inspect the window again and use a visible accessible control. Custom controls may require manual interaction. |
+
+### Skydive
+
+1. In ChatGPT for Mac, select **Skydive** at the bottom of the sidebar. Follow
+   the prompts for screen access and app control. You can skip the microphone
+   if you prefer typing. These permissions belong to Skydive, separately from Oxide.
+2. In Oxide, select **Skydive** above Settings or **More tools → Open Skydive**.
+   After setup, you can also use Skydive’s own shortcut (Control + Space by default).
+3. Type a request in the Skydive panel, such as “Show me where to change the font
+   in TextEdit.” With microphone access, press Command + D in Skydive to switch
+   between typing and voice.
+4. Use **Stop** in Skydive to end a task. The X minimizes the panel. To stop
+   listening, mute the microphone or quit Skydive from the Dock.
+
+Oxide opens the [installed Skydive app](install.md#oxide-desktop) without sending
+your draft, chat or project. Skydive uses your ChatGPT account and can see
+on-screen content, including visible drafts. Its actions run outside Oxide’s
+approval flow. Oxide’s Stop button only stops Oxide tasks.
+
+If Oxide cannot confirm Skydive started after eight seconds, choose **Setup guide**
+in the error message. If the panel is still missing, update ChatGPT,
+reopen it and check that Skydive is available in its sidebar. See
+[OpenAI’s Skydive guide](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows)
+for account availability, shortcuts and permissions.
 
 ## Interaction state
 

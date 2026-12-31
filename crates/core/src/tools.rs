@@ -676,7 +676,7 @@ pub async fn execute_scoped(
 
 #[cfg(target_os = "macos")]
 #[path = "computer.rs"]
-mod computer;
+pub(crate) mod computer;
 
 pub async fn execute_with_scope(
     call: &ToolCall,

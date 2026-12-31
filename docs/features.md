@@ -17,7 +17,7 @@ and [vscode.md](vscode.md).
   terminals, MCP servers, plugins, and the platform webview's accessibility (see
   [desktop.md](desktop.md)).
 - [Computer Use on macOS](desktop.md#computer-use-and-skydive-on-macos)
-  lets a Desktop turn inspect the main display and send clicks, scrolls, text
+  lets a Desktop turn inspect a target window and send clicks, scrolls, text
   and shortcuts to a running app. The same menu can open ChatGPT’s Skydive.
 - VS Code extension (`editors/vscode`) that drives the same `oxide` binary from
   a chat panel in the activity bar, with editor actions for the selection and

@@ -67,21 +67,35 @@ Tool filters and the active agent's allowlist can further restrict these tools.
 
 ### Computer Use actions
 
-Call `computer_use` with `{"action":"apps"}` to list running apps and their
-process IDs. Every other action takes a numeric `pid` and brings that app
-forward. Refresh the list if the app quits or restarts.
+See [Try Computer Use in TextEdit](desktop.md#try-computer-use-in-textedit)
+for setup and a first test. The tool runs one action per call.
 
-| `action` | Additional inputs and behavior |
+| Action | Arguments and effect |
 | --- | --- |
-| `screenshot` | Returns the entire main display as a JPEG scaled to logical screen coordinates. Other windows can be visible. |
-| `click` | Integer `x` and `y` measured from the screenshot’s top left. |
-| `scroll` | Signed `lines` at the pointer, from 1 to 40 in either direction. Positive scrolls down. |
-| `type` | A nonempty `text` string of up to 1,000 UTF-16 code units. |
-| `key` | A letter, arrow direction, `return`, `tab`, `space`, `delete` or `escape`. Prefix with `cmd+`, `shift+`, `ctrl+` or `alt+`, as in `cmd+l`. |
+| `apps` | Lists running GUI apps and their process IDs. Refresh after a restart. |
+| `screenshot` | Pass `pid`. Returns a JPEG of the app’s top on-screen, normal-layer window at least 100 × 60 logical points, plus its `window` ID. No full-display fallback. |
+| `move` | Pass `pid`, `window`, `x` and `y`. Positions this turn’s pointer. With event posting permission it also sends a mouse move to the target PID. |
+| `click` | Presses a control or focuses a field. Optional `button` is `left` or `right` and `count` is 1–3. A right click can open an accessible context menu. |
+| `drag` | Drag from the starting point to `to_x`, `to_y` within the same window. Requires event posting access, as do repeated clicks. |
+| `scroll` | Use the same coordinates and signed `lines` from 1 to 40 in magnitude. Positive steps scroll down on an accessible vertical scrollbar. |
+| `type` | Pass `pid` and nonempty `text` of up to 1,000 UTF-16 code units. Replaces the selection in the focused editable field. |
+| `key` | Pass `pid` and `key`. Background shortcuts match a Command-letter menu item, including optional `shift+`, `ctrl+` and `alt+` modifiers. |
 
-A successful input call reports that the event was posted. Inspect a fresh
-screenshot to confirm the result before repeating an action. If a call times
-out, the app may already have received some or all of the input.
+For `click`, `drag` and `scroll`, pass `pid` and `window` plus both `x` and `y`,
+or omit both coordinates to reuse the last successful pointer position in
+that window during this turn. A drag leaves the pointer at its destination.
+
+Use the latest screenshot’s `window` for typing and shortcuts too. Oxide checks
+that the same window is still on top for that app. Coordinates start at the
+top left of the window. Take another screenshot after changing windows.
+
+Background input uses macOS accessibility controls or process-targeted events. With the user's agreement,
+`foreground: true` brings the target forward for input. If event posting is
+allowed, this mode also supports direct mouse events, keyboard letters,
+`return`, `tab`, `space`, `delete`, `escape` and arrows. Per-app permission
+alone still uses accessible controls. Verify the result before retrying any
+action, especially after a timeout. A request can succeed without the intended
+change appearing.
 
 ## MCP resources
 
