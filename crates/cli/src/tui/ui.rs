@@ -1998,6 +1998,9 @@ fn draw_messages(frame: &mut Frame, app: &mut App, area: Rect) {
     let total = app.lines.len();
     let view = inner.height;
     app.view_height = view;
+    if view > 0 && total <= usize::from(view) {
+        app.auto_scroll = true;
+    }
     if app.auto_scroll {
         app.scroll = total.saturating_sub(usize::from(view));
     } else {
@@ -2396,7 +2399,10 @@ fn sync_lines(app: &mut App, width: usize) {
     if start == count && cached == count {
         return;
     }
+    // Expanded calls own separate rows. Only a pending call shares updates
+    // with its progress, so completed panels can stay cached across ticks.
     while start > 0
+        && (!app.expand_tools || matches!(app.items[start], ChatItem::ToolProgress { .. }))
         && is_tool_activity_item(&app.items[start])
         && is_tool_activity_item(&app.items[start - 1])
     {
@@ -4860,6 +4866,26 @@ mod tests {
     }
 
     #[test]
+    fn short_chat_keeps_following_after_scrolling_up() {
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let mut app = App::new("model".into(), "/tmp".into(), Reasoning::Auto);
+        app.items.push(ChatItem::Info("short".into()));
+        let mut terminal = Terminal::new(TestBackend::new(80, 10)).unwrap();
+        app.scroll_up(3);
+        terminal
+            .draw(|frame| draw_messages(frame, &mut app, frame.area()))
+            .unwrap();
+        assert!(app.auto_scroll);
+        app.items.push(ChatItem::Info("output\n".repeat(30)));
+        terminal
+            .draw(|frame| draw_messages(frame, &mut app, frame.area()))
+            .unwrap();
+        assert!(app.scroll > 0);
+        assert_eq!(app.scroll + usize::from(app.view_height), app.lines.len());
+    }
+
+    #[test]
     fn jump_to_end_shows_only_when_scrolled_away() {
         let mut app = App::new("model".into(), "/tmp".into(), Reasoning::Auto);
         app.lines = (0..20)
@@ -6290,6 +6316,34 @@ mod tests {
         assert!(activity.contains("rust-reviewer"), "{activity}");
         assert!(activity.contains("fn resolve_tool"), "{activity}");
         assert!(activity.contains("7 call(s)"), "{activity}");
+    }
+
+    #[test]
+    fn expanded_tool_ticks_reuse_finished_panels() {
+        let mut app = App::new("m".into(), "/tmp".into(), Reasoning::Auto);
+        app.toggle_tool_output();
+        app.items.push(ChatItem::ToolResult {
+            name: "read".into(),
+            args: "{}".into(),
+            output: "finished".into(),
+            is_error: false,
+            diff: None,
+            millis: 3,
+        });
+        app.items.push(ChatItem::Tool {
+            name: "bash".into(),
+            args: "{}".into(),
+        });
+        app.items.push(ChatItem::ToolProgress {
+            name: "bash".into(),
+            output: "working".into(),
+        });
+        sync_lines(&mut app, 80);
+        app.lines[0] = Line::from("cached");
+        app.mark_render_dirty(2);
+        sync_lines(&mut app, 80);
+        assert_eq!(line_text(&app.lines[0]), "cached");
+        assert_eq!(app.line_offsets.len(), 3);
     }
 
     #[test]

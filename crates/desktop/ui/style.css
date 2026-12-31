@@ -2969,13 +2969,16 @@ button.create-project-add:hover:not(:disabled) { background: color-mix(in srgb, 
 .message-nav { opacity: 0.28; transition: opacity 0.15s ease; }
 .message-nav:hover, .message-nav:focus-within { opacity: 1; }
 @media (hover: none) { .message-nav { opacity: 1; } }
-.message-marker { display: flex; align-items: center; width: 20px; min-height: 12px; padding: 4px 2px; color: var(--faint); }
+.message-marker { display: flex; align-items: center; width: 20px; min-height: 12px; padding: 4px 2px; color: var(--faint); border-radius: 5px; scroll-margin-block: 6px; }
 .message-marker::before { content: ""; display: block; width: 10px; height: 2px; border-radius: 2px; background: currentColor; }
 .message-marker.active, .message-marker:hover, .message-marker:focus-visible { color: var(--text); }
 .message-marker.active::before { width: 16px; }
+.message-marker:focus-visible { outline: 2px solid currentColor; outline-offset: -1px; }
 .message-preview { position: absolute; z-index: 15; left: 48px; width: min(340px, calc(100% - 64px)); padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel-2); box-shadow: 0 6px 20px #0003; }
+.message-preview:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; }
+.message-preview > span { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--dim); }
 .message-preview strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.message-preview p { margin: 6px 0 0; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.message-preview p { grid-column: 1 / -1; margin: 6px 0 0; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .conversation .msg.user.jump-target { animation: jump-message 1s ease-out; }
 @keyframes jump-message { from { outline: 1px solid var(--accent); outline-offset: 5px; } to { outline: 1px solid transparent; outline-offset: 5px; } }
 @media (prefers-reduced-motion: reduce) { .conversation .msg.user.jump-target { animation: none; outline: 1px solid var(--accent); } }
